@@ -1,0 +1,42 @@
+{
+  "checkpoint_id": "Qwen/Qwen4-35B-A3B-FP8",
+  "revision": "4d35041fcd017a5608bd83bb65388757919d029c",
+  "verified_at_utc": "2026-12-05T10:08:13Z",
+  "host": "server1",
+  "shard_count": 33,
+  "shard_bytes": 60165780266,
+  "shard_gib": 56.0337,
+  "index_tensor_keys": 64361,
+  "header_tensor_count": 64361,
+  "symlink_count": 0,
+  "non_owner_count": 0,
+  "model_type": "qwen4_moe",
+  "text_model_type": "qwen4_moe_text",
+  "quant_method": "fp8",
+  "weight_block_size": [128, 128],
+  "modules_to_not_convert_count": 809,
+  "dtype_counts": {
+    "BF16": 1254,
+    "F32": 31488,
+    "F8_E4M3": 31616,
+    "I64": 3
+  },
+  "weight_scale_inv_dtypes": {
+    "F32": 31488
+  },
+  "ple_ngram_weight_scale": {
+    "dtype": "BF16",
+    "shape": [1]
+  },
+  "tokenizer_compat_valid": [
+    "tokenizer-compat/tokenizer.json",
+    "tokenizer-compat/tokenizer_config.json",
+    "tokenizer-compat/vocab.json"
+  ],
+  "docker_readability": {
+    "image": "nvidia/cuda:13.3.1-devel-ubuntu24.04",
+    "mount_mode": "ro",
+    "root_uid_check": "PASS (33 shards, config.json, tokenizer-compat/tokenizer.json)",
+    "uid_1000_check": "PASS (33 shards, config.json, tokenizer-compat/tokenizer.json)"
+  }
+}
