@@ -1,0 +1,383 @@
+{
+  "milestone": "M2",
+  "id": "BASE-QWEN4-35B-FP8-SM120",
+  "timestamp": "2026-12-05T15:52:00Z",
+  "model": "Qwen4-35B-A3B-FP8",
+  "quant_runtime_policy": "Qwen4 MoE, TFQ5 routed weights with bf16 activations",
+  "hardware": {
+    "gpu": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition",
+    "arch": "sm_120",
+    "tp": 1,
+    "gpu_index": 0,
+    "power_cap_w": 300.0,
+    "vram_total_mib": 97887
+  },
+  "software": {
+    "repo": "TensorFold-qwen4",
+    "base_commit": "20cf98c026e8b692bb06ce5c2c873e5f524b5df3",
+    "branch": "qwen4-blackwell-m2",
+    "head_commit": "e1e2c1efb",
+    "commits": [
+      {
+        "sha": "6cad3548f",
+        "subject": "qwen4: admit HF block-FP8 qwen4_moe checkpoints and routed experts"
+      },
+      {
+        "sha": "9d93b4215",
+        "subject": "server: support tokenizer-compat/ fallback for tokenizer, templates, and grammar"
+      },
+      {
+        "sha": "e1e2c1efb",
+        "subject": "cuda: port TF_KPROF event profiler (Patch 0088)"
+      }
+    ],
+    "docker_image": "tensorfold-qwen4:m2-sm120",
+    "docker_image_id": "f34fbcd82345",
+    "tensorfold_version": "1.3.10",
+    "cuda_version": "13.3.1"
+  },
+  "decode": {
+    "context": 524288,
+    "parallel": 3,
+    "reps": 3,
+    "C1": 28.64,
+    "C2": 45.02,
+    "C3": 54.59,
+    "S1": 30.35,
+    "S2": 43.22,
+    "DEC_GEO": 39.18,
+    "C1_SHA": "643fdd031a5a",
+    "C1_ALL_SHAS": [
+      "643fdd031a5a",
+      "643fdd031a5a",
+      "643fdd031a5a"
+    ],
+    "roofline_c1_tok_s": 270.01,
+    "roofline_c1_pct": 10.61
+  },
+  "agentic": {
+    "reps": 2,
+    "geo_all": 35.3,
+    "geo_raw": 38.7,
+    "geo_json": 32.3,
+    "agg_tps": 33.8,
+    "total_ct": 2450,
+    "total_dt": 72.47,
+    "cats": {
+      "code_refactor": 53.1,
+      "edit_file_json": 37.4,
+      "write_file_json": 28.0,
+      "diff_patch": 28.2
+    },
+    "tasks": {
+      "code_refactor_py": {
+        "cat": "code_refactor",
+        "pt": 612,
+        "ct": 260,
+        "cached": 16,
+        "dt": 4.852,
+        "tps": 55.9,
+        "sha": "93850308dd0f"
+      },
+      "code_refactor_zig": {
+        "cat": "code_refactor",
+        "pt": 629,
+        "ct": 304,
+        "cached": 16,
+        "dt": 6.409,
+        "tps": 50.4,
+        "sha": "cc66e280dd63"
+      },
+      "edit_file_json_py": {
+        "cat": "edit_file_json",
+        "pt": 644,
+        "ct": 522,
+        "cached": 16,
+        "dt": 13.96,
+        "tps": 37.6,
+        "sha": "05b203e99e10"
+      },
+      "edit_file_json_zig": {
+        "cat": "edit_file_json",
+        "pt": 649,
+        "ct": 333,
+        "cached": 16,
+        "dt": 9.487,
+        "tps": 37.1,
+        "sha": "6090ba901c1d"
+      },
+      "write_file_json_py": {
+        "cat": "write_file_json",
+        "pt": 630,
+        "ct": 303,
+        "cached": 16,
+        "dt": 11.814,
+        "tps": 26.2,
+        "sha": "9d84c74a6683"
+      },
+      "write_file_json_zig": {
+        "cat": "write_file_json",
+        "pt": 636,
+        "ct": 303,
+        "cached": 16,
+        "dt": 10.409,
+        "tps": 29.8,
+        "sha": "2ad7b12ad469"
+      },
+      "diff_patch_py": {
+        "cat": "diff_patch",
+        "pt": 619,
+        "ct": 172,
+        "cached": 16,
+        "dt": 7.561,
+        "tps": 24.3,
+        "sha": "4f5288a5af7d"
+      },
+      "diff_patch_zig": {
+        "cat": "diff_patch",
+        "pt": 618,
+        "ct": 253,
+        "cached": 16,
+        "dt": 7.976,
+        "tps": 32.7,
+        "sha": "c25ca0f93905"
+      }
+    }
+  },
+  "prefill": {
+    "context": 524288,
+    "parallel": 3,
+    "reps": 3,
+    "roofline_16k_tok_s": 52185.18,
+    "roofline_16k_pct": 0.365,
+    "sizes": {
+      "16384": {
+        "tok_s": 190.49,
+        "prompt_tokens": 16451,
+        "runs_tok_s": [
+          191.34,
+          188.86,
+          190.49
+        ]
+      },
+      "32768": {
+        "tok_s": 190.23,
+        "prompt_tokens": 32831,
+        "runs_tok_s": [
+          190.23,
+          190.07,
+          190.29
+        ]
+      },
+      "65536": {
+        "tok_s": 189.67,
+        "prompt_tokens": 65605,
+        "runs_tok_s": [
+          189.84,
+          189.67,
+          189.22
+        ]
+      },
+      "131072": {
+        "tok_s": 188.44,
+        "prompt_tokens": 131140,
+        "runs_tok_s": [
+          188.41,
+          188.44,
+          188.76
+        ]
+      }
+    }
+  },
+  "needles": [
+    {
+      "label": "needle_135k",
+      "context": 524288,
+      "parallel": 3,
+      "target_tokens": 135000,
+      "prompt_tokens": 135279,
+      "cached_tokens": 688,
+      "depth": 0.5,
+      "secret": "gilded-prism-4557",
+      "answer": "gilded-prism-4557",
+      "found": true,
+      "prefill_seconds": 729.556,
+      "prefill_tok_s": 184.48,
+      "decode_tok_s": 28.47,
+      "total_seconds": 729.95
+    },
+    {
+      "label": "needle_262k",
+      "context": 524288,
+      "parallel": 3,
+      "target_tokens": 262000,
+      "prompt_tokens": 262556,
+      "cached_tokens": 16,
+      "depth": 0.5,
+      "secret": "gilded-prism-4557",
+      "answer": "gilded-prism-4557",
+      "found": true,
+      "prefill_seconds": 1430.12,
+      "prefill_tok_s": 183.58,
+      "decode_tok_s": 28.08,
+      "total_seconds": 1430.58
+    },
+    {
+      "label": "needle_500k",
+      "context": 524288,
+      "parallel": 3,
+      "target_tokens": 500000,
+      "prompt_tokens": 501121,
+      "cached_tokens": 16,
+      "depth": 0.5,
+      "secret": "gilded-prism-4557",
+      "answer": "gilded-prism-4557",
+      "found": true,
+      "prefill_seconds": 2758.606,
+      "prefill_tok_s": 181.65,
+      "decode_tok_s": 27.23,
+      "total_seconds": 2759.08
+    },
+    {
+      "label": "needle_980k",
+      "context": 1048576,
+      "parallel": 1,
+      "target_tokens": 980000,
+      "prompt_tokens": 982038,
+      "cached_tokens": 688,
+      "depth": 0.5,
+      "secret": "gilded-prism-4557",
+      "answer": "gilded-prism-4557",
+      "found": true,
+      "prefill_seconds": 5527.515,
+      "prefill_tok_s": 177.54,
+      "decode_tok_s": 25.36,
+      "total_seconds": 5528.15
+    }
+  ],
+  "quality": {
+    "thinking": false,
+    "max_tokens": 2048,
+    "math_ok": 10,
+    "math_total": 10,
+    "math_acc": 100.0,
+    "code_ok": 5,
+    "code_total": 5,
+    "code_pass1": 100.0,
+    "tokens_per_solve": 269.4,
+    "hard20_ok": 18,
+    "hard20_total": 20,
+    "hard20_acc": 90.0,
+    "hard20_math_ok": 12,
+    "hard20_code_ok": 6,
+    "hard20_tokens": 14032,
+    "hard20_failures": [
+      "C4_regex_star_dot_plus",
+      "C6_lru_ttl_cache"
+    ]
+  },
+  "correctness_and_hygiene": {
+    "exact_py": {
+      "pass": true,
+      "matched": 6,
+      "total": 6,
+      "drafts_accepted": 10
+    },
+    "hf_eager_reference_parity": {
+      "transformers_version": "5.26.0",
+      "top1_matches": 7,
+      "total": 7,
+      "all_hf_top8_rank_0": true,
+      "prompts": [
+        {
+          "prompt": "Hello",
+          "hf_top1_id": 11,
+          "hf_top2_margin": 1.0625,
+          "sha12": "4fc82b26aecb",
+          "match": true
+        },
+        {
+          "prompt": "Paris",
+          "hf_top1_id": 11,
+          "hf_top2_margin": 0.9375,
+          "sha12": "4fc82b26aecb",
+          "match": true
+        },
+        {
+          "prompt": "The capital of France is",
+          "hf_top1_id": 11751,
+          "hf_top2_margin": 1.1875,
+          "sha12": "d16896e31f12",
+          "match": true
+        },
+        {
+          "prompt": "2 + 2 =",
+          "hf_top1_id": 220,
+          "hf_top2_margin": 1.375,
+          "sha12": "36790ecd55c2",
+          "match": true
+        },
+        {
+          "prompt": "A B C",
+          "hf_top1_id": 414,
+          "hf_top2_margin": 2.4375,
+          "sha12": "8111eb155622",
+          "match": true
+        },
+        {
+          "prompt": "The largest planet in our solar system is",
+          "hf_top1_id": 25,
+          "hf_top2_margin": 0.0,
+          "sha12": "b7a56873cd77",
+          "match": true
+        },
+        {
+          "prompt": "Write a short Python function that computes the Fibonacci sequence and explain it.",
+          "hf_top1_id": 271,
+          "hf_top2_margin": 1.625,
+          "sha12": "3635a91e3da8",
+          "match": true
+        }
+      ]
+    },
+    "http_smoke_gates": {
+      "health": "200 ok",
+      "v1_models": "200 ok (tools=true, tool_choice_required=true, structures=true)",
+      "v1_completions": "200 ok",
+      "v1_chat_completions": "200 ok",
+      "tool_choice_required": "200 ok (finish_reason=tool_calls, get_weather(city=Austin))",
+      "json_schema": "200 ok (strict valid JSON)"
+    },
+    "static_and_unit_gates": {
+      "pr_check": "0 error(s), 3 warning(s) (lean 88 vs 88, cycles 61 vs 61, cross-family 11 vs 11)",
+      "python_tools_tests": "144 tests OK (skipped=3)",
+      "python_tools_zig_tests": "357 tests OK (skipped=47)",
+      "zig_build": "test-qwen4-host, test-qwen4-cuda-bodies, compile-cuda-cli, test-server-cpu PASS",
+      "ptxas_sm80_to_sm121a": "M2 modified 0 .cu files; qwen4_projection/qwen4_ple/qwen4_gdn 0B stack / 0B spills on all 7 targets; pre-existing upstream spills in fp8_experts.cu (<1,3,4>/<1,0,4> 8B/4B on sm_120..121a) and flashnext_batch.cu (fn_gdn_fused_h8 80B/88B/1336B on sm_120..121a)"
+    }
+  },
+  "telemetry": {
+    "samples_gpu0": 16902,
+    "gpu0_avg_w": 291.61,
+    "gpu0_active_avg_w": 295.17,
+    "gpu0_max_w": 307.3,
+    "gpu0_cap_max_w": 300.0,
+    "gpu1_cap_max_w": 300.0,
+    "gpu0_max_temp_c": 88,
+    "context_512k_p3": {
+      "idle_mib": 74678,
+      "peak_mib": 82916,
+      "avg_w": 291.81
+    },
+    "context_1m_p1": {
+      "idle_mib": 60568,
+      "peak_mib": 60724,
+      "avg_w": 299.85
+    },
+    "context_32k_p1": {
+      "vram_mib": 37612
+    }
+  },
+  "kprof_ref": "results/m2_sm120_kprof.json",
+  "kprof_summary": {}
+}

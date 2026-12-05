@@ -1,0 +1,148 @@
+From 9d93b4215c180572ef6c849110ed4d6afe43f134 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 10:39:32 +0000
+Subject: [PATCH 2/3] server: support tokenizer-compat/ fallback for tokenizer,
+ templates, and grammar
+
+---
+ zig/src/server/hf_text.zig       | 10 ++++--
+ zig/src/server/hf_text_files.zig | 55 ++++++++++++++++++++++++++++----
+ zig/src/server/server.zig        |  4 ++-
+ 3 files changed, 59 insertions(+), 10 deletions(-)
+
+diff --git a/zig/src/server/hf_text.zig b/zig/src/server/hf_text.zig
+index a0348d799..524a9c853 100644
+--- a/zig/src/server/hf_text.zig
++++ b/zig/src/server/hf_text.zig
+@@ -72,12 +72,13 @@ pub const HfText = struct {
+             return t;
+         };
+         const opened = try files.openTextTokenizer(io, a, gpa, try @import("zonos_request").release.tokenizerAt(a, io, dir), dir, probe, pa, problem);
++        const tok_dir = if (opened.dir.len > 0) opened.dir else dir;
+         t.tok = opened.tok;
+         t.release_tokenizer_json = if (opened.release) |b| b.json else null;
+         errdefer t.tok.deinit();
+         // each request renders its chat up to three times, and a chat's earlier messages come back every turn
+         t.tok.memo = try tokenizer.Memo.create(std.heap.smp_allocator, 64 << 20);
+-        const config = readJson(io, a, dir, "tokenizer_config.json");
++        const config = files.readJsonFallback(io, a, tok_dir, dir, "tokenizer_config.json");
+         // a Clef checkpoint's tokenizer splits words with the regex this field publishes, not tokenizer.json's
+         const clef = if (std.fs.path.join(a, &.{ dir, "joint_head_config.json" })) |head| if (std.Io.Dir.cwd().access(io, head, .{})) |_| true else |_| false else |_| false;
+         if (clef and config == .object) if (config.object.get("pretokenize_regex")) |re| {
+@@ -132,7 +133,10 @@ pub const HfText = struct {
+                 return error.Load;
+             };
+             t.overridden = true;
+-        } else try t.readTemplates(io, a, dir, config);
++        } else {
++            try t.readTemplates(io, a, tok_dir, config);
++            if (t.source.len == 0 and !std.mem.eql(u8, tok_dir, dir)) try t.readTemplates(io, a, dir, config);
++        }
+         if (template_override == null and t.source.len == 0) if (opened.release) |b| {
+             t.source = b.jinja;
+         };
+@@ -150,7 +154,7 @@ pub const HfText = struct {
+             problem.* = try std.fmt.allocPrint(pa, "invalid checkpoint EOS ({s})", .{@errorName(e)});
+             return error.Load;
+         };
+-        try t.readPostProcessor(io, a, dir);
++        try t.readPostProcessor(io, a, tok_dir);
+         if (t.source.len > 0) {
+             var diag: template.Diag = .{};
+             defer if (diag.msg.len > 0) gpa.free(diag.msg);
+diff --git a/zig/src/server/hf_text_files.zig b/zig/src/server/hf_text_files.zig
+index 751705591..82bb5a4fe 100644
+--- a/zig/src/server/hf_text_files.zig
++++ b/zig/src/server/hf_text_files.zig
+@@ -34,20 +34,46 @@ pub fn openTokenizer(io: std.Io, a: Allocator, gpa: Allocator, dir: []const u8,
+             path.* = sub;
+             return tok;
+         } else |f| {
+-            // with no tokenizer/ either, the root's own refusal is the answer
+-            if (e == error.UnsupportedModel and f == error.FileNotFound) return e;
+-            path.* = sub;
+-            return f;
++            if (f != error.FileNotFound) {
++                path.* = sub;
++                return f;
++            }
++            const compat = try std.fs.path.join(a, &.{ dir, "tokenizer-compat" });
++            if (tokenizer.loadTokenizer(io, gpa, compat)) |tok| {
++                path.* = compat;
++                return tok;
++            } else |f2| {
++                if (f2 != error.FileNotFound) {
++                    path.* = compat;
++                    return f2;
++                }
++                if (e == error.UnsupportedModel) return e;
++                path.* = sub;
++                return f;
++            }
+         }
+     };
+ }
+ 
+-const Opened = struct { tok: tokenizer.Tokenizer, release: ?qwen4_assets.Bundle = null };
++const Opened = struct { tok: tokenizer.Tokenizer, dir: []const u8 = "", release: ?qwen4_assets.Bundle = null };
++
++pub fn readJsonFallback(io: std.Io, a: Allocator, primary: []const u8, fallback: []const u8, name: []const u8) std.json.Value {
++    const first = readJson(io, a, primary, name);
++    return if (first != .null or std.mem.eql(u8, primary, fallback)) first else readJson(io, a, fallback, name);
++}
++
++pub fn readFileFallback(io: std.Io, a: Allocator, dirs: []const []const u8, name: []const u8, limit: usize) ?[]u8 {
++    for (dirs) |d| {
++        const p = std.fs.path.join(a, &.{ d, name }) catch continue;
++        if (std.Io.Dir.cwd().readFileAlloc(io, p, a, .limited(limit))) |bytes| return bytes else |_| {}
++    }
++    return null;
++}
+ 
+ /// Select the pinned release bundle only for a Qwen4 model whose ordinary tokenizer files are absent.
+ pub fn openTextTokenizer(io: std.Io, a: Allocator, gpa: Allocator, lookup_dir: []const u8, model_dir: []const u8, probe: std.json.Value, pa: Allocator, problem: *[]const u8) !Opened {
+     var path: []const u8 = model_dir;
+-    if (openTokenizer(io, a, gpa, lookup_dir, &path)) |tok| return .{ .tok = tok } else |e| {
++    if (openTokenizer(io, a, gpa, lookup_dir, &path)) |tok| return .{ .tok = tok, .dir = path } else |e| {
+         if ((e == error.FileNotFound or e == error.UnsupportedModel) and qwen4_assets.family(probe)) {
+             const bundle = qwen4_assets.load(a, io, model_dir) catch |err| {
+                 if (err == error.OutOfMemory) return err;
+@@ -147,3 +173,20 @@ test "tokenizer.json: neither place has it, so the loader's own error is the ans
+     try std.testing.expectError(error.FileNotFound, openTokenizer(io, a, std.testing.allocator, dir, &path));
+     try std.testing.expectEqualStrings(try std.fs.path.join(a, &.{ dir, "tokenizer" }), path);
+ }
++
++test "tokenizer.json: tokenizer-compat/ is opened when root is unsupported and tokenizer/ is absent" {
++    const io = std.testing.io;
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    try tmp.dir.writeFile(io, .{ .sub_path = "tokenizer_config.json", .data = "{\"tokenizer_class\":\"Qwen4Tokenizer\"}" });
++    try tmp.dir.createDirPath(io, "tokenizer-compat");
++    try tmp.dir.writeFile(io, .{ .sub_path = "tokenizer-compat/tokenizer.json", .data = mini });
++    const dir = try tmp.dir.realPathFileAlloc(io, ".", a);
++    var path: []const u8 = "";
++    var t = try openTokenizer(io, a, std.testing.allocator, dir, &path);
++    defer t.deinit();
++    try std.testing.expectEqualStrings(try std.fs.path.join(a, &.{ dir, "tokenizer-compat" }), path);
++}
+diff --git a/zig/src/server/server.zig b/zig/src/server/server.zig
+index f9fcb6cd5..5db3b8a84 100644
+--- a/zig/src/server/server.zig
++++ b/zig/src/server/server.zig
+@@ -376,7 +376,9 @@ pub const Server = struct {
+         const a = srv.arena.allocator();
+         problem.* = blk: {
+             const dir = std.Io.Dir.cwd();
+-            const tok = srv.config.release_tokenizer_json orelse (dir.readFileAlloc(srv.io, std.fs.path.join(a, &.{ srv.config.model_dir, "tokenizer.json" }) catch break :blk "out of memory", a, .limited(256 << 20)) catch break :blk "the checkpoint has no tokenizer.json");
++            const sub = std.fs.path.join(a, &.{ srv.config.model_dir, "tokenizer" }) catch break :blk "out of memory";
++            const compat = std.fs.path.join(a, &.{ srv.config.model_dir, "tokenizer-compat" }) catch break :blk "out of memory";
++            const tok = srv.config.release_tokenizer_json orelse (@import("hf_text_files.zig").readFileFallback(srv.io, a, &.{ srv.config.model_dir, sub, compat }, "tokenizer.json", 256 << 20) orelse break :blk "the checkpoint has no tokenizer.json");
+             const cfg_text = dir.readFileAlloc(srv.io, std.fs.path.join(a, &.{ srv.config.model_dir, "config.json" }) catch break :blk "out of memory", a, .limited(16 << 20)) catch break :blk "the checkpoint has no config.json";
+             const cfg = switch (json.parse(a, cfg_text) catch break :blk "out of memory") {
+                 .ok => |v| v,
+-- 
+2.43.0
+

@@ -1,0 +1,650 @@
+From 6cad3548fce29cba10542d66564afd64877791f9 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 10:39:08 +0000
+Subject: [PATCH 1/3] qwen4: admit HF block-FP8 qwen4_moe checkpoints and
+ routed experts
+
+---
+ zig/src/families/qwen4/config_test.zig      |  32 +++
+ zig/src/families/qwen4/cuda_fp8_experts.zig | 210 ++++++++++++++++++++
+ zig/src/families/qwen4/cuda_gpu.zig         |  16 ++
+ zig/src/families/qwen4/engine.zig           |  12 +-
+ zig/src/families/qwen4/moe_quant.zig        |  65 ++++++
+ zig/src/families/qwen4/quant.zig            |  37 +++-
+ zig/src/families/qwen4/weights.zig          |  25 +++
+ zig/src/families/qwen4/weights_test.zig     |  40 ++++
+ zig/src/native/cuda_open.zig                |   3 +-
+ zig/src/native/qwen4_cuda.zig               |   5 +-
+ 10 files changed, 437 insertions(+), 8 deletions(-)
+ create mode 100644 zig/src/families/qwen4/cuda_fp8_experts.zig
+
+diff --git a/zig/src/families/qwen4/config_test.zig b/zig/src/families/qwen4/config_test.zig
+index 9db2de45f..8a083391b 100644
+--- a/zig/src/families/qwen4/config_test.zig
++++ b/zig/src/families/qwen4/config_test.zig
+@@ -219,3 +219,35 @@ test "Qwen4 packed experts select the routed graph and refuse different router s
+     try std.testing.expectError(error.UnsupportedQwen4, cfg.parse(a, altered, &problem));
+     try std.testing.expectEqualStrings("norm_topk_prob", problem.name());
+ }
++test "Qwen4 HF block-FP8 quantization_config is admitted with BF16 dense projections" {
++    var arena: std.heap.ArenaAllocator = .init(a);
++    defer arena.deinit();
++    const mem = arena.allocator();
++    const doc = try std.json.parseFromSliceLeaky(std.json.Value, mem, tiny, .{});
++    var object = doc.object;
++    try object.put(mem, "model_type", .{ .string = "qwen4_moe" });
++    _ = object.swapRemove("intermediate_size");
++    const fields = [_][]const u8{ "num_experts", "num_experts_per_tok", "moe_intermediate_size", "shared_expert_intermediate_size" };
++    for (fields, [_]i64{ 256, 8, 512, 512 }) |key, value| try object.put(mem, key, .{ .integer = value });
++    var qcfg = std.json.ObjectMap.empty;
++    try qcfg.put(mem, "quant_method", .{ .string = "fp8" });
++    try qcfg.put(mem, "activation_scheme", .{ .string = "dynamic" });
++    var blk = std.json.Array.init(mem);
++    try blk.append(.{ .integer = 128 });
++    try blk.append(.{ .integer = 128 });
++    try qcfg.put(mem, "weight_block_size", .{ .array = blk });
++    try qcfg.put(mem, "weight_per_tensor", .{ .bool = false });
++    try qcfg.put(mem, "act_per_tensor", .{ .bool = false });
++    try object.put(mem, "quantization_config", .{ .object = qcfg });
++    var problem: cfg.Problem = .{};
++    const json = try std.json.Stringify.valueAlloc(mem, std.json.Value{ .object = object }, .{});
++    var c = try cfg.parse(a, json, &problem);
++    defer c.deinit();
++    try std.testing.expectEqual(@as(@TypeOf(c.quant.mode), .hf_fp8), c.quant.mode);
++    try std.testing.expectEqual(quant.Format.bf16, (try c.quant.of("model.layers.0.self_attn.q_proj", &problem)).format);
++    try qcfg.put(mem, "activation_scheme", .{ .string = "static" });
++    try object.put(mem, "quantization_config", .{ .object = qcfg });
++    const bad = try std.json.Stringify.valueAlloc(mem, std.json.Value{ .object = object }, .{});
++    try std.testing.expectError(error.UnsupportedQwen4, cfg.parse(a, bad, &problem));
++    try std.testing.expectEqualStrings("quantization_config.activation_scheme", problem.name());
++}
+diff --git a/zig/src/families/qwen4/cuda_fp8_experts.zig b/zig/src/families/qwen4/cuda_fp8_experts.zig
+new file mode 100644
+index 000000000..419082b86
+--- /dev/null
++++ b/zig/src/families/qwen4/cuda_fp8_experts.zig
+@@ -0,0 +1,210 @@
++//! HF block-FP8 routed experts (F8_E4M3 weights, F32 128x128 weight_scale_inv) over cuda.experts.Fp8Experts.
++const std = @import("std");
++const core = @import("core");
++const cfg = @import("config.zig");
++const moe = @import("moe_quant.zig");
++const native = @import("cuda_experts.zig");
++
++pub fn Experts(comptime C: type) type {
++    const Fp8 = C.experts.Fp8Experts;
++    const Router = C.grouped.Router;
++    const Plan = C.grouped.Plan;
++    const blk = Fp8.block;
++    return struct {
++        const Self = @This();
++        const LayerBuf = struct {
++            up: C.DeviceBuffer,
++            down: C.DeviceBuffer,
++            up_scale: C.DeviceBuffer,
++            down_scale: C.DeviceBuffer,
++
++            fn free(l: *LayerBuf) void {
++                l.up.free();
++                l.down.free();
++                l.up_scale.free();
++                l.down_scale.free();
++            }
++
++            fn view(l: *const LayerBuf, width: usize, dims: usize, count: usize) C.experts.Layer {
++                return .{
++                    .format = .fp8g,
++                    .up = l.up.ptr,
++                    .down = l.down.ptr,
++                    .up_scale = l.up_scale.ptr,
++                    .down_scale = l.down_scale.ptr,
++                    .width = width,
++                    .dims = dims,
++                    .experts = count,
++                    .limit = 0.0,
++                };
++            }
++        };
++
++        a: std.mem.Allocator,
++        fp8: Fp8,
++        router_mod: C.Module,
++        router: Router,
++        route: C.Function,
++        mix: C.Function,
++        plan_buf: C.DeviceBuffer,
++        plan: Plan,
++        layers: []LayerBuf,
++        rows: usize,
++        experts_n: usize,
++
++        pub fn bytes(c: *const cfg.Config, rows: usize) !usize {
++            return moe.fp8Bytes(c, rows);
++        }
++
++        fn initPlan(base: u64, rows: usize, count: usize) !Plan {
++            const pairs = try std.math.mul(usize, rows, moe.top);
++            const items = try std.math.add(usize, @min(pairs, count), pairs / 16);
++            const nblk = (pairs + 1023) / 1024;
++            var off: usize = 0;
++            const sizes = [_]usize{
++                try std.math.mul(usize, pairs, 4),
++                try std.math.mul(usize, items, 12),
++                8,
++                try std.math.mul(usize, pairs, 4),
++                try std.math.mul(usize, try std.math.mul(usize, nblk, count), 4),
++            };
++            var addrs: [5]u64 = undefined;
++            for (sizes, 0..) |sz, i| {
++                addrs[i] = base + off;
++                off += std.mem.alignForward(usize, sz, 256);
++            }
++            return .{ .members = addrs[0], .items = addrs[1], .counts = addrs[2], .rank = addrs[3], .hist = addrs[4] };
++        }
++
++        pub fn load(a: std.mem.Allocator, reader: anytype, g: anytype, rows: usize, budget: usize, p: *cfg.Problem) !Self {
++            try moe.geometry(g.c);
++            if (rows == 0 or rows > 128 or g.c.hidden % blk != 0 or g.c.intermediate % blk != 0)
++                return p.reject("FP8 expert launch geometry");
++            const need = try bytes(g.c, rows);
++            if (need > budget) return error.Qwen4WeightsDoNotFit;
++            try g.backend.enter();
++            const d = g.backend.driver;
++            const sms_raw = try g.backend.context.?.attribute(.multiprocessor_count);
++            if (sms_raw <= 0) return error.Qwen4DeviceContext;
++            var fp8 = try Fp8.load(d, @intCast(sms_raw));
++            errdefer fp8.unload();
++            var router_mod = try C.Module.load(d, C.kernels.experts);
++            errdefer router_mod.unload();
++            const router = try Router.resolve(router_mod);
++            const route = try g.activation.?.module.function("q4_route");
++            const mix = try g.activation.?.module.function("q4_mix");
++            const plan_bytes = try moe.fp8PlanBytes(rows, g.c.experts);
++            var plan_buf = try C.DeviceBuffer.alloc(d, plan_bytes);
++            errdefer plan_buf.free();
++            const plan = try initPlan(plan_buf.ptr, rows, g.c.experts);
++            const layers = try a.alloc(LayerBuf, g.c.layers);
++            errdefer a.free(layers);
++            var loaded: usize = 0;
++            errdefer for (layers[0..loaded]) |*l| l.free();
++            for (layers, 0..) |*l, layer_idx| {
++                l.* = try loadLayer(a, d, reader, g.c, layer_idx);
++                loaded += 1;
++            }
++            return .{
++                .a = a,
++                .fp8 = fp8,
++                .router_mod = router_mod,
++                .router = router,
++                .route = route,
++                .mix = mix,
++                .plan_buf = plan_buf,
++                .plan = plan,
++                .layers = layers,
++                .rows = rows,
++                .experts_n = g.c.experts,
++            };
++        }
++
++        fn loadLayer(a: std.mem.Allocator, d: *const C.Driver, reader: anytype, c: *const cfg.Config, layer: usize) !LayerBuf {
++            const dims = c.hidden;
++            const width = c.intermediate;
++            const count = c.experts;
++            const weights = try std.math.mul(usize, dims, width);
++            const blocks = (dims / blk) * (width / blk);
++            const up_words_n = weights / 2;
++            const down_words_n = weights / 4;
++            const up_scale_n = 2 * blocks;
++            var up = try C.DeviceBuffer.alloc(d, count * up_words_n * 4);
++            errdefer up.free();
++            var down = try C.DeviceBuffer.alloc(d, count * down_words_n * 4);
++            errdefer down.free();
++            const up_scale = try a.alloc(f32, count * up_scale_n);
++            defer a.free(up_scale);
++            const down_scale = try a.alloc(f32, count * blocks);
++            defer a.free(down_scale);
++            const up_words = try a.alloc(u32, up_words_n);
++            defer a.free(up_words);
++            const down_words = try a.alloc(u32, down_words_n);
++            defer a.free(down_words);
++            const pre = reader.namespace.prefix();
++            var sb: [256]u8 = undefined;
++            for (0..count) |i| {
++                const us = up_scale[i * up_scale_n ..][0..up_scale_n];
++                const ds = down_scale[i * blocks ..][0..blocks];
++                const g_w = try readPart(reader, &sb, pre, layer, i, "gate_proj", width, dims, us[0..blocks]);
++                const u_w = try readPart(reader, &sb, pre, layer, i, "up_proj", width, dims, us[blocks..]);
++                try Fp8.packGateUp(a, up_words, g_w, u_w, width, dims);
++                const d_w = try readPart(reader, &sb, pre, layer, i, "down_proj", dims, width, ds);
++                Fp8.packOne(down_words, d_w, dims, width);
++                up.upload(i * up_words_n * 4, std.mem.sliceAsBytes(up_words)) catch |err| return drained(d, err);
++                down.upload(i * down_words_n * 4, std.mem.sliceAsBytes(down_words)) catch |err| return drained(d, err);
++            }
++            var us_dev = try C.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(up_scale));
++            errdefer us_dev.free();
++            const ds_dev = try C.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(down_scale));
++            return .{ .up = up, .down = down, .up_scale = us_dev, .down_scale = ds_dev };
++        }
++
++        fn readPart(reader: anytype, buf: []u8, pre: []const u8, layer: usize, exp: usize, proj: []const u8, n: usize, k: usize, scale: []f32) ![]const u8 {
++            const stem = try std.fmt.bufPrint(buf, "{s}layers.{d}.mlp.experts.{d}.{s}", .{ pre, layer, exp, proj });
++            const h = try core.quant.fp8.read(reader, stem, n, k, .f32, null);
++            try core.quant.fp8.widen(h.scale_inv, scale, true);
++            return h.weight.bytes;
++        }
++
++        fn drained(d: *const C.Driver, err: anyerror) anyerror {
++            C.completion.drain(d, .{ .d = d, .handle = null }, "qwen4 FP8 expert upload drain failed");
++            return err;
++        }
++
++        pub fn deinit(s: *Self) void {
++            for (s.layers) |*l| l.free();
++            s.a.free(s.layers);
++            s.plan_buf.free();
++            s.router_mod.unload();
++            s.fp8.unload();
++        }
++
++        pub fn forward(s: *const Self, g: anytype, layer: usize, x: anytype, logits: anytype, shared_gate: anytype, shared: anytype, picks: anytype, weights: anytype, acts: anytype, expert_out: anytype, y: anytype) !void {
++            const rows = x.rows;
++            const width = g.c.hidden;
++            const top = moe.top;
++            if (rows == 0 or rows > s.rows or layer >= s.layers.len) return error.Qwen4RouterShape;
++            const in = try native.bind(x, rows, width, .bf16);
++            const scores = try native.bind(logits, rows, s.experts_n, .bf16);
++            const ids = try native.bind(picks, rows, top, .i32);
++            const w = try native.bind(weights, rows, top, .bf16);
++            const gate = try native.bind(shared_gate, rows, 1, .bf16);
++            const residual = try native.bind(shared, rows, width, .bf16);
++            const scratch = try native.bind(acts, rows, try std.math.mul(usize, top, g.c.intermediate), .bf16);
++            const experts = try native.bind(expert_out, rows, try std.math.mul(usize, top, width), .bf16);
++            const out = try native.bind(y, rows, width, .bf16);
++            const stream = g.backend.stream;
++            try native.dispatchRoute(C, s.route, stream, scores, ids, w, rows);
++            const prompt = rows >= 64;
++            const tile = if (prompt) C.experts.promptTile(.fp8g) else 16;
++            const pairs = rows * top;
++            const items = C.grouped.maxItems(pairs, s.experts_n, tile);
++            try s.router.route(stream, ids.addr, pairs, s.experts_n, tile, s.plan);
++            const lview = s.layers[layer].view(g.c.intermediate, width, s.experts_n);
++            try s.fp8.run(stream, .up, .{ .x = in.addr, .stride = width, .slots = top }, lview, s.plan, prompt, scratch.addr, items, -1);
++            try s.fp8.run(stream, .down_bf16, .{ .x = scratch.addr, .stride = g.c.intermediate }, lview, s.plan, prompt, experts.addr, items, -1);
++            try native.dispatchMix(C, s.mix, stream, experts, w, residual, gate, out, rows, width);
++        }
++    };
++}
+diff --git a/zig/src/families/qwen4/cuda_gpu.zig b/zig/src/families/qwen4/cuda_gpu.zig
+index 59993b091..b48cadbb8 100644
+--- a/zig/src/families/qwen4/cuda_gpu.zig
++++ b/zig/src/families/qwen4/cuda_gpu.zig
+@@ -9,6 +9,7 @@ pub fn Gpu(comptime C: type) type {
+     const Tensor = Scratch.Tensor;
+     const Routed = if (@hasDecl(C, "tfq5")) @import("cuda_experts.zig").Experts(C) else void;
+     const Tfp6 = if (@hasDecl(C, "tfq6")) @import("cuda_tfq6_experts.zig").Experts(C) else void;
++    const Fp8 = if (@hasDecl(C, "experts") and @hasDecl(C, "grouped")) @import("cuda_fp8_experts.zig").Experts(C) else void;
+     const Projection = core.weight_only_cuda_adapter(core.weight_only, C);
+     const Activation = core.hc_activation_cuda_adapter(core.hc_activation, C);
+     const Pointwise = core.hc_pointwise_cuda_adapter(core.hc_pointwise, C);
+@@ -23,6 +24,7 @@ pub fn Gpu(comptime C: type) type {
+         pub const Images = struct { projection: []const u8, hc_scalar: []const u8, hc: []const u8, gdn: []const u8, attention: []const u8, batch: []const u8, ple: []const u8 };
+         experts: ?Routed = null,
+         tfp6: ?Tfp6 = null,
++        fp8: ?Fp8 = null,
+         backend: *B,
+         c: *const cfg.Config,
+         rounding: core.hc_pointwise.Rounding,
+@@ -79,6 +81,17 @@ pub fn Gpu(comptime C: type) type {
+             if (Tfp6 == void) return error.Qwen4RoutedLayer;
+             g.tfp6 = try Tfp6.load(a, io, dir, g, rows, budget, p);
+         }
++        pub fn usesFp8(c: *const cfg.Config) bool {
++            return Fp8 != void and c.experts > 0 and c.quant.mode == .hf_fp8;
++        }
++        pub fn fp8Bytes(c: *const cfg.Config, rows: usize) !usize {
++            if (Fp8 == void) return error.Qwen4RoutedLayer;
++            return Fp8.bytes(c, rows);
++        }
++        pub fn loadFp8(g: *Self, a: std.mem.Allocator, reader: anytype, rows: usize, budget: usize, p: *cfg.Problem) !void {
++            if (Fp8 == void) return error.Qwen4RoutedLayer;
++            g.fp8 = try Fp8.load(a, reader, g, rows, budget, p);
++        }
+         pub fn sharedExpertForward(g: *Self, layer: usize, x: Tensor, acts: Tensor, out: Tensor) !void {
+             if (Tfp6 == void) return error.Qwen4RoutedLayer;
+             const packed_experts = if (g.tfp6) |*v| v else return error.Qwen4RoutedLayer;
+@@ -87,12 +100,15 @@ pub fn Gpu(comptime C: type) type {
+         pub fn expertsForward(g: *Self, layer: usize, x: Tensor, logits: Tensor, shared_gate: Tensor, shared: Tensor, picks: Tensor, weights: Tensor, acts: Tensor, expert_out: Tensor, y: Tensor) !void {
+             if (Tfp6 != void) if (g.tfp6) |*v|
+                 return v.forward(g, layer, x, logits, shared_gate, shared, picks, weights, acts, expert_out, y);
++            if (Fp8 != void) if (g.fp8) |*v|
++                return v.forward(g, layer, x, logits, shared_gate, shared, picks, weights, acts, expert_out, y);
+             if (Routed == void) return error.Qwen4RoutedLayer;
+             try g.experts.?.forward(g, layer, x, logits, shared_gate, shared, picks, weights, acts, expert_out, y);
+         }
+         fn drop(g: *Self) void {
+             if (Routed != void) if (g.experts) |*e| e.deinit();
+             if (Tfp6 != void) if (g.tfp6) |*e| e.deinit();
++            if (Fp8 != void) if (g.fp8) |*e| e.deinit();
+             inline for (.{ "lexical", "gdn", "hc", "pointwise", "activation", "projection" }) |field| if (@field(g, field)) |*k| k.module.unload();
+             if (g.attention) |*k| {
+                 k.batch.unload();
+diff --git a/zig/src/families/qwen4/engine.zig b/zig/src/families/qwen4/engine.zig
+index 9cb3ec8aa..0acf683a1 100644
+--- a/zig/src/families/qwen4/engine.zig
++++ b/zig/src/families/qwen4/engine.zig
+@@ -56,6 +56,7 @@ pub fn Engine(comptime G: type) type {
+             e.stage = .config;
+             _ = try admission.check(&e.c, G.kind, p);
+             const use_tfp6 = if (@hasDecl(G, "usesTfp6")) e.c.experts > 0 and G.usesTfp6(a, io, dir) else false;
++            const use_fp8 = !use_tfp6 and e.c.experts > 0 and e.c.quant.mode == .hf_fp8 and @hasDecl(G, "usesFp8") and G.usesFp8(&e.c);
+             // A named packed shard must fail before opening the dense checkpoint.
+             const packed_expert_bytes: ?usize = if (use_tfp6) blk: {
+                 if (!@hasDecl(G, "tfp6Bytes")) return error.Qwen4RoutedLayer;
+@@ -64,7 +65,11 @@ pub fn Engine(comptime G: type) type {
+             e.reader = try @import("reader.zig").Reader.openLayout(a, io, dir, &e.c, if (use_tfp6) .tfp6 else .safetensors, p);
+             e.stage = .reader;
+             const bytes = try Placed.measure(a, &e.reader, &e.c, p);
+-            const expert_bytes = packed_expert_bytes orelse try @import("moe_quant.zig").bytes(a, io, dir, &e.c, p);
++            const fp8_expert_bytes: ?usize = if (use_fp8) blk: {
++                if (!@hasDecl(G, "fp8Bytes")) return error.Qwen4RoutedLayer;
++                break :blk try G.fp8Bytes(&e.c, try admission.maxBatchRows(o));
++            } else null;
++            const expert_bytes = packed_expert_bytes orelse fp8_expert_bytes orelse try @import("moe_quant.zig").bytes(a, io, dir, &e.c, p);
+             const total = try std.math.add(usize, bytes, expert_bytes);
+             e.plan = if (@hasDecl(G, "planFor"))
+                 try G.planFor(b, &e.c, total, o, p)
+@@ -74,17 +79,20 @@ pub fn Engine(comptime G: type) type {
+             e.stage = .weights;
+             e.model = try Model.init(a, &e.weights, p);
+             e.stage = .model;
+-            if (G.kind == .cuda) @import("load_cache.zig").release(&e.reader.checkpoint, &e.model);
+             e.gpu = try loader.load(a, b, &e.c, p);
+             e.stage = .gpu;
+             if (e.c.experts > 0) {
+                 if (use_tfp6) {
+                     if (!@hasDecl(G, "loadTfp6")) return error.Qwen4RoutedLayer;
+                     try e.gpu.loadTfp6(a, io, dir, e.plan.rows, expert_bytes, p);
++                } else if (use_fp8) {
++                    if (!@hasDecl(G, "loadFp8")) return error.Qwen4RoutedLayer;
++                    try e.gpu.loadFp8(a, &e.reader, e.plan.rows, expert_bytes, p);
+                 } else if (@hasDecl(G, "loadExperts")) {
+                     try e.gpu.loadExperts(a, io, dir, e.plan.rows, p);
+                 } else return error.Qwen4RoutedLayer;
+             }
++            if (G.kind == .cuda) @import("load_cache.zig").release(&e.reader.checkpoint, &e.model);
+             // A backend may round an allocation up to its word (Vulkan: 4 bytes); the budget allows that, nothing more.
+             e.scratch = try Scratch.open(b, e.plan.scratch, std.mem.alignForward(u64, e.plan.scratch, 16));
+             e.stage = .scratch;
+diff --git a/zig/src/families/qwen4/moe_quant.zig b/zig/src/families/qwen4/moe_quant.zig
+index a69503f9e..5472a830e 100644
+--- a/zig/src/families/qwen4/moe_quant.zig
++++ b/zig/src/families/qwen4/moe_quant.zig
+@@ -47,6 +47,54 @@ pub fn matches(a: std.mem.Allocator, io: std.Io, dir: []const u8, tag: []const u
+     return t == .string and std.mem.eql(u8, t.string, "qwen4_moe") and h == .integer and h.integer == 2048;
+ }
+ 
++pub fn matchesFp8(a: std.mem.Allocator, io: std.Io, dir: []const u8, tag: []const u8) bool {
++    if (!std.mem.eql(u8, tag, "qwen4_exp")) return false;
++    const path = std.fs.path.join(a, &.{ dir, "config.json" }) catch return false;
++    defer a.free(path);
++    const config_text = std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1 << 20)) catch return false;
++    defer a.free(config_text);
++    var doc = std.json.parseFromSlice(std.json.Value, a, config_text, .{}) catch return false;
++    defer doc.deinit();
++    if (doc.value != .object) return false;
++    const t = doc.value.object.get("model_type") orelse return false;
++    const c = doc.value.object.get("text_config") orelse return false;
++    if (t != .string or !std.mem.eql(u8, t.string, "qwen4_moe") or c != .object) return false;
++    const h = c.object.get("hidden_size") orelse return false;
++    const n = c.object.get("num_experts") orelse return false;
++    if (h != .integer or h.integer != 2048 or n != .integer or n.integer != experts) return false;
++    const q = doc.value.object.get("quantization_config") orelse c.object.get("quantization_config") orelse return false;
++    if (q != .object) return false;
++    const m = q.object.get("quant_method") orelse return false;
++    return m == .string and std.mem.eql(u8, m.string, "fp8");
++}
++
++pub fn fp8PlanBytes(rows: usize, count: usize) !usize {
++    const pairs = try std.math.mul(usize, rows, top);
++    const items = try std.math.add(usize, @min(pairs, count), pairs / 16);
++    const nblk = (pairs + 1023) / 1024;
++    var total: usize = 0;
++    for ([_]usize{
++        try std.math.mul(usize, pairs, 4),
++        try std.math.mul(usize, items, 12),
++        8,
++        try std.math.mul(usize, pairs, 4),
++        try std.math.mul(usize, try std.math.mul(usize, nblk, count), 4),
++    }) |part| total = try std.math.add(usize, total, std.mem.alignForward(usize, part, 256));
++    return total;
++}
++
++pub fn fp8Bytes(c: anytype, rows: usize) !usize {
++    if (c.experts == 0) return 0;
++    if (c.hidden % 128 != 0 or c.intermediate % 128 != 0) return error.Qwen4RouterGeometry;
++    const weights_per = try std.math.mul(usize, 3, try std.math.mul(usize, c.hidden, c.intermediate));
++    const blocks = try std.math.mul(usize, c.hidden / 128, c.intermediate / 128);
++    const scales_per = try std.math.mul(usize, 3, try std.math.mul(usize, blocks, 4));
++    const per_expert = try std.math.add(usize, weights_per, scales_per);
++    const per_layer = try std.math.mul(usize, c.experts, per_expert);
++    const layers = try std.math.mul(usize, c.layers, per_layer);
++    return try std.math.add(usize, layers, try fp8PlanBytes(rows, c.experts));
++}
++
+ /// Bound persistent allocations by the stored shards plus per-expert launch metadata.
+ pub fn bytes(a: std.mem.Allocator, io: std.Io, dir: []const u8, c: anytype, p: *cfg.Problem) !usize {
+     if (c.experts == 0) return 0;
+@@ -88,3 +136,20 @@ test "Qwen4 missing packed files retain their name and distinguish shards from t
+     try std.testing.expectEqual(error.InvalidTfq5Geometry, fileError(&p, "moe_L07.tffp5", error.InvalidTfq5Geometry));
+     try std.testing.expectEqualStrings("moe_L07.tffp5: InvalidTfq5Geometry", p.name());
+ }
++
++test "Qwen4 FP8 budget and config matcher validate block-FP8 checkpoints" {
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const io = std.testing.io;
++    const dir = try tmp.dir.realPathFileAlloc(io, ".", std.testing.allocator);
++    defer std.testing.allocator.free(dir);
++    try tmp.dir.writeFile(io, .{
++        .sub_path = "config.json",
++        .data = "{\"model_type\":\"qwen4_moe\",\"text_config\":{\"hidden_size\":2048,\"num_experts\":256},\"quantization_config\":{\"quant_method\":\"fp8\"}}",
++    });
++    try std.testing.expect(matchesFp8(std.testing.allocator, io, dir, "qwen4_exp"));
++    try std.testing.expect(!matchesFp8(std.testing.allocator, io, dir, "qwen4"));
++    const c = .{ .layers = @as(usize, 40), .hidden = @as(usize, 2048), .intermediate = @as(usize, 512), .experts = @as(usize, 256) };
++    const total = try fp8Bytes(&c, 48);
++    try std.testing.expectEqual(@as(usize, 32220119040) + try fp8PlanBytes(48, 256), total);
++}
+diff --git a/zig/src/families/qwen4/quant.zig b/zig/src/families/qwen4/quant.zig
+index ec02e5e15..b60a4d6c0 100644
+--- a/zig/src/families/qwen4/quant.zig
++++ b/zig/src/families/qwen4/quant.zig
+@@ -6,11 +6,11 @@ pub const Format = enum { bf16, mlx4, mlx8, fp8, nvfp4 };
+ pub const Recipe = struct { format: Format = .bf16, group: usize = 0 };
+ pub const Config = struct {
+     block: f.Object = .empty,
+-    mode: enum { bf16, mlx, modelopt } = .bf16,
++    mode: enum { bf16, mlx, modelopt, hf_fp8 } = .bf16,
+     default: Recipe = .{},
+ 
+     pub fn validateUsed(c: Config, projections: std.StringHashMapUnmanaged(void), p: *f.Problem) !void {
+-        if (c.mode == .bf16) return;
++        if (c.mode == .bf16 or c.mode == .hf_fp8) return;
+         const block = if (c.mode == .modelopt) blk: {
+             const v = c.block.get("quantized_layers") orelse return;
+             break :blk try f.object(v, "quantized_layers", p);
+@@ -22,7 +22,7 @@ pub const Config = struct {
+     }
+ 
+     pub fn of(c: Config, name: []const u8, p: *f.Problem) !Recipe {
+-        if (c.mode == .bf16) return .{};
++        if (c.mode == .bf16 or c.mode == .hf_fp8) return .{};
+         const wanted = keys.canonical(name);
+         const block = if (c.mode == .modelopt and c.block.get("quantized_layers") != null)
+             try f.object(c.block.get("quantized_layers").?, "quantized_layers", p)
+@@ -99,6 +99,7 @@ pub fn parse(root: f.Object, text: f.Object, p: *f.Problem) !Config {
+         const default = try mlx(o, null, p);
+         return .{ .block = o, .mode = .mlx, .default = default };
+     }
++    if (f.word(method.?, "fp8")) return hfFp8(o, p);
+     if (!f.word(method.?, "modelopt")) return p.reject("quantization_config.quant_method");
+     try f.known(o, &.{ "quant_method", "quant_algo", "quantized_layers", "group_size", "weight_scale_encoding", "kv_cache_quant_algo", "activation_quantization", "activation_quant_algo", "ignore", "exclude_modules" }, p);
+ 
+@@ -112,6 +113,36 @@ pub fn parse(root: f.Object, text: f.Object, p: *f.Problem) !Config {
+     return .{ .block = o, .mode = .modelopt, .default = try modelopt(o, p) };
+ }
+ 
++fn hfFp8(o: f.Object, p: *f.Problem) !Config {
++    try f.known(o, &.{
++        "quant_method",
++        "activation_scheme",
++        "weight_block_size",
++        "weight_per_tensor",
++        "act_per_tensor",
++        "modules_to_not_convert",
++        "modules_to_convert",
++        "kv_cache_quant_algo",
++        "activation_quantization",
++        "activation_quant_algo",
++    }, p);
++    const scheme = o.get("activation_scheme") orelse return p.reject("quantization_config.activation_scheme");
++    if (!f.word(scheme, "dynamic")) return p.reject("quantization_config.activation_scheme");
++    const blk = o.get("weight_block_size") orelse return p.reject("quantization_config.weight_block_size");
++    if (blk != .array or blk.array.items.len != 2) return p.reject("quantization_config.weight_block_size");
++    for (blk.array.items) |dim| {
++        if (dim != .integer or dim.integer != 128) return p.reject("quantization_config.weight_block_size");
++    }
++    for ([_][]const u8{ "weight_per_tensor", "act_per_tensor" }) |flag| if (o.get(flag)) |v| {
++        if (v != .bool or v.bool) return p.reject(flag);
++    };
++    for ([_][]const u8{ "modules_to_not_convert", "modules_to_convert" }) |list_key| if (o.get(list_key)) |v| {
++        if (v != .array) return p.reject(list_key);
++        for (v.array.items) |item| if (item != .string) return p.reject(list_key);
++    };
++    return .{ .block = o, .mode = .hf_fp8 };
++}
++
+ fn perModule(o: f.Object, p: *f.Problem) !Recipe {
+     try f.known(o, &.{ "quant_algo", "group_size", "weight_scale_encoding" }, p);
+     return modelopt(o, p);
+diff --git a/zig/src/families/qwen4/weights.zig b/zig/src/families/qwen4/weights.zig
+index d1a985b04..df80618f6 100644
+--- a/zig/src/families/qwen4/weights.zig
++++ b/zig/src/families/qwen4/weights.zig
+@@ -229,10 +229,35 @@ pub fn admitLayout(a: std.mem.Allocator, c: *const cfg.Config, ns: Namespace, ma
+     defer sink.used.deinit(a);
+     defer sink.projections.deinit(a);
+     try walkLayout(c, ns, packed_ple, shared_expert, &sink, p);
++    if (c.experts > 0 and c.quant.mode == .hf_fp8) try admitFp8Experts(c, ns, &sink, p);
+     try c.quant.validateUsed(sink.projections, p);
+     for (map.keys()) |name| if (!sink.used.contains(name) and !unread(c, ns, name)) return p.reject(name);
+     return sink.stats;
+ }
++fn admitFp8Experts(c: *const cfg.Config, ns: Namespace, sink: *HeaderSink, p: *cfg.Problem) !void {
++    if (c.hidden == 0 or c.intermediate == 0 or c.hidden % 128 != 0 or c.intermediate % 128 != 0)
++        return p.reject("quantization_config.weight_block_size");
++    const hb = c.hidden / 128;
++    const ib = c.intermediate / 128;
++    const pre = ns.prefix();
++    var wb: [256]u8 = undefined;
++    var sb: [256]u8 = undefined;
++    const projs = [_]struct { name: []const u8, n: usize, k: usize, nb: usize, kb: usize }{
++        .{ .name = "gate_proj", .n = c.intermediate, .k = c.hidden, .nb = ib, .kb = hb },
++        .{ .name = "up_proj", .n = c.intermediate, .k = c.hidden, .nb = ib, .kb = hb },
++        .{ .name = "down_proj", .n = c.hidden, .k = c.intermediate, .nb = hb, .kb = ib },
++    };
++    for (0..c.layers) |l| for (0..c.experts) |e| for (projs) |proj| {
++        const w_name = try std.fmt.bufPrint(&wb, "{s}layers.{d}.mlp.experts.{d}.{s}.weight", .{ pre, l, e, proj.name });
++        const s_name = try std.fmt.bufPrint(&sb, "{s}layers.{d}.mlp.experts.{d}.{s}.weight_scale_inv", .{ pre, l, e, proj.name });
++        const w_entry = sink.map.get(w_name) orelse return p.reject(w_name);
++        if (!same(w_entry, .f8_e4m3, &.{ proj.n, proj.k })) return p.reject(w_name);
++        try sink.mark(w_name);
++        const s_entry = sink.map.get(s_name) orelse return p.reject(s_name);
++        if (!same(s_entry, .f32, &.{ proj.nb, proj.kb })) return p.reject(s_name);
++        try sink.mark(s_name);
++    };
++}
+ fn packedPleOf(c: *const cfg.Config, ns: Namespace, map: st.Header, p: *cfg.Problem) !PackedPle {
+     if (c.experts == 0) return .scaled_fp8;
+     var found: ?PackedPle = null;
+diff --git a/zig/src/families/qwen4/weights_test.zig b/zig/src/families/qwen4/weights_test.zig
+index c465cbcaa..adcdfb1f2 100644
+--- a/zig/src/families/qwen4/weights_test.zig
++++ b/zig/src/families/qwen4/weights_test.zig
+@@ -150,3 +150,43 @@ test "Qwen4 weights admit split shared projections and retain the separate route
+     try std.testing.expectError(error.UnsupportedQwen4, weights.admitLayout(a, &c, .causal, sink.map, .tfp6, &p));
+     try std.testing.expectEqualStrings(gate, p.name());
+ }
++
++test "Qwen4 HF block-FP8 expert headers are admitted when valid and refused when scales mismatch" {
++    var arena: std.heap.ArenaAllocator = .init(a);
++    defer arena.deinit();
++    const mem = arena.allocator();
++    const tiny_doc = try std.json.parseFromSliceLeaky(std.json.Value, mem, @embedFile("fixtures/tiny-dense.json"), .{});
++    var obj = tiny_doc.object;
++    try obj.put(mem, "model_type", .{ .string = "qwen4_moe" });
++    _ = obj.swapRemove("intermediate_size");
++    try obj.put(mem, "num_experts", .{ .integer = 256 });
++    try obj.put(mem, "num_experts_per_tok", .{ .integer = 8 });
++    try obj.put(mem, "moe_intermediate_size", .{ .integer = 512 });
++    try obj.put(mem, "shared_expert_intermediate_size", .{ .integer = 512 });
++    var qcfg = std.json.ObjectMap.empty;
++    try qcfg.put(mem, "quant_method", .{ .string = "fp8" });
++    try qcfg.put(mem, "activation_scheme", .{ .string = "dynamic" });
++    var bsz = std.json.Array.init(mem);
++    try bsz.append(.{ .integer = 128 });
++    try bsz.append(.{ .integer = 128 });
++    try qcfg.put(mem, "weight_block_size", .{ .array = bsz });
++    try obj.put(mem, "quantization_config", .{ .object = qcfg });
++    var p: cfg.Problem = .{};
++    const json_bytes = try std.json.Stringify.valueAlloc(mem, std.json.Value{ .object = obj }, .{});
++    var c = try cfg.parse(a, json_bytes, &p);
++    defer c.deinit();
++    c.hidden = 128;
++    c.intermediate = 128;
++    c.experts = 1;
++    var sink = Sink{ .a = mem };
++    try weights.walkLayout(&c, .causal, .scaled_fp8, .safetensors, &sink, &p);
++    for (0..c.layers) |l| for ([_][]const u8{ "gate_proj", "up_proj", "down_proj" }) |proj| {
++        const wk = try std.fmt.allocPrint(mem, "model.layers.{d}.mlp.experts.0.{s}.weight", .{ l, proj });
++        const sk = try std.fmt.allocPrint(mem, "model.layers.{d}.mlp.experts.0.{s}.weight_scale_inv", .{ l, proj });
++        try sink.map.put(mem, wk, .{ .dtype = .f8_e4m3, .rank = 2, .shape = .{ 128, 128, 1, 1, 1 }, .begin = 0, .end = 128 * 128 });
++        try sink.map.put(mem, sk, .{ .dtype = .f32, .rank = 2, .shape = .{ 1, 1, 1, 1, 1 }, .begin = 0, .end = 4 });
++    };
++    _ = try weights.admit(a, &c, .causal, sink.map, &p);
++    sink.map.getPtr("model.layers.0.mlp.experts.0.down_proj.weight_scale_inv").?.dtype = .bf16;
++    try std.testing.expectError(error.UnsupportedQwen4, weights.admit(a, &c, .causal, sink.map, &p));
++}
+diff --git a/zig/src/native/cuda_open.zig b/zig/src/native/cuda_open.zig
+index b1826a7de..c61b9ebaa 100644
+--- a/zig/src/native/cuda_open.zig
++++ b/zig/src/native/cuda_open.zig
+@@ -14,7 +14,8 @@ pub fn special(a: Allocator, gpa: Allocator, io: std.Io, o: api.Open, problem: *
+     const qwen4 = @import("qwen4").family;
+     const tfp6 = std.mem.eql(u8, o.model_type, "qwen4_exp") and qwen4.cuda_tfq6_pack.marked(io, o.dir);
+     if (std.mem.eql(u8, o.model_type, "qwen4") or std.mem.eql(u8, o.model_type, "qwen4_text") or
+-        tfp6 or qwen4.moe_quant.matches(gpa, io, o.dir, o.model_type))
++        tfp6 or qwen4.moe_quant.matches(gpa, io, o.dir, o.model_type) or
++        qwen4.moe_quant.matchesFp8(gpa, io, o.dir, o.model_type))
+         return .{ .opened = try @import("qwen4_cuda.zig").open(a, gpa, io, o, problem) };
+     const lfm2 = @import("lfm2.zig");
+     if (!std.mem.eql(u8, o.model_type, lfm2.family.model_type)) return .not_mine;
+diff --git a/zig/src/native/qwen4_cuda.zig b/zig/src/native/qwen4_cuda.zig
+index d867ce8ab..c31d67019 100644
+--- a/zig/src/native/qwen4_cuda.zig
++++ b/zig/src/native/qwen4_cuda.zig
+@@ -30,8 +30,9 @@ const P = struct {
+         return p;
+     }
+     pub fn defaultContext(a: std.mem.Allocator, io: std.Io, dir: []const u8, c: *const F.Config) usize {
+-        if (@hasDecl(G, "usesTfp6") and c.experts > 0) {
+-            if (G.usesTfp6(a, io, dir)) return F.serve_context.tfp6_cuda_default;
++        if (c.experts > 0) {
++            if (@hasDecl(G, "usesTfp6") and G.usesTfp6(a, io, dir)) return F.serve_context.tfp6_cuda_default;
++            if (c.quant.mode == .hf_fp8) return F.serve_context.tfp6_cuda_default;
+         }
+         return c.context;
+     }
+-- 
+2.43.0
+
