@@ -31,6 +31,11 @@ GPUS = {
 }
 
 
+def _opt(d: dict, key: str, default):
+    val = d.get(key)
+    return default if val is None else val
+
+
 def is_qwen4(cfg: dict, tc: dict) -> bool:
     if cfg.get("model_type") in ("qwen4_moe", "qwen4", "qwen4_text"):
         return True
@@ -132,24 +137,24 @@ def analyze_standard(
     ctx: int = 131072,
 ) -> dict:
     del dense_bpp, gdn_state_bpp  # Not separately modeled on legacy standard configs
-    tc = cfg.get("text_config", cfg)
+    tc = cfg.get("text_config") or cfg
     H = tc["hidden_size"]
     L = tc["num_hidden_layers"]
     loop = tc.get("loop_config") or {}
     if loop:
-        core_len = loop.get("core_end", 0) - loop.get("core_start", 0)
-        passes = loop.get("num_passes", 1)
+        core_len = _opt(loop, "core_end", 0) - _opt(loop, "core_start", 0)
+        passes = _opt(loop, "num_passes", 1)
         visits = (L - core_len) + core_len * passes
     else:
         visits = L
 
     heads = tc["num_attention_heads"]
-    kv_heads = tc.get("num_key_value_heads", heads)
-    hd = tc.get("head_dim", H // heads)
-    vocab = tc.get("vocab_size", 128000)
+    kv_heads = tc.get("num_key_value_heads") or heads
+    hd = tc.get("head_dim") or (H // max(1, heads))
+    vocab = tc.get("vocab_size") or 128000
 
-    inter = tc.get("moe_intermediate_size") or tc.get("intermediate_size")
-    n_active = tc.get("num_experts_per_tok", 1) + tc.get("n_shared_experts", 0)
+    inter = tc.get("moe_intermediate_size") or tc.get("intermediate_size") or 0
+    n_active = _opt(tc, "num_experts_per_tok", 1) + _opt(tc, "n_shared_experts", 0)
 
     attn_params_visit = (heads * hd * 2 + kv_heads * hd * 2) * H
     moe_params_visit = n_active * 3 * H * inter
@@ -189,7 +194,7 @@ def analyze_standard(
     return {
         "schema": "roofline_v2",
         "architecture_mode": "standard",
-        "model_type": cfg.get("model_type", tc.get("model_type", "unknown")),
+        "model_type": cfg.get("model_type") or tc.get("model_type") or "unknown",
         "gpu_key": gpu_key,
         "gpu_name": gpu["name"],
         "bw_peak_gbs": gpu["bw_peak_gbs"],
@@ -234,29 +239,31 @@ def analyze_qwen4(
     gdn_state_bpp: float | None = None,
     ctx: int = 131072,
 ) -> dict:
-    tc = cfg.get("text_config", cfg)
+    tc = cfg.get("text_config") or cfg
     H = tc["hidden_size"]
     L = tc["num_hidden_layers"]
     heads = tc["num_attention_heads"]
-    kv_heads = tc.get("num_key_value_heads", heads)
-    hd = tc.get("head_dim", H // heads)
-    vocab = tc.get("vocab_size", 248320)
+    kv_heads = tc.get("num_key_value_heads") or heads
+    hd = tc.get("head_dim") or (H // max(1, heads))
+    vocab = tc.get("vocab_size") or 248320
 
     layer_types = tc.get("layer_types") or []
     if layer_types:
         L_gdn = sum(1 for t in layer_types if t == "linear_attention")
         L_qsa = sum(1 for t in layer_types if t in ("full_attention", "indexed_attention"))
     else:
-        interval = tc.get("full_attention_interval", 4)
+        interval = tc.get("full_attention_interval") or 4
+        if interval <= 0:
+            interval = 4
         L_qsa = L // interval
         L_gdn = L - L_qsa
 
     # QSA full_attention + sparse indexer
     q_mult = 2 if (tc.get("output_gate_type") == "sigmoid" or tc.get("attn_output_gate")) else 1
     qsa_proj_params = L_qsa * ((q_mult * heads * hd + 2 * kv_heads * hd) * H + H * heads * hd)
-    idx_heads = tc.get("indexer_n_heads", 4)
-    idx_kvh = tc.get("indexer_kv_heads", 1)
-    idx_hd = tc.get("indexer_head_dim", 128)
+    idx_heads = _opt(tc, "indexer_n_heads", 4)
+    idx_kvh = _opt(tc, "indexer_kv_heads", 1)
+    idx_hd = _opt(tc, "indexer_head_dim", 128)
     qsa_small_params = L_qsa * ((idx_heads + idx_kvh) * idx_hd * H + 2 * hd + 2 * idx_hd)
 
     # GDN linear_attention
@@ -264,33 +271,33 @@ def analyze_qwen4(
     dk = tc["linear_key_head_dim"]
     nv = tc["linear_num_value_heads"]
     dv = tc["linear_value_head_dim"]
-    kconv = tc.get("linear_conv_kernel_dim", 4)
+    kconv = _opt(tc, "linear_conv_kernel_dim", 4)
     kq = nk * dk
     vv = nv * dv
     gdn_proj_params = L_gdn * ((2 * kq + vv) * H + vv * H + H * vv)
     gdn_small_params = L_gdn * (2 * nv * H + (2 * kq + vv) * kconv + dv + 2 * nv)
 
     # Hyper-Connections (2 per layer + 1 final hyper_connection_mixer)
-    hc_c = tc.get("hc_count", 1)
-    hc_r = tc.get("hc_lowrank", 0)
+    hc_c = _opt(tc, "hc_count", 1)
+    hc_r = _opt(tc, "hc_lowrank", 0)
     w_hc = hc_c * H
     n_hc_blocks = 2 * L
     hc_proj_params = (n_hc_blocks + 1) * (2 * hc_r * w_hc)
     hc_small_params = n_hc_blocks * (hc_c * w_hc + w_hc) + w_hc
 
     # MoE routed + shared expert + router
-    n_exp = tc.get("num_experts", 0)
-    k_top = tc.get("num_experts_per_tok", 1)
-    moe_i = tc.get("moe_intermediate_size") or tc.get("intermediate_size")
-    sh_i = tc.get("shared_expert_intermediate_size", 0)
+    n_exp = _opt(tc, "num_experts", 0)
+    k_top = _opt(tc, "num_experts_per_tok", 1)
+    moe_i = tc.get("moe_intermediate_size") or tc.get("intermediate_size") or 0
+    sh_i = _opt(tc, "shared_expert_intermediate_size", 0)
     moe_routed_params = L * k_top * 3 * H * moe_i
     shared_proj_params = L * (3 * H * sh_i)
     router_small_params = L * (n_exp * H + (H if sh_i else 0))
 
     # PLE GPU-active dense projections (host-RAM ngram table excluded from compute-active)
     n_ple = len(tc.get("ple_layer_ids") or [])
-    ple_dim = tc.get("ple_embed_dim", H)
-    ple_conv = tc.get("ple_conv_kernel_size", 4)
+    ple_dim = _opt(tc, "ple_embed_dim", H)
+    ple_conv = _opt(tc, "ple_conv_kernel_size", 4)
     ple_proj_params = n_ple * (w_hc * ple_dim + H * ple_dim)
     ple_small_params = n_ple * (w_hc * ple_conv + 3 * w_hc)
 
@@ -319,9 +326,9 @@ def analyze_qwen4(
 
     bytes_state = 0.0
     if kv_bpp is not None:
-        idx_budget_cfg = tc.get("indexer_budget") or ctx
-        budget = min(ctx, idx_budget_cfg)
-        comp = tc.get("indexer_compress_ratio", 1)
+        budget_raw = tc.get("indexer_budget")
+        budget = ctx if budget_raw is None else min(ctx, budget_raw)
+        comp = max(1, tc.get("indexer_compress_ratio") or 1)
         kv_elems_tok = L_qsa * 2 * kv_heads * hd
         gdn_state_elems = L_gdn * nv * dk * dv
         bytes_state = (
@@ -346,8 +353,9 @@ def analyze_qwen4(
     undrafted_eff = bw_eff / active_bytes_total
 
     # Prefill FLOPs per prompt token
-    idx_budget = tc.get("indexer_budget", 2048)
-    idx_ratio = tc.get("indexer_compress_ratio", 4)
+    idx_budget_raw = tc.get("indexer_budget")
+    idx_budget = 2048 if idx_budget_raw is None else idx_budget_raw
+    idx_ratio = max(1, tc.get("indexer_compress_ratio") or 4)
     base_flops_tok = 2.0 * compute_active_params
     gdn_flops_tok = 4.0 * L_gdn * nv * dk * dv
 
@@ -366,7 +374,7 @@ def analyze_qwen4(
     return {
         "schema": "roofline_v2",
         "architecture_mode": "qwen4_moe",
-        "model_type": cfg.get("model_type", tc.get("model_type", "qwen4_moe")),
+        "model_type": cfg.get("model_type") or tc.get("model_type") or "qwen4_moe",
         "gpu_key": gpu_key,
         "gpu_name": gpu["name"],
         "bw_peak_gbs": gpu["bw_peak_gbs"],
@@ -442,7 +450,7 @@ def analyze(
     ctx: int = 131072,
     emit_json: bool = False,
 ) -> dict:
-    tc = cfg.get("text_config", cfg)
+    tc = cfg.get("text_config") or cfg
     if is_qwen4(cfg, tc):
         res = analyze_qwen4(
             cfg,

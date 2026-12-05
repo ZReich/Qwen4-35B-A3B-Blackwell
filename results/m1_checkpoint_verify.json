@@ -2,7 +2,7 @@
   "checkpoint_id": "Qwen/Qwen4-35B-A3B-FP8",
   "revision": "4d35041fcd017a5608bd83bb65388757919d029c",
   "verified_at_utc": "2026-12-05T10:08:13Z",
-  "host": "server1",
+  "host": "sm120-host",
   "shard_count": 33,
   "shard_bytes": 60165780266,
   "shard_gib": 56.0337,

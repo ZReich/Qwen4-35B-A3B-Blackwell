@@ -150,6 +150,98 @@ class TestRoofline(unittest.TestCase):
         self.assertIn("Decode BW Roofline (undrafted 1-stream):   587.7 tok/s (85% BW) |  691.5 tok/s (100% peak)", out)
         self.assertIn("Prefill Compute Roofline (360 TFLOPS):  16k ~28,799 tok/s | 128k ~6,250 tok/s", out)
 
+    def test_qwen4_null_and_zero_optional_fields(self) -> None:
+        base_tc = {
+            "hidden_size": 2048,
+            "num_hidden_layers": 40,
+            "num_attention_heads": 16,
+            "num_key_value_heads": 2,
+            "head_dim": 256,
+            "vocab_size": 248320,
+            "linear_num_key_heads": 16,
+            "linear_key_head_dim": 128,
+            "linear_num_value_heads": 32,
+            "linear_value_head_dim": 128,
+            "moe_intermediate_size": 512,
+            "num_experts": 256,
+            "num_experts_per_tok": 8,
+            "full_attention_interval": None,
+            "indexer_compress_ratio": None,
+            "shared_expert_intermediate_size": None,
+            "ple_layer_ids": None,
+            "indexer_budget": None,
+        }
+        cfg_null = {"model_type": "qwen4_moe", "text_config": dict(base_tc)}
+        res_null = roofline.analyze(
+            cfg_null,
+            "sm120-300w",
+            moe_bpp=8.002,
+            attn_bpp=16.0,
+            head_bpp=16.0,
+            accept_per_round=1.0,
+            dense_bpp=16.0,
+            kv_bpp=2.25,
+            gdn_state_bpp=8.0,
+            ctx=16384,
+            emit_json=True,
+        )
+        self.assertEqual(res_null["architecture_mode"], "qwen4_moe")
+        self.assertEqual(res_null["l_qsa"], 10)
+        self.assertEqual(res_null["l_gdn"], 30)
+        self.assertEqual(res_null["shared_expert_intermediate_size"], 0)
+        self.assertEqual(res_null["indexer_budget"], 2048)
+        self.assertGreater(res_null["decode_eff_tok_s"], 0.0)
+        self.assertGreater(res_null["prefill_16k_tok_s"], 0.0)
+
+        # Also test indexer_compress_ratio=0 and full_attention_interval=0 divisors
+        cfg_zero = {
+            "model_type": "qwen4_moe",
+            "text_config": {
+                **base_tc,
+                "full_attention_interval": 0,
+                "indexer_compress_ratio": 0,
+            },
+        }
+        res_zero = roofline.analyze(
+            cfg_zero,
+            "sm121",
+            moe_bpp=8.002,
+            attn_bpp=8.0,
+            head_bpp=8.0,
+            accept_per_round=1.0,
+            dense_bpp=8.0,
+            kv_bpp=2.25,
+            gdn_state_bpp=8.0,
+            ctx=8192,
+            emit_json=True,
+        )
+        self.assertEqual(res_zero["l_qsa"], 10)
+        self.assertGreater(res_zero["decode_eff_tok_s"], 0.0)
+        self.assertGreater(res_zero["prefill_128k_tok_s"], 0.0)
+
+    def test_standard_null_optional_fields(self) -> None:
+        cfg = {
+            **self.qwen3_cfg,
+            "local_layer_ids": None,
+            "num_experts": None,
+            "num_experts_per_tok": None,
+            "n_shared_experts": None,
+            "moe_intermediate_size": None,
+            "intermediate_size": 768,
+        }
+        res = roofline.analyze(
+            cfg,
+            "sm120-300w",
+            moe_bpp=4.8,
+            attn_bpp=8.1,
+            head_bpp=12.0,
+            accept_per_round=3.2,
+            emit_json=True,
+        )
+        self.assertEqual(res["architecture_mode"], "standard")
+        self.assertEqual(res["active_experts"], 1)
+        self.assertGreater(res["decode_eff_tok_s"], 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()
