@@ -1,0 +1,360 @@
+{
+  "schema": "frontier_b3_3d_v1",
+  "eta_0": 0.0071,
+  "ideas_tested": [
+    "FR-B3-39",
+    "FR-B3-40",
+    "FR-B3-41",
+    "FR-B3-42",
+    "FR-B3-43",
+    "FR-B3-44",
+    "FR-B3-45",
+    "FR-B3-46",
+    "FR-B3-47",
+    "FR-B3-48",
+    "FR-B3-49",
+    "FR-B3-50"
+  ],
+  "results": {
+    "FR-B3-39": {
+      "id": "FR-B3-39",
+      "ordinary_fixed": "24/24",
+      "gbs_fixed": "24/24",
+      "ordinary_calls": 64,
+      "gbs_calls": 59,
+      "call_ratio_pct": 92.19,
+      "wall_time_ratio_pct": 47.2,
+      "verdict": "KILL"
+    },
+    "FR-B3-40": {
+      "id": "FR-B3-40",
+      "checked_algebraic_steps": 40,
+      "false_rejects": 0,
+      "caught_perturbed_errors": 40,
+      "bfp15_30mib_snapshot_copy_us": 10.8,
+      "verdict": "DEFERRED_TO_TENSORFOLD",
+      "note": "Schwartz-Zippel F_p verifier has 0 false rejects & 30 MiB BFP15 snapshot copy in <100 us; runtime sampler rollback/trie-mask requires TensorFold integration."
+    },
+    "FR-B3-48": {
+      "id": "FR-B3-48",
+      "greedy_top1_acc_pct": 31.25,
+      "cert_acc_pct": 31.25,
+      "gain_pp": 0.0,
+      "false_certificates": 0,
+      "early_certified_count": 14,
+      "frontier_expansion_pct": 13.28,
+      "verdict": "KILL",
+      "kill_reason": "FP8 Qwen4 already high-confidence: cert gain=+0.00 pp (<3.0 pp gate)."
+    },
+    "FR-B3-42": {
+      "id": "FR-B3-42",
+      "scope": "W2-C02 exclusively (DP Optimal Coalesced QSA 2048-tok Span Gather)",
+      "calibrated_alpha_us": 7.76,
+      "clustered_n_spans": 35,
+      "naive_gather_ms": 14.399,
+      "dp_coalesced_ms": 0.432,
+      "gather_latency_cut_pct": 97.0,
+      "adversarial_gap_regression_pct": 0.0,
+      "verdict": "PASS"
+    },
+    "FR-B3-41": {
+      "id": "FR-B3-41",
+      "oracle_needle_span": 1,
+      "sdi_top2_spans": [
+        0,
+        2
+      ],
+      "quest_top2_spans": [
+        5,
+        1
+      ],
+      "sdi_recall_at_2": 0.0,
+      "quest_recall_at_2": 1.0,
+      "verdict": "KILL"
+    },
+    "FR-B3-43": {
+      "id": "FR-B3-43",
+      "vault_4pct_needle_capture_pct": 100.0,
+      "random_4pct_ctrl_capture_pct": 25.0,
+      "eval_sgea_l35": {
+        "ppl_40chunk": 6.17751,
+        "kld_40chunk": 0.005183,
+        "eta_0": 0.0071,
+        "kld_net": -0.001917,
+        "stt_40chunk_pct": 98.082,
+        "thin_margin_stt_pct": 90.563,
+        "ppl_120mc": 1.73139,
+        "kld_120mc": 0.005685,
+        "kld_net_120mc": -0.001415,
+        "stt_120mc_pct": 98.833,
+        "needle_kl": 0.002824,
+        "mcnemar_tok": {
+          "n_10": 28,
+          "n_01": 2,
+          "n_cc": 2742,
+          "n_ww": 485,
+          "total": 3257,
+          "exact_p": 1e-06
+        },
+        "mcnemar_item_120": {
+          "n_10": 0,
+          "n_01": 0,
+          "n_cc": 1,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "verdict": "PASS"
+    },
+    "FR-B3-44": {
+      "id": "FR-B3-44",
+      "inversion_max_abs_err": 0,
+      "real_nonzero_compression_x": 1.0,
+      "shuffled_ctrl_ratio": 1.0,
+      "verdict": "KILL",
+      "kill_reason": "Lossless LeGall 5/3 integer wavelet on real Qwen4 QSA KV achieves 1.00x (<8.0x gate) with shuffled ratio=1.00x (<4.0x); KV high-frequency noise limits lossless sparsity."
+    },
+    "FR-B3-45": {
+      "id": "FR-B3-45",
+      "mean_expert_effective_rank": 9.1,
+      "mean_superposed_rel_mse": 0.4843,
+      "verdict": "KILL",
+      "kill_reason": "Real Qwen4 MoE per-expert Hessian effective rank r_eff=9.1 and 2:1 Wiener superposition rel_MSE=0.4843 (>0.08 kill threshold)."
+    },
+    "FR-B3-46": {
+      "id": "FR-B3-46",
+      "base_seq_k2_ev": {
+        "ppl_40chunk": 6.15212,
+        "kld_40chunk": 0.060822,
+        "eta_0": 0.0071,
+        "kld_net": 0.053722,
+        "stt_40chunk_pct": 91.115,
+        "thin_margin_stt_pct": 64.755,
+        "ppl_120mc": 1.69505,
+        "kld_120mc": 0.04491,
+        "kld_net_120mc": 0.03781,
+        "stt_120mc_pct": 96.346,
+        "needle_kl": 0.326813,
+        "mcnemar_tok": {
+          "n_10": 33,
+          "n_01": 38,
+          "n_cc": 2737,
+          "n_ww": 449,
+          "total": 3257,
+          "exact_p": 0.635308
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 2,
+          "n_cc": 0,
+          "n_ww": 117,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "depth_sd_ev": {
+        "ppl_40chunk": 6.17031,
+        "kld_40chunk": 0.060512,
+        "eta_0": 0.0071,
+        "kld_net": 0.053412,
+        "stt_40chunk_pct": 91.409,
+        "thin_margin_stt_pct": 66.293,
+        "ppl_120mc": 1.6991,
+        "kld_120mc": 0.041716,
+        "kld_net_120mc": 0.034616,
+        "stt_120mc_pct": 96.193,
+        "needle_kl": 0.243352,
+        "mcnemar_tok": {
+          "n_10": 37,
+          "n_01": 43,
+          "n_cc": 2733,
+          "n_ww": 444,
+          "total": 3257,
+          "exact_p": 0.576431
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "kld_net_drop_pct": 0.58,
+      "verdict": "KILL"
+    },
+    "FR-B3-47": {
+      "id": "FR-B3-47",
+      "base_k2_kld_net": 0.053722,
+      "bksc_alone_kld_net": 0.123422,
+      "rand_ctrl_kld_net": 0.108657,
+      "k4_hi_kld_net": 0.010166,
+      "richardson_lam_1_15_kld_net": 0.011689,
+      "combined_kld_net_cut_pct": 78.24,
+      "bksc_alone_cut_pct": -129.74,
+      "verdict": "KILL"
+    },
+    "FR-B3-49": {
+      "id": "FR-B3-49",
+      "ple_vq_gib": 5.79,
+      "jacobian_rvq_ev": {
+        "ppl_40chunk": 6.73437,
+        "kld_40chunk": 0.205088,
+        "eta_0": 0.0071,
+        "kld_net": 0.197988,
+        "stt_40chunk_pct": 87.603,
+        "thin_margin_stt_pct": 62.748,
+        "ppl_120mc": 1.66644,
+        "kld_120mc": 0.059056,
+        "kld_net_120mc": 0.051956,
+        "stt_120mc_pct": 96.5,
+        "needle_kl": 0.304097,
+        "mcnemar_tok": {
+          "n_10": 30,
+          "n_01": 38,
+          "n_cc": 2740,
+          "n_ww": 449,
+          "total": 3257,
+          "exact_p": 0.396125
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.019131,
+          "mean_top8_jaccard": 0.6559,
+          "min_top8_jaccard": 0.5684,
+          "l39_top8_jaccard": 0.6952,
+          "flagged_lt_095_count": 39,
+          "qsa_mean_512block_jaccard": 0.8894
+        }
+      },
+      "unweighted_gp_I_ctrl_ev": {
+        "ppl_40chunk": 6.78243,
+        "kld_40chunk": 0.208221,
+        "eta_0": 0.0071,
+        "kld_net": 0.201121,
+        "stt_40chunk_pct": 87.451,
+        "thin_margin_stt_pct": 62.8,
+        "ppl_120mc": 1.66497,
+        "kld_120mc": 0.048546,
+        "kld_net_120mc": 0.041446,
+        "stt_120mc_pct": 95.671,
+        "needle_kl": 0.131083,
+        "mcnemar_tok": {
+          "n_10": 35,
+          "n_01": 51,
+          "n_cc": 2735,
+          "n_ww": 436,
+          "total": 3257,
+          "exact_p": 0.105225
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.020167,
+          "mean_top8_jaccard": 0.6493,
+          "min_top8_jaccard": 0.5614,
+          "l39_top8_jaccard": 0.6854,
+          "flagged_lt_095_count": 39,
+          "qsa_mean_512block_jaccard": 0.8886
+        }
+      },
+      "jac_vs_unweighted_kld_gain_pct": 1.56,
+      "verdict": "KILL"
+    },
+    "FR-B3-50": {
+      "id": "FR-B3-50",
+      "proxy_err_base": 0.01023,
+      "proxy_err_crest": 0.010288,
+      "base_k2_ev": {
+        "ppl_40chunk": 6.15352,
+        "kld_40chunk": 0.013566,
+        "eta_0": 0.0071,
+        "kld_net": 0.006466,
+        "stt_40chunk_pct": 95.841,
+        "thin_margin_stt_pct": 80.344,
+        "ppl_120mc": 1.71512,
+        "kld_120mc": 0.016183,
+        "kld_net_120mc": 0.009083,
+        "stt_120mc_pct": 97.175,
+        "needle_kl": 0.078329,
+        "mcnemar_tok": {
+          "n_10": 27,
+          "n_01": 24,
+          "n_cc": 2743,
+          "n_ww": 463,
+          "total": 3257,
+          "exact_p": 0.779768
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 1,
+          "n_cc": 0,
+          "n_ww": 118,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "crest_gauge_ev": {
+        "ppl_40chunk": 6.13995,
+        "kld_40chunk": 0.014048,
+        "eta_0": 0.0071,
+        "kld_net": 0.006948,
+        "stt_40chunk_pct": 95.837,
+        "thin_margin_stt_pct": 80.448,
+        "ppl_120mc": 1.7064,
+        "kld_120mc": 0.014479,
+        "kld_net_120mc": 0.007379,
+        "stt_120mc_pct": 97.667,
+        "needle_kl": 0.08299,
+        "mcnemar_tok": {
+          "n_10": 32,
+          "n_01": 14,
+          "n_cc": 2738,
+          "n_ww": 473,
+          "total": 3257,
+          "exact_p": 0.011352
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 1,
+          "n_cc": 0,
+          "n_ww": 118,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "kld_net_drop_pct": -7.45,
+      "verdict": "KILL",
+      "kill_reason": "KLD_net moved -7.45% (<10% gate at 2.0 bpw), proxy_err 0.010230->0.010288."
+    }
+  },
+  "gpu_telemetry": {
+    "gpu_idx": 1,
+    "power_w": 104.37,
+    "power_limit_w": 300.0,
+    "vram_used_mib": 74590.0,
+    "sm_mhz": 2340,
+    "temp_c": 73
+  },
+  "elapsed_s": 517.7
+}

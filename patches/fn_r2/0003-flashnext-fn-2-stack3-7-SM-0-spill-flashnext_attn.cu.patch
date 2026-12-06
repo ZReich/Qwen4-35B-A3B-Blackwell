@@ -1,0 +1,798 @@
+From 2b6dd711dd4edbce26dfcfc5de9c265d5dc17237 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 12:28:23 +0000
+Subject: [PATCH 3/4] flashnext(fn-2/stack3): 7-SM 0-spill flashnext_attn.cu
+ (rope_sincosf) + ReleaseFast @max/@min fix
+
+- Replace libdevice sincosf Payne-Hanek 28B local_depot spill with register-only rope_sincosf (0 bit mismatches over 33.55M RoPE pairs + 256K sweep), set NB=1 on sm_90, and extract prep helpers into flashnext_attn_prep.cuh (0/0/0 B stack/spills across sm_80..sm_121a).
+- Fix Zig 0.17.0 -O ReleaseFast nested @max(@min(...)) codegen hazard using std.math.clamp / explicit conditionals.
+
+Credits: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab)
+---
+ zig/kernels/cuda/flashnext_attn.cu            | 291 +-----------------
+ zig/kernels/cuda/flashnext_attn_lanes.cuh     |   2 +-
+ zig/kernels/cuda/flashnext_attn_prep.cuh      | 283 +++++++++++++++++
+ zig/kernels/cuda/flashnext_rope_math.cuh      |  71 +++++
+ .../families/flashnext/cuda_ple_gather.zig    |   2 +-
+ zig/src/families/flashnext/cuda_qmm.zig       |   6 +-
+ .../families/flashnext/cuda_scratch_sizes.zig |  10 +-
+ zig/src/families/flashnext/cuda_tiles.zig     |   3 +-
+ 8 files changed, 373 insertions(+), 295 deletions(-)
+ create mode 100644 zig/kernels/cuda/flashnext_attn_prep.cuh
+ create mode 100644 zig/kernels/cuda/flashnext_rope_math.cuh
+
+diff --git a/zig/kernels/cuda/flashnext_attn.cu b/zig/kernels/cuda/flashnext_attn.cu
+index 0a2af2e9f8..970bc7247e 100644
+--- a/zig/kernels/cuda/flashnext_attn.cu
++++ b/zig/kernels/cuda/flashnext_attn.cu
+@@ -24,12 +24,13 @@ using tf_common::block_sum_serial;
+ 
+ __device__ __forceinline__ float inv_rms(float ss, int n, float eps) { return tf_common::rms_scale(ss, n, eps); }
+ 
++#include "flashnext_rope_math.cuh"
+ // Rotate-half RoPE over the first 2 * half features at `pos`: cos and sin of the fp32 angle (full range reduction).
+ __device__ __forceinline__ float rope(float xn, float xpn, int d, int half, int pos, const float* __restrict__ inv) {
+     if (d >= 2 * half) return xn;
+     const int i = d < half ? d : d - half;
+     float s, c;
+-    sincosf(__fmul_rn(static_cast<float>(pos), inv[i]), &s, &c);
++    rope_sincosf(__fmul_rn(static_cast<float>(pos), inv[i]), &s, &c);
+     return d < half ? __fsub_rn(__fmul_rn(xn, c), __fmul_rn(xpn, s)) : __fadd_rn(__fmul_rn(xpn, s), __fmul_rn(xn, c));
+ }
+ 
+@@ -40,293 +41,7 @@ __device__ __forceinline__ int partner(int d, int half) {
+ }
+ 
+ #include "flashnext_pages.cuh"
+-// --kv-cache fp8 (cuda_kv.zig): a position's KV head keeps its keys as a row of KS bytes, HD e4m3 codes then s_k and s_v
+-// (fp32) and 8 zero bytes, and its values as a row of HD codes. A row's scale is 2^(ceil(log2 amax) - 8) from the bits of
+-// its largest magnitude, so its largest code lies in (128, 256] and nothing saturates (e4m3 holds 448).
+-constexpr int KS = HD + 16;
+-
+-// A block's largest value, whatever the order (fmaxf drops a NaN: the codes carry it).
+-__device__ __forceinline__ float block_max(float v, float* scratch) {
+-#pragma unroll
+-    for (int o = 16; o > 0; o >>= 1) v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, o));
+-    const int warps = blockDim.x >> 5;
+-    if ((threadIdx.x & 31) == 0) scratch[threadIdx.x >> 5] = v;
+-    __syncthreads();
+-    float m = scratch[0];
+-    for (int w = 1; w < warps; ++w) m = fmaxf(m, scratch[w]);
+-    __syncthreads();
+-    return m;
+-}
+-
+-// The scale's biased exponent, 1 to 254 (a zero row gets 2^-126): cuda_kv.zig scaleExponent. The scale is 2^(e - 127), its
+-// reciprocal 2^(127 - e), the float with biased exponent 254 - e; both exact.
+-__device__ __forceinline__ int kv8_exponent(float amax) {
+-    const unsigned bits = __float_as_uint(amax);
+-    const int e = static_cast<int>((bits >> 23) & 0xFFu) + ((bits & 0x7FFFFFu) != 0u ? 1 : 0);
+-    return min(max(e - 8, 1), 254);
+-}
+-
+-// x (already times the reciprocal scale) to its e4m3 code: nearest, ties to even, saturating at 448 (cuda_kv.zig encode).
+-__device__ __forceinline__ unsigned char kv8_code(float x) {
+-    return static_cast<unsigned char>(__nv_cvt_float_to_fp8(x, __NV_SATFINITE, __NV_E4M3));
+-}
+-
+-// A position's KV head: key k and value v (bf16 values as floats) of thread d of HD to codes, and the two scales (thread 0).
+-__device__ __forceinline__ void kv8_store(unsigned char* __restrict__ KC, unsigned char* __restrict__ VC, long long slot, float k,
+-                                          float v, float* scratch) {
+-    const int d = threadIdx.x;
+-    const int ek = kv8_exponent(block_max(fabsf(k), scratch));
+-    const int ev = kv8_exponent(block_max(fabsf(v), scratch));
+-    KC[slot * KS + d] = kv8_code(__fmul_rn(k, __uint_as_float(static_cast<unsigned>(254 - ek) << 23)));
+-    VC[slot * HD + d] = kv8_code(__fmul_rn(v, __uint_as_float(static_cast<unsigned>(254 - ev) << 23)));
+-    if (d == 0) *reinterpret_cast<uint4*>(KC + slot * KS + HD) = make_uint4(static_cast<unsigned>(ek) << 23, static_cast<unsigned>(ev) << 23, 0u, 0u);
+-}
+-
+-// Eight e4m3 codes (two words of a row) times s as eight bf16 (one 16-byte store): every product is a bf16 value, so the
+-// widening through half and fp32 is exact.
+-__device__ __forceinline__ uint4 kv8_widen8(uint32_t w0, uint32_t w1, float s) {
+-    const __nv_fp8x2_storage_t* p0 = reinterpret_cast<const __nv_fp8x2_storage_t*>(&w0);
+-    const __nv_fp8x2_storage_t* p1 = reinterpret_cast<const __nv_fp8x2_storage_t*>(&w1);
+-    uint4 r;
+-    uint32_t* out = reinterpret_cast<uint32_t*>(&r);
+-#pragma unroll
+-    for (int i = 0; i < 4; ++i) {
+-        const float2 f = __half22float2(__half2(__nv_cvt_fp8x2_to_halfraw2(i < 2 ? p0[i] : p1[i - 2], __NV_E4M3)));
+-        const __nv_bfloat162 b = __floats2bfloat162_rn(__fmul_rn(f.x, s), __fmul_rn(f.y, s));
+-        out[i] = *reinterpret_cast<const uint32_t*>(&b);
+-    }
+-    return r;
+-}
+-
+-}  // namespace fn_attn
+-
+-using namespace fn_attn;
+-
+-__device__ __forceinline__ int media_pos(int pos, int d, int half, const int* rope3, int n, int delta) {
+-    if (!rope3) return pos;
+-    const int axis = (d < half ? d : d - half) % 3;
+-    return pos < n ? rope3[axis * n + pos] : pos + delta;
+-}
+-
+-// glue._attn_prep (text positions, bf16 cache), program (row, head): heads normed, rounded, roped, rounded, stored.
+-// KV8: the cache is cuda_kv.zig's fp8 rows (KC and VC are bytes there); the KV head's program quantizes its key and value.
+-// fp8 rows are contiguous only (no page table).
+-template <bool PAGED, bool KV8 = false>
+-__device__ __forceinline__ void fn_attn_prep_body(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
+-                                                               const float* __restrict__ QW, const float* __restrict__ KW,
+-                                                               const float* __restrict__ IW, const float* __restrict__ INV,
+-                                                               __nv_bfloat16* __restrict__ Q, __nv_bfloat16* __restrict__ KC,
+-                                                               __nv_bfloat16* __restrict__ VC, __nv_bfloat16* __restrict__ IQ,
+-                                                               __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ, int NKV,
+-                                                               int NI, int IHD, int HALF, const int* rope3, int n,
+-                                                               int delta, const Pg& pg) {
+-    __shared__ float scratch[32];
+-    const int r = blockIdx.x, head = blockIdx.y, d = threadIdx.x;
+-    const int pos = POS0[0] + r;
+-    const long long row = static_cast<long long>(r) * PW;
+-    if (head >= NQ + NKV + NI) {
+-        const long long at = PAGED ? page_row(pg, pos, pg.ptok, IHD) : static_cast<long long>(pos) * IHD;
+-        if (d < IHD) IKC[at + d] = P[row + NQ * 2 * HD + 2 * NKV * HD + NI * IHD + d];
+-        return;
+-    }
+-    const bool index = head >= NQ + NKV;
+-    const int width = index ? IHD : HD;
+-    const bool live = d < width;
+-    const long long src = row + (head < NQ ? head * 2 * HD : (head < NQ + NKV ? NQ * 2 * HD + (head - NQ) * HD : NQ * 2 * HD + 2 * NKV * HD + (head - NQ - NKV) * IHD));
+-    const float* w = head < NQ ? QW : (head < NQ + NKV ? KW : IW);
+-    const float x = live ? bf(P[src + d]) : 0.0f;
+-    const float rinv = inv_rms(block_sum_serial(__fmul_rn(x, x), scratch), width, eps);
+-    if (!live) return;
+-    const int p = partner(d, HALF);
+-    const float xn = rbf(__fmul_rn(__fmul_rn(x, rinv), w[d]));
+-    const float xpn = rbf(__fmul_rn(__fmul_rn(bf(P[src + p]), rinv), w[p]));
+-    const __nv_bfloat16 out = __float2bfloat16_rn(rope(xn, xpn, d, HALF, media_pos(pos, d, HALF, rope3, n, delta), INV));
+-    if (head < NQ) {
+-        Q[(static_cast<long long>(r) * NQ + head) * HD + d] = out;
+-    } else if (!index) {
+-        const long long slot = static_cast<long long>(pos) * NKV + head - NQ;
+-        const __nv_bfloat16 v = P[row + NQ * 2 * HD + NKV * HD + (head - NQ) * HD + d];
+-        if constexpr (KV8) {
+-            static_assert(!PAGED, "fp8 rows are contiguous");
+-            kv8_store(reinterpret_cast<unsigned char*>(KC), reinterpret_cast<unsigned char*>(VC), slot, bf(out), bf(v), scratch);
+-        } else {
+-            const long long at = PAGED ? page_row(pg, pos, pg.ptok, NKV * HD) + (head - NQ) * HD : slot * HD;
+-            KC[at + d] = out;
+-            VC[at + d] = v;
+-        }
+-    } else {
+-        IQ[(static_cast<long long>(r) * NI + head - NQ - NKV) * IHD + d] = out;
+-    }
+-}
+-
+-extern "C" __global__ void __launch_bounds__(256) fn_attn_prep(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
+-                                                               const float* __restrict__ QW, const float* __restrict__ KW,
+-                                                               const float* __restrict__ IW, const float* __restrict__ INV,
+-                                                               __nv_bfloat16* __restrict__ Q, __nv_bfloat16* __restrict__ KC,
+-                                                               __nv_bfloat16* __restrict__ VC, __nv_bfloat16* __restrict__ IQ,
+-                                                               __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ, int NKV,
+-                                                               int NI, int IHD, int HALF) {
+-    fn_attn_prep_body<false>(P, POS0, QW, KW, IW, INV, Q, KC, VC, IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, nullptr, 0,
+-                             0, Pg{});
+-}
+-
+-extern "C" __global__ void __launch_bounds__(256) fn_attn_prep_media(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
+-                                                               const float* __restrict__ QW, const float* __restrict__ KW,
+-                                                               const float* __restrict__ IW, const float* __restrict__ INV,
+-                                                               __nv_bfloat16* __restrict__ Q, __nv_bfloat16* __restrict__ KC,
+-                                                               __nv_bfloat16* __restrict__ VC, __nv_bfloat16* __restrict__ IQ,
+-                                                               __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ, int NKV,
+-                                                               int NI, int IHD, int HALF, const int* rope3, int n, int delta) {
+-    fn_attn_prep_body<false>(P, POS0, QW, KW, IW, INV, Q, KC, VC, IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, rope3, n,
+-                             delta, Pg{});
+-}
+-
+-// fn_attn_prep through a stream's page table: KC, VC and IKC are its arena's slot in page 0.
+-extern "C" __global__ void __launch_bounds__(256)
+-    fn_attn_prep_paged(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0, const float* __restrict__ QW,
+-                       const float* __restrict__ KW, const float* __restrict__ IW, const float* __restrict__ INV,
+-                       __nv_bfloat16* __restrict__ Q, __nv_bfloat16* __restrict__ KC, __nv_bfloat16* __restrict__ VC,
+-                       __nv_bfloat16* __restrict__ IQ, __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ,
+-                       int NKV, int NI, int IHD, int HALF, Pg pg) {
+-    fn_attn_prep_body<true>(P, POS0, QW, KW, IW, INV, Q, KC, VC, IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, nullptr, 0,
+-                            0, pg);
+-}
+-
+-extern "C" __global__ void __launch_bounds__(256)
+-    fn_attn_prep_media_paged(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
+-                             const float* __restrict__ QW, const float* __restrict__ KW, const float* __restrict__ IW,
+-                             const float* __restrict__ INV, __nv_bfloat16* __restrict__ Q,
+-                             __nv_bfloat16* __restrict__ KC, __nv_bfloat16* __restrict__ VC,
+-                             __nv_bfloat16* __restrict__ IQ, __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ,
+-                             int NKV, int NI, int IHD, int HALF, const int* rope3, int n, int delta, Pg pg) {
+-    fn_attn_prep_body<true>(P, POS0, QW, KW, IW, INV, Q, KC, VC, IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, rope3, n,
+-                            delta, pg);
+-}
+-
+-// fn_attn_prep into fp8 caches: KC [cap, NKV, KS] and VC [cap, NKV, HD] bytes; the grid, block and other arguments as fn_attn_prep's.
+-extern "C" __global__ void __launch_bounds__(256) fn_attn_prep_kv8(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
+-                                                               const float* __restrict__ QW, const float* __restrict__ KW,
+-                                                               const float* __restrict__ IW, const float* __restrict__ INV,
+-                                                               __nv_bfloat16* __restrict__ Q, unsigned char* __restrict__ KC,
+-                                                               unsigned char* __restrict__ VC, __nv_bfloat16* __restrict__ IQ,
+-                                                               __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ, int NKV,
+-                                                               int NI, int IHD, int HALF) {
+-    fn_attn_prep_body<false, true>(P, POS0, QW, KW, IW, INV, Q, reinterpret_cast<__nv_bfloat16*>(KC), reinterpret_cast<__nv_bfloat16*>(VC), IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, nullptr, 0, 0, Pg{});
+-}
+-
+-extern "C" __global__ void __launch_bounds__(256) fn_attn_prep_media_kv8(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
+-                                                               const float* __restrict__ QW, const float* __restrict__ KW,
+-                                                               const float* __restrict__ IW, const float* __restrict__ INV,
+-                                                               __nv_bfloat16* __restrict__ Q, unsigned char* __restrict__ KC,
+-                                                               unsigned char* __restrict__ VC, __nv_bfloat16* __restrict__ IQ,
+-                                                               __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ, int NKV,
+-                                                               int NI, int IHD, int HALF, const int* rope3, int n, int delta) {
+-    fn_attn_prep_body<false, true>(P, POS0, QW, KW, IW, INV, Q, reinterpret_cast<__nv_bfloat16*>(KC), reinterpret_cast<__nv_bfloat16*>(VC), IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, rope3, n, delta, Pg{});
+-}
+-
+-// glue._attn_gate, program (row, head) of HD threads: bf16(o / (1 + e^-gate)) and its 32-group sums.
+-extern "C" __global__ void __launch_bounds__(256) fn_attn_gate(const __nv_bfloat16* __restrict__ O, const __nv_bfloat16* __restrict__ P,
+-                                                               __nv_bfloat16* __restrict__ OUT, float* __restrict__ XS, int PW, int NQ) {
+-    const int r = blockIdx.x, h = blockIdx.y, d = threadIdx.x;
+-    const float o = bf(O[(static_cast<long long>(r) * NQ + h) * HD + d]);
+-    const float g = bf(P[static_cast<long long>(r) * PW + h * 2 * HD + HD + d]);
+-    const float out = rbf(__fdiv_rn(o, __fadd_rn(1.0f, tf_exp(-g))));
+-    OUT[static_cast<long long>(r) * NQ * HD + h * HD + d] = __float2bfloat16_rn(out);
+-    const float sum = warp_sum(out);
+-    if ((d & 31) == 0) XS[static_cast<long long>(r) * (NQ * HD / 32) + h * (HD / 32) + d / 32] = sum;
+-}
+-
+-// attention._pool, a block a completed block of RATIO indexer keys: their mean, rounded, normed and roped at its start.
+-template <bool PAGED>
+-__device__ __forceinline__ void fn_qsa_pool_body(const __nv_bfloat16* __restrict__ IKC, __nv_bfloat16* __restrict__ POOLED,
+-                                                              const int* __restrict__ POS0, const float* __restrict__ W,
+-                                                              const float* __restrict__ INV, float eps, int R, int DI, int HALF,
+-                                                              int RATIO, const int* rope3, int n, int delta,
+-                                                              const Pg& pg) {
+-    __shared__ float scratch[32];
+-    __shared__ float xs[256];
+-    const int p0 = POS0[0];
+-    const int b = p0 / RATIO + blockIdx.x, d = threadIdx.x;
+-    if (RATIO * b + RATIO > p0 + R) return;
+-    // the block's keys: rows RATIO * b on, or (PAGED) the same rows of its one page (a page holds whole blocks)
+-    const __nv_bfloat16* keys = IKC + (PAGED ? page_row(pg, RATIO * b, pg.ptok, DI) : 0);
+-    const long long first = PAGED ? 0 : static_cast<long long>(RATIO) * b;
+-    float acc = bf(keys[first * DI + d]);
+-    for (int k = 1; k < RATIO; ++k) acc = __fadd_rn(acc, bf(keys[(first + k) * DI + d]));
+-    const float x = rbf(__fdiv_rn(acc, static_cast<float>(RATIO)));
+-    xs[d] = x;
+-    const float rinv = inv_rms(block_sum_serial(__fmul_rn(x, x), scratch), DI, eps);
+-    const int p = partner(d, HALF);
+-    const float xn = rbf(__fmul_rn(__fmul_rn(x, rinv), W[d]));
+-    const float xpn = rbf(__fmul_rn(__fmul_rn(xs[p], rinv), W[p]));
+-    const long long at = PAGED ? page_row(pg, b, pg.ptok / RATIO, DI) : static_cast<long long>(b) * DI;
+-    POOLED[at + d] = __float2bfloat16_rn(rope(xn, xpn, d, HALF, media_pos(RATIO * b, d, HALF, rope3, n, delta), INV));
+-}
+-
+-extern "C" __global__ void __launch_bounds__(128) fn_qsa_pool(const __nv_bfloat16* __restrict__ IKC, __nv_bfloat16* __restrict__ POOLED,
+-                                                              const int* __restrict__ POS0, const float* __restrict__ W,
+-                                                              const float* __restrict__ INV, float eps, int R, int DI, int HALF,
+-                                                              int RATIO) {
+-    fn_qsa_pool_body<false>(IKC, POOLED, POS0, W, INV, eps, R, DI, HALF, RATIO, nullptr, 0, 0, Pg{});
+-}
+-
+-extern "C" __global__ void __launch_bounds__(128) fn_qsa_pool_media(const __nv_bfloat16* __restrict__ IKC, __nv_bfloat16* __restrict__ POOLED,
+-                                                              const int* __restrict__ POS0, const float* __restrict__ W,
+-                                                              const float* __restrict__ INV, float eps, int R, int DI, int HALF,
+-                                                              int RATIO, const int* rope3, int n, int delta) {
+-    fn_qsa_pool_body<false>(IKC, POOLED, POS0, W, INV, eps, R, DI, HALF, RATIO, rope3, n, delta, Pg{});
+-}
+-
+-// fn_qsa_pool through a stream's page table: IKC and POOLED are its arena's slot in page 0.
+-extern "C" __global__ void __launch_bounds__(128)
+-    fn_qsa_pool_paged(const __nv_bfloat16* __restrict__ IKC, __nv_bfloat16* __restrict__ POOLED,
+-                      const int* __restrict__ POS0, const float* __restrict__ W, const float* __restrict__ INV,
+-                      float eps, int R, int DI, int HALF, int RATIO, Pg pg) {
+-    fn_qsa_pool_body<true>(IKC, POOLED, POS0, W, INV, eps, R, DI, HALF, RATIO, nullptr, 0, 0, pg);
+-}
+-
+-extern "C" __global__ void __launch_bounds__(128)
+-    fn_qsa_pool_media_paged(const __nv_bfloat16* __restrict__ IKC, __nv_bfloat16* __restrict__ POOLED,
+-                            const int* __restrict__ POS0, const float* __restrict__ W, const float* __restrict__ INV,
+-                            float eps, int R, int DI, int HALF, int RATIO, const int* rope3, int n, int delta,
+-                            Pg pg) {
+-    fn_qsa_pool_body<true>(IKC, POOLED, POS0, W, INV, eps, R, DI, HALF, RATIO, rope3, n, delta, pg);
+-}
+-
+-// attention._scores, program (row, 64 blocks): the heads' sum of relu(q . k) / sqrt(DI), rows past TOP (DI 128).
+-extern "C" __global__ void __launch_bounds__(256) fn_qsa_scores(const __nv_bfloat16* __restrict__ IQ, const __nv_bfloat16* __restrict__ POOLED,
+-                                                                const int* __restrict__ POS0, float* __restrict__ SC, int NB, int HI,
+-                                                                int RATIO, int TOP) {
+-    constexpr int DI = 128;
+-    __shared__ float qs[8][DI];
+-    const int r = blockIdx.x, j = blockIdx.y;
+-    const int complete = (POS0[0] + r + 1) / RATIO;
+-    if (complete <= TOP || j * 64 >= complete) return;
+-    for (int e = threadIdx.x; e < HI * DI; e += blockDim.x) qs[e / DI][e % DI] = bf(IQ[static_cast<long long>(r) * HI * DI + e]);
+-    __syncthreads();
+-    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
+-    const float scale = __fsqrt_rn(static_cast<float>(DI));
+-    uint2 raw[8];
+-#pragma unroll
+-    for (int i = 0; i < 8; ++i) {
+-        const int b = j * 64 + warp * 8 + i;
+-        raw[i] = b < complete ? *reinterpret_cast<const uint2*>(POOLED + static_cast<long long>(b) * DI + 4 * lane) : make_uint2(0, 0);
+-    }
+-#pragma unroll
+-    for (int i = 0; i < 8; ++i) {
+-        const int b = j * 64 + warp * 8 + i;
+-        if (b >= complete) break;
+-        const __nv_bfloat16* kb = reinterpret_cast<const __nv_bfloat16*>(&raw[i]);
+-        float total = 0.0f;
+-        for (int h = 0; h < HI; ++h) {
+-            float part = 0.0f;
+-#pragma unroll
+-            for (int e = 0; e < 4; ++e) part = __fmaf_rn(bf(kb[e]), qs[h][4 * lane + e], part);
+-            total = __fadd_rn(total, fmaxf(warp_sum(part), 0.0f));
+-        }
+-        if (lane == 0) SC[static_cast<long long>(r) * NB + b] = __fdiv_rn(total, scale);
+-    }
+-}
++#include "flashnext_attn_prep.cuh"
+ 
+ // A row, KV head and chunk: stage its key addresses once a tile, then retain the online softmax and partials.
+ // KV8 (ONE only, not PAGED): KC and VC are cuda_kv.zig's fp8 rows; a tile's codes are widened to bf16 (times each key's scale,
+diff --git a/zig/kernels/cuda/flashnext_attn_lanes.cuh b/zig/kernels/cuda/flashnext_attn_lanes.cuh
+index d5222973e5..8b9c59307f 100644
+--- a/zig/kernels/cuda/flashnext_attn_lanes.cuh
++++ b/zig/kernels/cuda/flashnext_attn_lanes.cuh
+@@ -40,7 +40,7 @@ extern "C" __global__ void __launch_bounds__(128)
+                          const int* __restrict__ IDS, const int* __restrict__ NKR, const int* __restrict__ SPR, int H,
+                          int HK, int G, int CH, int NCH, float SCALE, int IDW, int QSA) {
+     const int l = fn_lanes::lane(LI, blockIdx.x);
+-    attn_chunks<2>(Q, fn_lanes::at(LP, l, 0), fn_lanes::at(LP, l, 1), fn_lanes::shift(LI, l), PO, PM, PL, IDS, NKR, SPR,
++    attn_chunks<(__CUDA_ARCH__ == 900 ? 1 : 2)>(Q, fn_lanes::at(LP, l, 0), fn_lanes::at(LP, l, 1), fn_lanes::shift(LI, l), PO, PM, PL, IDS, NKR, SPR,
+                    H, HK, G, CH, NCH, SCALE, IDW, QSA);
+ }
+ 
+diff --git a/zig/kernels/cuda/flashnext_attn_prep.cuh b/zig/kernels/cuda/flashnext_attn_prep.cuh
+new file mode 100644
+index 0000000000..02768e3a5d
+--- /dev/null
++++ b/zig/kernels/cuda/flashnext_attn_prep.cuh
+@@ -0,0 +1,283 @@
++#pragma once
++// --kv-cache fp8 (cuda_kv.zig): a position's KV head keeps its keys as a row of KS bytes, HD e4m3 codes then s_k and 
++constexpr int KS = HD + 16;
++
++// A block's largest value, whatever the order (fmaxf drops a NaN: the codes carry it).
++__device__ __forceinline__ float block_max(float v, float* scratch) {
++#pragma unroll
++    for (int o = 16; o > 0; o >>= 1) v = fmaxf(v, __shfl_xor_sync(0xffffffffu, v, o));
++    const int warps = blockDim.x >> 5;
++    if ((threadIdx.x & 31) == 0) scratch[threadIdx.x >> 5] = v;
++    __syncthreads();
++    float m = scratch[0];
++    for (int w = 1; w < warps; ++w) m = fmaxf(m, scratch[w]);
++    __syncthreads();
++    return m;
++}
++
++// The scale's biased exponent, 1 to 254 (a zero row gets 2^-126): cuda_kv.zig scaleExponent. The scale is 2^(e - 127)
++__device__ __forceinline__ int kv8_exponent(float amax) {
++    const unsigned bits = __float_as_uint(amax);
++    const int e = static_cast<int>((bits >> 23) & 0xFFu) + ((bits & 0x7FFFFFu) != 0u ? 1 : 0);
++    return min(max(e - 8, 1), 254);
++}
++
++// x (already times the reciprocal scale) to its e4m3 code: nearest, ties to even, saturating at 448 (cuda_kv.zig enco
++__device__ __forceinline__ unsigned char kv8_code(float x) {
++    return static_cast<unsigned char>(__nv_cvt_float_to_fp8(x, __NV_SATFINITE, __NV_E4M3));
++}
++
++// A position's KV head: key k and value v (bf16 values as floats) of thread d of HD to codes, and the two scales (thr
++__device__ __forceinline__ void kv8_store(unsigned char* __restrict__ KC, unsigned char* __restrict__ VC, long long slot, float k,
++                                          float v, float* scratch) {
++    const int d = threadIdx.x;
++    const int ek = kv8_exponent(block_max(fabsf(k), scratch));
++    const int ev = kv8_exponent(block_max(fabsf(v), scratch));
++    KC[slot * KS + d] = kv8_code(__fmul_rn(k, __uint_as_float(static_cast<unsigned>(254 - ek) << 23)));
++    VC[slot * HD + d] = kv8_code(__fmul_rn(v, __uint_as_float(static_cast<unsigned>(254 - ev) << 23)));
++    if (d == 0) *reinterpret_cast<uint4*>(KC + slot * KS + HD) = make_uint4(static_cast<unsigned>(ek) << 23, static_cast<unsigned>(ev) << 23, 0u, 0u);
++}
++
++// Eight e4m3 codes (two words of a row) times s as eight bf16 (one 16-byte store): every product is a bf16 value, so 
++__device__ __forceinline__ uint4 kv8_widen8(uint32_t w0, uint32_t w1, float s) {
++    const __nv_fp8x2_storage_t* p0 = reinterpret_cast<const __nv_fp8x2_storage_t*>(&w0);
++    const __nv_fp8x2_storage_t* p1 = reinterpret_cast<const __nv_fp8x2_storage_t*>(&w1);
++    uint4 r;
++    uint32_t* out = reinterpret_cast<uint32_t*>(&r);
++#pragma unroll
++    for (int i = 0; i < 4; ++i) {
++        const float2 f = __half22float2(__half2(__nv_cvt_fp8x2_to_halfraw2(i < 2 ? p0[i] : p1[i - 2], __NV_E4M3)));
++        const __nv_bfloat162 b = __floats2bfloat162_rn(__fmul_rn(f.x, s), __fmul_rn(f.y, s));
++        out[i] = *reinterpret_cast<const uint32_t*>(&b);
++    }
++    return r;
++}
++
++}  // namespace fn_attn
++
++using namespace fn_attn;
++
++__device__ __forceinline__ int media_pos(int pos, int d, int half, const int* rope3, int n, int delta) {
++    if (!rope3) return pos;
++    const int axis = (d < half ? d : d - half) % 3;
++    return pos < n ? rope3[axis * n + pos] : pos + delta;
++}
++
++// glue._attn_prep (text positions, bf16 cache), program (row, head): heads normed, rounded, roped, rounded, stored. K
++template <bool PAGED, bool KV8 = false>
++__device__ __forceinline__ void fn_attn_prep_body(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
++                                                               const float* __restrict__ QW, const float* __restrict__ KW,
++                                                               const float* __restrict__ IW, const float* __restrict__ INV,
++                                                               __nv_bfloat16* __restrict__ Q, __nv_bfloat16* __restrict__ KC,
++                                                               __nv_bfloat16* __restrict__ VC, __nv_bfloat16* __restrict__ IQ,
++                                                               __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ, int NKV,
++                                                               int NI, int IHD, int HALF, const int* rope3, int n,
++                                                               int delta, const Pg& pg) {
++    __shared__ float scratch[32];
++    const int r = blockIdx.x, head = blockIdx.y, d = threadIdx.x;
++    const int pos = POS0[0] + r;
++    const long long row = static_cast<long long>(r) * PW;
++    if (head >= NQ + NKV + NI) {
++        const long long at = PAGED ? page_row(pg, pos, pg.ptok, IHD) : static_cast<long long>(pos) * IHD;
++        if (d < IHD) IKC[at + d] = P[row + NQ * 2 * HD + 2 * NKV * HD + NI * IHD + d];
++        return;
++    }
++    const bool index = head >= NQ + NKV;
++    const int width = index ? IHD : HD;
++    const bool live = d < width;
++    const long long src = row + (head < NQ ? head * 2 * HD : (head < NQ + NKV ? NQ * 2 * HD + (head - NQ) * HD : NQ * 2 * HD + 2 * NKV * HD + (head - NQ - NKV) * IHD));
++    const float* w = head < NQ ? QW : (head < NQ + NKV ? KW : IW);
++    const float x = live ? bf(P[src + d]) : 0.0f;
++    const float rinv = inv_rms(block_sum_serial(__fmul_rn(x, x), scratch), width, eps);
++    if (!live) return;
++    const int p = partner(d, HALF);
++    const float xn = rbf(__fmul_rn(__fmul_rn(x, rinv), w[d]));
++    const float xpn = rbf(__fmul_rn(__fmul_rn(bf(P[src + p]), rinv), w[p]));
++    const __nv_bfloat16 out = __float2bfloat16_rn(rope(xn, xpn, d, HALF, media_pos(pos, d, HALF, rope3, n, delta), INV));
++    if (head < NQ) {
++        Q[(static_cast<long long>(r) * NQ + head) * HD + d] = out;
++    } else if (!index) {
++        const long long slot = static_cast<long long>(pos) * NKV + head - NQ;
++        const __nv_bfloat16 v = P[row + NQ * 2 * HD + NKV * HD + (head - NQ) * HD + d];
++        if constexpr (KV8) {
++            static_assert(!PAGED, "fp8 rows are contiguous");
++            kv8_store(reinterpret_cast<unsigned char*>(KC), reinterpret_cast<unsigned char*>(VC), slot, bf(out), bf(v), scratch);
++        } else {
++            const long long at = PAGED ? page_row(pg, pos, pg.ptok, NKV * HD) + (head - NQ) * HD : slot * HD;
++            KC[at + d] = out;
++            VC[at + d] = v;
++        }
++    } else {
++        IQ[(static_cast<long long>(r) * NI + head - NQ - NKV) * IHD + d] = out;
++    }
++}
++
++extern "C" __global__ void __launch_bounds__(256) fn_attn_prep(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
++                                                               const float* __restrict__ QW, const float* __restrict__ KW,
++                                                               const float* __restrict__ IW, const float* __restrict__ INV,
++                                                               __nv_bfloat16* __restrict__ Q, __nv_bfloat16* __restrict__ KC,
++                                                               __nv_bfloat16* __restrict__ VC, __nv_bfloat16* __restrict__ IQ,
++                                                               __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ, int NKV,
++                                                               int NI, int IHD, int HALF) {
++    fn_attn_prep_body<false>(P, POS0, QW, KW, IW, INV, Q, KC, VC, IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, nullptr, 0,
++                             0, Pg{});
++}
++
++extern "C" __global__ void __launch_bounds__(256) fn_attn_prep_media(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
++                                                               const float* __restrict__ QW, const float* __restrict__ KW,
++                                                               const float* __restrict__ IW, const float* __restrict__ INV,
++                                                               __nv_bfloat16* __restrict__ Q, __nv_bfloat16* __restrict__ KC,
++                                                               __nv_bfloat16* __restrict__ VC, __nv_bfloat16* __restrict__ IQ,
++                                                               __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ, int NKV,
++                                                               int NI, int IHD, int HALF, const int* rope3, int n, int delta) {
++    fn_attn_prep_body<false>(P, POS0, QW, KW, IW, INV, Q, KC, VC, IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, rope3, n,
++                             delta, Pg{});
++}
++
++// fn_attn_prep through a stream's page table: KC, VC and IKC are its arena's slot in page 0.
++extern "C" __global__ void __launch_bounds__(256)
++    fn_attn_prep_paged(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0, const float* __restrict__ QW,
++                       const float* __restrict__ KW, const float* __restrict__ IW, const float* __restrict__ INV,
++                       __nv_bfloat16* __restrict__ Q, __nv_bfloat16* __restrict__ KC, __nv_bfloat16* __restrict__ VC,
++                       __nv_bfloat16* __restrict__ IQ, __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ,
++                       int NKV, int NI, int IHD, int HALF, Pg pg) {
++    fn_attn_prep_body<true>(P, POS0, QW, KW, IW, INV, Q, KC, VC, IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, nullptr, 0,
++                            0, pg);
++}
++
++extern "C" __global__ void __launch_bounds__(256)
++    fn_attn_prep_media_paged(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
++                             const float* __restrict__ QW, const float* __restrict__ KW, const float* __restrict__ IW,
++                             const float* __restrict__ INV, __nv_bfloat16* __restrict__ Q,
++                             __nv_bfloat16* __restrict__ KC, __nv_bfloat16* __restrict__ VC,
++                             __nv_bfloat16* __restrict__ IQ, __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ,
++                             int NKV, int NI, int IHD, int HALF, const int* rope3, int n, int delta, Pg pg) {
++    fn_attn_prep_body<true>(P, POS0, QW, KW, IW, INV, Q, KC, VC, IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, rope3, n,
++                            delta, pg);
++}
++
++// fn_attn_prep into fp8 caches: KC [cap, NKV, KS] and VC [cap, NKV, HD] bytes; the grid, block and other arguments as
++extern "C" __global__ void __launch_bounds__(256) fn_attn_prep_kv8(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
++                                                               const float* __restrict__ QW, const float* __restrict__ KW,
++                                                               const float* __restrict__ IW, const float* __restrict__ INV,
++                                                               __nv_bfloat16* __restrict__ Q, unsigned char* __restrict__ KC,
++                                                               unsigned char* __restrict__ VC, __nv_bfloat16* __restrict__ IQ,
++                                                               __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ, int NKV,
++                                                               int NI, int IHD, int HALF) {
++    fn_attn_prep_body<false, true>(P, POS0, QW, KW, IW, INV, Q, reinterpret_cast<__nv_bfloat16*>(KC), reinterpret_cast<__nv_bfloat16*>(VC), IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, nullptr, 0, 0, Pg{});
++}
++
++extern "C" __global__ void __launch_bounds__(256) fn_attn_prep_media_kv8(const __nv_bfloat16* __restrict__ P, const int* __restrict__ POS0,
++                                                               const float* __restrict__ QW, const float* __restrict__ KW,
++                                                               const float* __restrict__ IW, const float* __restrict__ INV,
++                                                               __nv_bfloat16* __restrict__ Q, unsigned char* __restrict__ KC,
++                                                               unsigned char* __restrict__ VC, __nv_bfloat16* __restrict__ IQ,
++                                                               __nv_bfloat16* __restrict__ IKC, float eps, int PW, int NQ, int NKV,
++                                                               int NI, int IHD, int HALF, const int* rope3, int n, int delta) {
++    fn_attn_prep_body<false, true>(P, POS0, QW, KW, IW, INV, Q, reinterpret_cast<__nv_bfloat16*>(KC), reinterpret_cast<__nv_bfloat16*>(VC), IQ, IKC, eps, PW, NQ, NKV, NI, IHD, HALF, rope3, n, delta, Pg{});
++}
++
++// glue._attn_gate, program (row, head) of HD threads: bf16(o / (1 + e^-gate)) and its 32-group sums.
++extern "C" __global__ void __launch_bounds__(256) fn_attn_gate(const __nv_bfloat16* __restrict__ O, const __nv_bfloat16* __restrict__ P,
++                                                               __nv_bfloat16* __restrict__ OUT, float* __restrict__ XS, int PW, int NQ) {
++    const int r = blockIdx.x, h = blockIdx.y, d = threadIdx.x;
++    const float o = bf(O[(static_cast<long long>(r) * NQ + h) * HD + d]);
++    const float g = bf(P[static_cast<long long>(r) * PW + h * 2 * HD + HD + d]);
++    const float out = rbf(__fdiv_rn(o, __fadd_rn(1.0f, tf_exp(-g))));
++    OUT[static_cast<long long>(r) * NQ * HD + h * HD + d] = __float2bfloat16_rn(out);
++    const float sum = warp_sum(out);
++    if ((d & 31) == 0) XS[static_cast<long long>(r) * (NQ * HD / 32) + h * (HD / 32) + d / 32] = sum;
++}
++
++// attention._pool, a block a completed block of RATIO indexer keys: their mean, rounded, normed and roped at its star
++template <bool PAGED>
++__device__ __forceinline__ void fn_qsa_pool_body(const __nv_bfloat16* __restrict__ IKC, __nv_bfloat16* __restrict__ POOLED,
++                                                              const int* __restrict__ POS0, const float* __restrict__ W,
++                                                              const float* __restrict__ INV, float eps, int R, int DI, int HALF,
++                                                              int RATIO, const int* rope3, int n, int delta,
++                                                              const Pg& pg) {
++    __shared__ float scratch[32];
++    __shared__ float xs[256];
++    const int p0 = POS0[0];
++    const int b = p0 / RATIO + blockIdx.x, d = threadIdx.x;
++    if (RATIO * b + RATIO > p0 + R) return;
++    // the block's keys: rows RATIO * b on, or (PAGED) the same rows of its one page (a page holds whole blocks)
++    const __nv_bfloat16* keys = IKC + (PAGED ? page_row(pg, RATIO * b, pg.ptok, DI) : 0);
++    const long long first = PAGED ? 0 : static_cast<long long>(RATIO) * b;
++    float acc = bf(keys[first * DI + d]);
++    for (int k = 1; k < RATIO; ++k) acc = __fadd_rn(acc, bf(keys[(first + k) * DI + d]));
++    const float x = rbf(__fdiv_rn(acc, static_cast<float>(RATIO)));
++    xs[d] = x;
++    const float rinv = inv_rms(block_sum_serial(__fmul_rn(x, x), scratch), DI, eps);
++    const int p = partner(d, HALF);
++    const float xn = rbf(__fmul_rn(__fmul_rn(x, rinv), W[d]));
++    const float xpn = rbf(__fmul_rn(__fmul_rn(xs[p], rinv), W[p]));
++    const long long at = PAGED ? page_row(pg, b, pg.ptok / RATIO, DI) : static_cast<long long>(b) * DI;
++    POOLED[at + d] = __float2bfloat16_rn(rope(xn, xpn, d, HALF, media_pos(RATIO * b, d, HALF, rope3, n, delta), INV));
++}
++
++extern "C" __global__ void __launch_bounds__(128) fn_qsa_pool(const __nv_bfloat16* __restrict__ IKC, __nv_bfloat16* __restrict__ POOLED,
++                                                              const int* __restrict__ POS0, const float* __restrict__ W,
++                                                              const float* __restrict__ INV, float eps, int R, int DI, int HALF,
++                                                              int RATIO) {
++    fn_qsa_pool_body<false>(IKC, POOLED, POS0, W, INV, eps, R, DI, HALF, RATIO, nullptr, 0, 0, Pg{});
++}
++
++extern "C" __global__ void __launch_bounds__(128) fn_qsa_pool_media(const __nv_bfloat16* __restrict__ IKC, __nv_bfloat16* __restrict__ POOLED,
++                                                              const int* __restrict__ POS0, const float* __restrict__ W,
++                                                              const float* __restrict__ INV, float eps, int R, int DI, int HALF,
++                                                              int RATIO, const int* rope3, int n, int delta) {
++    fn_qsa_pool_body<false>(IKC, POOLED, POS0, W, INV, eps, R, DI, HALF, RATIO, rope3, n, delta, Pg{});
++}
++
++// fn_qsa_pool through a stream's page table: IKC and POOLED are its arena's slot in page 0.
++extern "C" __global__ void __launch_bounds__(128)
++    fn_qsa_pool_paged(const __nv_bfloat16* __restrict__ IKC, __nv_bfloat16* __restrict__ POOLED,
++                      const int* __restrict__ POS0, const float* __restrict__ W, const float* __restrict__ INV,
++                      float eps, int R, int DI, int HALF, int RATIO, Pg pg) {
++    fn_qsa_pool_body<true>(IKC, POOLED, POS0, W, INV, eps, R, DI, HALF, RATIO, nullptr, 0, 0, pg);
++}
++
++extern "C" __global__ void __launch_bounds__(128)
++    fn_qsa_pool_media_paged(const __nv_bfloat16* __restrict__ IKC, __nv_bfloat16* __restrict__ POOLED,
++                            const int* __restrict__ POS0, const float* __restrict__ W, const float* __restrict__ INV,
++                            float eps, int R, int DI, int HALF, int RATIO, const int* rope3, int n, int delta,
++                            Pg pg) {
++    fn_qsa_pool_body<true>(IKC, POOLED, POS0, W, INV, eps, R, DI, HALF, RATIO, rope3, n, delta, pg);
++}
++
++// attention._scores, program (row, 64 blocks): the heads' sum of relu(q . k) / sqrt(DI), rows past TOP (DI 128).
++extern "C" __global__ void __launch_bounds__(256) fn_qsa_scores(const __nv_bfloat16* __restrict__ IQ, const __nv_bfloat16* __restrict__ POOLED,
++                                                                const int* __restrict__ POS0, float* __restrict__ SC, int NB, int HI,
++                                                                int RATIO, int TOP) {
++    constexpr int DI = 128;
++    __shared__ float qs[8][DI];
++    const int r = blockIdx.x, j = blockIdx.y;
++    const int complete = (POS0[0] + r + 1) / RATIO;
++    if (complete <= TOP || j * 64 >= complete) return;
++    for (int e = threadIdx.x; e < HI * DI; e += blockDim.x) qs[e / DI][e % DI] = bf(IQ[static_cast<long long>(r) * HI * DI + e]);
++    __syncthreads();
++    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
++    const float scale = __fsqrt_rn(static_cast<float>(DI));
++    uint2 raw[8];
++#pragma unroll
++    for (int i = 0; i < 8; ++i) {
++        const int b = j * 64 + warp * 8 + i;
++        raw[i] = b < complete ? *reinterpret_cast<const uint2*>(POOLED + static_cast<long long>(b) * DI + 4 * lane) : make_uint2(0, 0);
++    }
++#pragma unroll
++    for (int i = 0; i < 8; ++i) {
++        const int b = j * 64 + warp * 8 + i;
++        if (b >= complete) break;
++        const __nv_bfloat16* kb = reinterpret_cast<const __nv_bfloat16*>(&raw[i]);
++        float total = 0.0f;
++        for (int h = 0; h < HI; ++h) {
++            float part = 0.0f;
++#pragma unroll
++            for (int e = 0; e < 4; ++e) part = __fmaf_rn(bf(kb[e]), qs[h][4 * lane + e], part);
++            total = __fadd_rn(total, fmaxf(warp_sum(part), 0.0f));
++        }
++        if (lane == 0) SC[static_cast<long long>(r) * NB + b] = __fdiv_rn(total, scale);
++    }
++}
++
+diff --git a/zig/kernels/cuda/flashnext_rope_math.cuh b/zig/kernels/cuda/flashnext_rope_math.cuh
+new file mode 100644
+index 0000000000..6ac2464c78
+--- /dev/null
++++ b/zig/kernels/cuda/flashnext_rope_math.cuh
+@@ -0,0 +1,71 @@
++#pragma once
++// Exact CUDA sincosf bits without libdevice's .local Payne-Hanek depot (0 B stack across sm_80..sm_121a).
++__device__ __forceinline__ void rope_sincosf(float x, float* __restrict__ sout, float* __restrict__ cout) {
++    float t;
++    int q;
++    const float ax = fabsf(x);
++    if (ax < __uint_as_float(0x47CE4780u)) {
++        q = __float2int_rn(__fmul_rn(x, __uint_as_float(0x3F22F983u)));
++        const float r = static_cast<float>(q);
++        t = __fmaf_rn(r, __uint_as_float(0xBFC90FDAu), x);
++        t = __fmaf_rn(r, __uint_as_float(0xB3A22168u), t);
++        t = __fmaf_rn(r, __uint_as_float(0xA7C234C5u), t);
++    } else if (ax == __uint_as_float(0x7F800000u) || !(ax <= __uint_as_float(0x7F800000u))) {
++        t = __fmul_rn(x, 0.0f);
++        q = 0;
++    } else {
++        const unsigned xb = __float_as_uint(x);
++        const int e = static_cast<int>((xb >> 23) & 0xFFu) - 128;
++        const unsigned m = (xb << 8) | 0x80000000u;
++        const unsigned k = static_cast<unsigned>(e) >> 5;
++        unsigned long long acc = static_cast<unsigned long long>(0x3C439041u) * m;
++        const unsigned p0 = static_cast<unsigned>(acc); acc >>= 32;
++        acc += static_cast<unsigned long long>(0xDB629599u) * m;
++        const unsigned p1 = static_cast<unsigned>(acc); acc >>= 32;
++        acc += static_cast<unsigned long long>(0xF534DDC0u) * m;
++        const unsigned p2 = static_cast<unsigned>(acc); acc >>= 32;
++        acc += static_cast<unsigned long long>(0xFC2757D1u) * m;
++        const unsigned p3 = static_cast<unsigned>(acc); acc >>= 32;
++        acc += static_cast<unsigned long long>(0x4E441529u) * m;
++        const unsigned p4 = static_cast<unsigned>(acc); acc >>= 32;
++        acc += static_cast<unsigned long long>(0xA2F9836Eu) * m;
++        const unsigned p5 = static_cast<unsigned>(acc);
++        const unsigned p6 = static_cast<unsigned>(acc >> 32);
++        const int i6 = 6 - static_cast<int>(k);
++        const int i4 = 4 - static_cast<int>(k);
++        unsigned u0 = (i6 == 6) ? p6 : (i6 == 5) ? p5 : (i6 == 4) ? p4 : (i6 == 3) ? p3 : (i6 == 2) ? p2 : p1;
++        unsigned u1 = (i6 == 6) ? p5 : (i6 == 5) ? p4 : (i6 == 4) ? p3 : (i6 == 3) ? p2 : (i6 == 2) ? p1 : p0;
++        const unsigned sh = static_cast<unsigned>(e) & 31u;
++        if (sh != 0u) {
++            const unsigned u2 = (i4 == 4) ? p4 : (i4 == 3) ? p3 : (i4 == 2) ? p2 : (i4 == 1) ? p1 : p0;
++            u0 = (u0 << sh) + (u1 >> (32u - sh));
++            u1 = (u1 << sh) + (u2 >> (32u - sh));
++        }
++        const unsigned sgn0 = xb & 0x80000000u;
++        const unsigned comb = (u1 >> 30) | (u0 << 2);
++        const unsigned rnd = comb >> 31;
++        const int qabs = static_cast<int>(rnd + (u0 >> 30));
++        q = (sgn0 == 0u) ? qabs : -qabs;
++        const unsigned sgn = rnd ? (sgn0 ^ 0x80000000u) : sgn0;
++        const unsigned mask = rnd ? 0xFFFFFFFFu : 0u;
++        const unsigned hi = comb ^ mask;
++        const unsigned lo = (u1 << 2) ^ mask;
++        const long long packed = static_cast<long long>((static_cast<unsigned long long>(hi) << 32) | lo);
++        const float mag = static_cast<float>(static_cast<double>(packed) * __longlong_as_double(0x3BF921FB54442D19LL));
++        t = (sgn == 0u) ? mag : -mag;
++    }
++    const float x2 = __fmul_rn(t, t);
++    const float c0 = __fmaf_rn(__uint_as_float(0x37CBAC00u), x2, __uint_as_float(0xBAB607EDu));
++    const float c1 = __fmaf_rn(c0, x2, __uint_as_float(0x3D2AAABBu));
++    const float c2 = __fmaf_rn(c1, x2, __uint_as_float(0xBEFFFFFFu));
++    const float cv = __fmaf_rn(c2, x2, __uint_as_float(0x3F800000u));
++    const float z = __fmul_rn(x2, t);
++    const float s0 = __fmaf_rn(__uint_as_float(0xB94D4153u), x2, __uint_as_float(0x3C0885E4u));
++    const float s1 = __fmaf_rn(s0, x2, __uint_as_float(0xBE2AAAA8u));
++    const float sv = __fmaf_rn(s1, z, t);
++    const float sw_s = (q & 1) ? cv : sv;
++    const float sw_c = (q & 1) ? sv : cv;
++    *sout = (q & 2) ? -sw_s : sw_s;
++    *cout = ((q + 1) & 2) ? -sw_c : sw_c;
++}
++
+diff --git a/zig/src/families/flashnext/cuda_ple_gather.zig b/zig/src/families/flashnext/cuda_ple_gather.zig
+index 1742396cd8..88ab6b7ded 100644
+--- a/zig/src/families/flashnext/cuda_ple_gather.zig
++++ b/zig/src/families/flashnext/cuda_ple_gather.zig
+@@ -38,7 +38,7 @@ pub fn run(g: anytype, ids: []const i64, out: []u16) !void {
+             for (self.heads[lo..hi]) |index| try self.reader.fill(self.ids, self.out, index, index + 1);
+         }
+     };
+-    const parts = if (g.pool == null) 1 else @max(1, @min(pool.max_parts, count / 4));
++    const parts = if (g.pool == null) 1 else std.math.clamp(count / 4, @as(usize, 1), pool.max_parts);
+     const split: Split = .{ .reader = g, .ids = ids, .out = out, .heads = heads[0..count], .per = (count + parts - 1) / parts };
+     if (g.pool) |p| try p.run(parts, .{ .ctx = &split, .run = Split.part }) else try Split.part(&split, 0);
+     const width = g.hash.dh;
+diff --git a/zig/src/families/flashnext/cuda_qmm.zig b/zig/src/families/flashnext/cuda_qmm.zig
+index f54c2cae67..6418febec4 100644
+--- a/zig/src/families/flashnext/cuda_qmm.zig
++++ b/zig/src/families/flashnext/cuda_qmm.zig
+@@ -130,7 +130,8 @@ pub fn matmul(d: *const cuda.Driver, stream: cuda.Stream, x: u64, xs: u64, weigh
+     const bn: usize = 64;
+     const rows_t = (m + bm - 1) / bm;
+     const cols_t = (n + bn - 1) / bn;
+-    const sweep = @max(@as(usize, 1), @min(rows_t, (12 << 20) / (bm * k * 2)));
++    const sweep_raw = @min(rows_t, (12 << 20) / (bm * k * 2));
++    const sweep: usize = if (sweep_raw < 1) 1 else sweep_raw;
+     const npad = (n + 127) / 128 * 128;
+     const ldx = k;
+     var args: cuda.Args = .{};
+@@ -157,7 +158,8 @@ pub fn partials(d: *const cuda.Driver, stream: cuda.Stream, x: u64, xs: u64, wei
+     const bn: usize = 64;
+     const rows_t = (m + bm - 1) / bm;
+     const cols_t = (n + bn - 1) / bn;
+-    const sweep = @max(@as(usize, 1), @min(rows_t, (12 << 20) / (bm * k * 2)));
++    const sweep_raw = @min(rows_t, (12 << 20) / (bm * k * 2));
++    const sweep: usize = if (sweep_raw < 1) 1 else sweep_raw;
+     const npad = (n + 127) / 128 * 128;
+     const ldx = k;
+     var args: cuda.Args = .{};
+diff --git a/zig/src/families/flashnext/cuda_scratch_sizes.zig b/zig/src/families/flashnext/cuda_scratch_sizes.zig
+index d6969d5143..4c7446d4d5 100644
+--- a/zig/src/families/flashnext/cuda_scratch_sizes.zig
++++ b/zig/src/families/flashnext/cuda_scratch_sizes.zig
+@@ -15,7 +15,11 @@ pub const Sizes = struct { head_rows: usize = head_rows_one, lane_reduce: bool =
+ 
+ /// hc_part's rows of (low + 4) floats: hc_sk slices below 64 rows, <= 8 below 256, one beyond; hc_sk of each kept row.
+ pub fn hcPartRows(cap: usize, keep_rows: usize) usize {
+-    return @max(@max(cap, hc_sk * keep_rows), @max(hc_sk * @min(cap, 63), @as(usize, 8) * @min(cap, 255)));
++    var out = @max(cap, hc_sk * keep_rows);
++    const c63: usize = if (cap < 63) cap else 63;
++    const c255: usize = if (cap < 255) cap else 255;
++    out = @max(out, hc_sk * c63);
++    return @max(out, @as(usize, 8) * c255);
+ }
+ 
+ /// hc_part's bytes: a kept read-out (a training pass, Pass.readoutKeep) writes hc_sk slices of each of its rows.
+@@ -30,7 +34,9 @@ pub fn fits(cap: usize, hc_part_bytes: usize, rows: usize, keep_rows: usize) boo
+ 
+ /// part's rows of dims: an out projection's two cap-stride slices or a legacy lane tile's out_sk, or the head's lane.
+ pub fn partRows(cap: usize) usize {
+-    return @max(@max(2 * cap, out_sk * @min(cap, 63)), headRows(cap));
++    const c63: usize = if (cap < 63) cap else 63;
++    const a = @max(2 * cap, out_sk * c63);
++    return @max(a, headRows(cap));
+ }
+ 
+ /// The head's fc_h lane: streams * rows fp32 plus the zero slice after it, for a pass of at most piece_rows rows.
+diff --git a/zig/src/families/flashnext/cuda_tiles.zig b/zig/src/families/flashnext/cuda_tiles.zig
+index 966a27cc95..f77d23cbbc 100644
+--- a/zig/src/families/flashnext/cuda_tiles.zig
++++ b/zig/src/families/flashnext/cuda_tiles.zig
+@@ -29,7 +29,8 @@ fn cdiv(a: usize, b: usize) usize {
+ 
+ /// tile_of's sweep: row tiles a column pass keeps in 12 MiB of the input.
+ fn sweepOf(m: usize, bm: usize, k: usize) usize {
+-    return @max(@as(usize, 1), @min(cdiv(m, bm), (12 << 20) / (bm * k * 2)));
++    const cap_t = @min(cdiv(m, bm), (12 << 20) / (bm * k * 2));
++    return if (cap_t < 1) 1 else cap_t;
+ }
+ 
+ /// x [m, k] times w: the native lane, the 16-row lane tile, or from 64 rows the prompt tile (folded with K slices).
+-- 
+2.43.0
+

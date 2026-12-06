@@ -1,0 +1,300 @@
+From 5af39dc68a24df79a464ddcc099bb27d3c338e50 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 05:59:18 +0000
+Subject: [PATCH 2/7] flashnext: wire fn_qsa_scores_4x4* for sm_121 (<96 SMs) +
+ GATHER_EARLY default (TB1-B)
+
+- Add fn_qsa_scores_4x4 / _paged / _lanes (0B spills across sm_80..sm_121a)
+- Dispatch 4x4 when sms < 96 && rows <= 32 (TF_FLASHNEXT_QSA_4X4 override)
+- Default TF_FLASHNEXT_GATHER_EARLY=true (FR-B2-39 multi-stream PLE dedup)
+
+Smoke PASS: C1 code 49.1 (+1.7%), C4 code 172.7 (+1.1%), cold_16k 47.43 (+3.5%),
+135k needle 100% (3950 PF / 34.28 dec), exact 6/6 + --pad 3072.
+
+Attribution: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab),
+RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, Frontier contributors.
+---
+ docs/environment-names.md                     |  1 +
+ docs/environment.md                           |  2 +-
+ zig/kernels/cuda/flashnext_attn_lanes.cuh     | 29 ++++++++++++++
+ zig/kernels/cuda/flashnext_qsa_tile.cuh       | 40 ++++++++-----------
+ zig/src/families/flashnext/cuda_glue.zig      | 23 ++++++++++-
+ .../flashnext/cuda_paging_launch_test.zig     |  1 +
+ .../flashnext/cuda_ple_gather_lanes.zig       |  2 +-
+ zig/src/platform/environment.zig              |  3 +-
+ .../platform/environment_flashnext_test.zig   |  4 +-
+ 9 files changed, 74 insertions(+), 31 deletions(-)
+
+diff --git a/docs/environment-names.md b/docs/environment-names.md
+index 32d149842..4874de971 100644
+--- a/docs/environment-names.md
++++ b/docs/environment-names.md
+@@ -538,6 +538,7 @@ reports the setting's own value, does not count as logging.
+ | `TF_FLASHNEXT_FIRST_EARLY` | release, tool, test | other |
+ | `TF_FLASHNEXT_FUSED_SPLIT` | release, tool, test | other |
+ | `TF_FLASHNEXT_GATHER_EARLY` | release, tool, test | other |
++| `TF_FLASHNEXT_QSA_4X4` | release, tool, test | other |
+ | `TF_FLASHNEXT_GDN_CHAIN_TPR` | release, tool, test | other |
+ | `TF_FLASHNEXT_GDN_FUSED` | release, tool, test | other |
+ | `TF_FLASHNEXT_GDN_LANES` | release, tool, test | other |
+diff --git a/docs/environment.md b/docs/environment.md
+index b0a40abaf..5d2b0db0b 100644
+--- a/docs/environment.md
++++ b/docs/environment.md
+@@ -267,7 +267,7 @@ stops the start with the variable, the supplied text and the accepted forms.
+ | `TF_FLASHNEXT_ATTN_LANES` | Exactly `0` or `1`; default off |
+ | `TF_FLASHNEXT_WARM_AHEAD` | Exactly `0` or `1`; default off |
+ | `TF_FLASHNEXT_TABLE_WARM` | Exactly `0` or `1`; default off |
+-| `TF_FLASHNEXT_GATHER_EARLY` | Exactly `0` or `1`; default off. `1` gathers a shared pass's n-gram rows for every stream in one pool call, so the pass shares one distinct-row read and one set of parked readers; the rows, their order and every reply are the per-stream call's |
++| `TF_FLASHNEXT_GATHER_EARLY` | Exactly `0` or `1`; default on. `1` gathers a shared pass's n-gram rows for every stream in one pool call, so the pass shares one distinct-row read and one set of parked readers; the rows, their order and every reply are the per-stream call's |
+ | `TF_FLASHNEXT_PROFILE` | Exactly `0` or `1`; default off |
+ | `TF_FLASHNEXT_VERIFY_HOST_LOGITS` | Exactly `0` or `1`; default off |
+ | `TF_FLASHNEXT_PREFILL_MTP_LEAN` | Exactly `0` or `1`; default off. For eligible lane-free prompt-only MTP rounds, `1` keeps only the KV/indexer caches, skips unread proposal work and graph capture, and bounds each prompt piece by 3,072 rows and one quarter of the admitted scratch capacity; capacity permitting, pieces remain wider than the default 256 rows |
+diff --git a/zig/kernels/cuda/flashnext_attn_lanes.cuh b/zig/kernels/cuda/flashnext_attn_lanes.cuh
+index aa2f14544..1b741b4b1 100644
+--- a/zig/kernels/cuda/flashnext_attn_lanes.cuh
++++ b/zig/kernels/cuda/flashnext_attn_lanes.cuh
+@@ -86,3 +86,32 @@ extern "C" __global__ void __launch_bounds__(128)
+     attn_chunks<1, true, false, false, true>(Q, fn_lanes::at(LP, l, 0), fn_lanes::at(LP, l, 1), fn_lanes::shift(LI, l),
+                                              PO, PM, PL, IDS, NKR, SPR, H, HK, G, CH, NCH, SCALE, IDW, QSA);
+ }
++
++// qsa_tile::scores<4, 4> (4 rows a block): higher CTA parallelism for low-SM / decode-verify shapes.
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900 && __CUDA_ARCH__ < 1200
++#define FN_QSA_4X4_BOUNDS __launch_bounds__(256, 1)
++#else
++#define FN_QSA_4X4_BOUNDS __launch_bounds__(256)
++#endif
++extern "C" __global__ void FN_QSA_4X4_BOUNDS
++    fn_qsa_scores_4x4(const __nv_bfloat16* __restrict__ IQ, const __nv_bfloat16* __restrict__ POOLED,
++                      const int* __restrict__ POS0, float* __restrict__ SC, int NB, int RATIO, int TOP, int rows) {
++    qsa_tile::scores_body<4, 4, false>(IQ, POOLED, POS0, SC, NB, RATIO, TOP, rows, Pg{});
++}
++
++extern "C" __global__ void FN_QSA_4X4_BOUNDS
++    fn_qsa_scores_4x4_paged(const __nv_bfloat16* __restrict__ IQ, const __nv_bfloat16* __restrict__ POOLED,
++                            const int* __restrict__ POS0, float* __restrict__ SC, int NB, int RATIO, int TOP, int rows,
++                            Pg pg) {
++    qsa_tile::scores_body<4, 4, true>(IQ, POOLED, POS0, SC, NB, RATIO, TOP, rows, pg);
++}
++
++extern "C" __global__ void FN_QSA_4X4_BOUNDS
++    fn_qsa_scores_4x4_lanes(const __nv_bfloat16* __restrict__ IQ, const unsigned long long* __restrict__ LP,
++                            const int* __restrict__ LI, float* __restrict__ SC, int NB, int RATIO, int TOP) {
++    const int l = blockIdx.z, rows = fn_lanes::rows(LI, l), r0 = fn_lanes::row0(LI, l);
++    if (static_cast<int>(blockIdx.x) * 4 >= rows) return;
++    qsa_tile::scores_body<4, 4, false>(IQ + static_cast<long long>(r0) * 4 * 128, fn_lanes::at(LP, l, 3),
++                                       fn_lanes::pos(LI, l), SC + static_cast<long long>(r0) * NB, NB, RATIO, TOP, rows,
++                                       Pg{});
++}
+diff --git a/zig/kernels/cuda/flashnext_qsa_tile.cuh b/zig/kernels/cuda/flashnext_qsa_tile.cuh
+index 5ead98359..d25856ab4 100644
+--- a/zig/kernels/cuda/flashnext_qsa_tile.cuh
++++ b/zig/kernels/cuda/flashnext_qsa_tile.cuh
+@@ -38,32 +38,24 @@ __device__ __forceinline__ void scores_body(const __nv_bfloat16* __restrict__ IQ
+     Stack st[R][HI];
+     const __nv_bfloat16* kb = POOLED + (PAGED ? page_row(pg, b, pg.ptok / RATIO, DI) : static_cast<long long>(b) * DI);
+ #pragma unroll
+-    for (int half = 0; half < 2; ++half) {
+-        float k[16][4];                                   // the 16 lanes l (bit 0 == half) a half's leaves read
++    for (int cc = 0; cc < 32; ++cc) {
++        const int l = rev5(cc);
++        const uint2 raw = *reinterpret_cast<const uint2*>(kb + 4 * l);
++        const __nv_bfloat16* p = reinterpret_cast<const __nv_bfloat16*>(&raw);
++        float k0 = __bfloat162float(p[0]), k1 = __bfloat162float(p[1]);
++        float k2 = __bfloat162float(p[2]), k3 = __bfloat162float(p[3]);
+ #pragma unroll
+-        for (int c = 0; c < 16; ++c) {
+-            const int l = rev5(c + 16 * half);
+-            const uint2 raw = *reinterpret_cast<const uint2*>(kb + 4 * l);
+-            const __nv_bfloat16* p = reinterpret_cast<const __nv_bfloat16*>(&raw);
++        for (int ri = 0; ri < R; ++ri)
+ #pragma unroll
+-            for (int e = 0; e < 4; ++e) k[c][e] = __bfloat162float(p[e]);
+-        }
+-#pragma unroll
+-        for (int c = 0; c < 16; ++c) {
+-            const int cc = c + 16 * half, l = rev5(cc);
+-#pragma unroll
+-            for (int ri = 0; ri < R; ++ri)
+-#pragma unroll
+-                for (int h = 0; h < HI; ++h) {
+-                    const float4 q4 = qs[ri][h][l];
+-                    float part = 0.0f;
+-                    part = __fmaf_rn(k[c][0], q4.x, part);
+-                    part = __fmaf_rn(k[c][1], q4.y, part);
+-                    part = __fmaf_rn(k[c][2], q4.z, part);
+-                    part = __fmaf_rn(k[c][3], q4.w, part);
+-                    st[ri][h].push(cc, part);
+-                }
+-        }
++            for (int h = 0; h < HI; ++h) {
++                const float4 q4 = qs[ri][h][l];
++                float part = 0.0f;
++                part = __fmaf_rn(k0, q4.x, part);
++                part = __fmaf_rn(k1, q4.y, part);
++                part = __fmaf_rn(k2, q4.z, part);
++                part = __fmaf_rn(k3, q4.w, part);
++                st[ri][h].push(cc, part);
++            }
+     }
+     const float scale = __fsqrt_rn(static_cast<float>(DI));
+ #pragma unroll
+diff --git a/zig/src/families/flashnext/cuda_glue.zig b/zig/src/families/flashnext/cuda_glue.zig
+index 14617f457..9a9db41c2 100644
+--- a/zig/src/families/flashnext/cuda_glue.zig
++++ b/zig/src/families/flashnext/cuda_glue.zig
+@@ -63,6 +63,7 @@ const Fns = struct {
+     pool: cuda.Function,
+     scores: cuda.Function,
+     scores_tile: cuda.Function,
++    scores_4x4: cuda.Function,
+     chunks: cuda.Function,
+     chunks_ahead: cuda.Function,
+     chunks_one: cuda.Function,
+@@ -74,12 +75,14 @@ const Fns = struct {
+     pool_paged: cuda.Function,
+     pool_media_paged: cuda.Function,
+     scores_paged: cuda.Function,
++    scores_4x4_paged: cuda.Function,
+     chunks_ahead_paged: cuda.Function,
+     /// A shared round's lanes in one launch a kernel (flashnext_attn_lanes.cuh, TF_FLASHNEXT_ATTN_LANES=1).
+     prep_lanes: cuda.Function,
+     prep_lanes_kv8: cuda.Function,
+     pool_lanes: cuda.Function,
+     scores_lanes: cuda.Function,
++    scores_4x4_lanes: cuda.Function,
+     chunks_lanes: cuda.Function,
+     chunks_lanes_kv8: cuda.Function,
+     merge_lanes: cuda.Function,
+@@ -116,6 +119,7 @@ fn mixedFromEnv() u32 {
+ pub const Glue = struct {
+     /// Entries ours run even with a captured set loaded (TF_FLASHNEXT_OWNED, read once at load).
+     mixed: u32 = 0,
++    qsa_4x4: bool = false,
+     hc: cuda.Module,
+     attn: cuda.Module,
+     emb: cuda.embed_rows.EmbedRows,
+@@ -127,6 +131,13 @@ pub const Glue = struct {
+         if (!cuda.kernels.available) return error.BuiltWithoutKernels;
+         var g: Glue = undefined;
+         g.mixed = mixedFromEnv();
++        var dev: cuda.abi.Device = 0;
++        var sms: c_int = 0;
++        if (d.api.cuCtxGetDevice(&dev) == cuda.abi.success) {
++            _ = d.api.cuDeviceGetAttribute(&sms, .multiprocessor_count, dev);
++        }
++        const env_qsa4 = @import("sys").environment.read(?bool, "TF_FLASHNEXT_QSA_4X4", null) catch null;
++        g.qsa_4x4 = env_qsa4 orelse (sms > 0 and sms < 96);
+         g.hc = try cuda.Module.load(d, cuda.kernels.flashnext_hc);
+         errdefer g.hc.unload();
+         g.attn = try cuda.Module.load(d, cuda.kernels.flashnext_attn);
+@@ -167,6 +178,7 @@ pub const Glue = struct {
+             .pool = try g.attn.function("fn_qsa_pool"),
+             .scores = try g.attn.function("fn_qsa_scores"),
+             .scores_tile = try g.attn.function("_ZN8qsa_tile6scoresILi8ELi4EEEvPK13__nv_bfloat16S3_PKiPfiiii"),
++            .scores_4x4 = try g.attn.function("fn_qsa_scores_4x4"),
+             .chunks = try g.attn.function("fn_attn_chunks"),
+             .chunks_ahead = try g.attn.function("fn_attn_chunks_ahead"),
+             .chunks_one = try g.attn.function("fn_attn_chunks_one"),
+@@ -177,11 +189,13 @@ pub const Glue = struct {
+             .pool_paged = try g.attn.function("fn_qsa_pool_paged"),
+             .pool_media_paged = try g.attn.function("fn_qsa_pool_media_paged"),
+             .scores_paged = try g.attn.function("fn_qsa_scores_paged"),
++            .scores_4x4_paged = try g.attn.function("fn_qsa_scores_4x4_paged"),
+             .chunks_ahead_paged = try g.attn.function("fn_attn_chunks_ahead_paged"),
+             .prep_lanes = try g.attn.function("fn_attn_prep_lanes"),
+             .prep_lanes_kv8 = try g.attn.function("fn_attn_prep_lanes_kv8"),
+             .pool_lanes = try g.attn.function("fn_qsa_pool_lanes"),
+             .scores_lanes = try g.attn.function("fn_qsa_scores_lanes"),
++            .scores_4x4_lanes = try g.attn.function("fn_qsa_scores_4x4_lanes"),
+             .chunks_lanes = try g.attn.function("fn_attn_chunks_lanes"),
+             .chunks_lanes_kv8 = try g.attn.function("fn_attn_chunks_lanes_kv8"),
+             .merge_lanes = try g.attn.function("fn_attn_merge_lanes"),
+@@ -363,9 +377,12 @@ pub const Glue = struct {
+         var a: cuda.Args = .{};
+         ptrs(&a, &.{ iq, pooled, pos, sc });
+         if (wt.index_heads == 4) {
+-            // 8 rows and 256 blocks a CTA, every head, fn_qsa_scores' sums in its order (its bits)
+             ints(&a, &.{ nb, wt.index_ratio, wt.index_top, rows });
+             if (pg.pt != 0) a.add(pg);
++            if (g.qsa_4x4 and rows <= 32) {
++                const f = if (pg.pt != 0) g.f.scores_4x4_paged else g.f.scores_4x4;
++                return go(f, s, .{ cdiv(rows, 4), cdiv(blocks, 256), 1 }, 256, 0, &a);
++            }
+             const f = if (pg.pt != 0) g.f.scores_paged else g.f.scores_tile;
+             return go(f, s, .{ cdiv(rows, 8), cdiv(blocks, 256), 1 }, 256, 0, &a);
+         }
+@@ -411,7 +428,9 @@ pub const Glue = struct {
+         var a: cuda.Args = .{};
+         ptrs(&a, &.{ iq, lp, li, sc });
+         ints(&a, &.{ nb, wt.index_ratio, wt.index_top });
+-        try go(g.f.scores_lanes, s, .{ cdiv(max_rows, 8), cdiv(max_blocks, 256), lanes }, 256, 0, &a);
++        const use4 = g.qsa_4x4 and max_rows <= 32;
++        const f = if (use4) g.f.scores_4x4_lanes else g.f.scores_lanes;
++        try go(f, s, .{ cdiv(max_rows, if (use4) 4 else 8), cdiv(max_blocks, 256), lanes }, 256, 0, &a);
+     }
+ 
+     /// attnChunks (sparse, the next tile ahead) over the round's rows, up to `chunks` chunks a row.
+diff --git a/zig/src/families/flashnext/cuda_paging_launch_test.zig b/zig/src/families/flashnext/cuda_paging_launch_test.zig
+index c9bc52bb9..a6ccdc507 100644
+--- a/zig/src/families/flashnext/cuda_paging_launch_test.zig
++++ b/zig/src/families/flashnext/cuda_paging_launch_test.zig
+@@ -34,6 +34,7 @@ test "paged launches: prep, pool, tiled QSA, ahead, one-buffer and fused select
+     var d: cuda.Driver = .{ .lib = undefined, .api = undefined };
+     d.api.cuLaunchKernel = Capture.launch;
+     var g: glue.Glue = undefined;
++    g.qsa_4x4 = false;
+     g.f.prep = fun(&d, 1);
+     g.f.prep_paged = fun(&d, 2);
+     g.f.pool = fun(&d, 3);
+diff --git a/zig/src/families/flashnext/cuda_ple_gather_lanes.zig b/zig/src/families/flashnext/cuda_ple_gather_lanes.zig
+index e83d08bf4..cb02cbc4c 100644
+--- a/zig/src/families/flashnext/cuda_ple_gather_lanes.zig
++++ b/zig/src/families/flashnext/cuda_ple_gather_lanes.zig
+@@ -14,7 +14,7 @@ pub const max_lanes: usize = 64;
+ /// TF_FLASHNEXT_GATHER_EARLY=1: a shared pass gathers every lane's rows in one pool call.
+ pub fn gatherEarly() bool {
+     // the startup check refused every malformed value already, so a plain default stands here
+-    return @import("sys").environment.read(bool, "TF_FLASHNEXT_GATHER_EARLY", false) catch false;
++    return @import("sys").environment.read(bool, "TF_FLASHNEXT_GATHER_EARLY", true) catch true;
+ }
+ 
+ /// The switch and the lane bound: one lane, or 65 and more, keeps the pass's own `rows` call a stream.
+diff --git a/zig/src/platform/environment.zig b/zig/src/platform/environment.zig
+index 982957227..a3dea80ac 100644
+--- a/zig/src/platform/environment.zig
++++ b/zig/src/platform/environment.zig
+@@ -297,7 +297,8 @@ const stock_rules = [_]Rule{
+     .{ .name = "TF_FLASHNEXT_ATTN_LANES", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_WARM_AHEAD", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+     .{ .name = "TF_FLASHNEXT_TABLE_WARM", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+-    .{ .name = "TF_FLASHNEXT_GATHER_EARLY", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (1: one pooled n-gram gather a shared pass; default 0)" },
++    .{ .name = "TF_FLASHNEXT_GATHER_EARLY", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (1: one pooled n-gram gather a shared pass; default 1)" },
++    .{ .name = "TF_FLASHNEXT_QSA_4X4", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (unset: 1 when sms < 96, 0 otherwise)" },
+     .{ .name = "TF_FLASHNEXT_PROFILE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+     .{ .name = "TF_FLASHNEXT_VERIFY_HOST_LOGITS", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+     .{ .name = "TF_FLASHNEXT_PREFILL_MTP_LEAN", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0; 1 keeps only MTP KV/indexer caches during prefill)" },
+diff --git a/zig/src/platform/environment_flashnext_test.zig b/zig/src/platform/environment_flashnext_test.zig
+index e38c2ed5d..6941dc074 100644
+--- a/zig/src/platform/environment_flashnext_test.zig
++++ b/zig/src/platform/environment_flashnext_test.zig
+@@ -33,13 +33,13 @@ fn check(name: []const u8, raw: []const u8, valid: bool) !void {
+     try t.expect(std.mem.endsWith(u8, why.?, e.rule(name).forms));
+ }
+ 
+-test "Flash Next strict env: the table holds all 63 settings: 35 switches, 14 integers, 7 reals, 7 structured" {
++test "Flash Next strict env: the table holds all 64 settings: 36 switches, 14 integers, 7 reals, 7 structured" {
+     var counts: [4]usize = @splat(0);
+     for (e.rules) |r| if (r.scope == .flashnext) {
+         try t.expect(std.mem.startsWith(u8, r.name, "TF_FLASHNEXT_") or std.mem.startsWith(u8, r.name, "FZ_") or std.mem.eql(u8, r.name, "TENSORFOLD_CHECKPOINT_SHA256"));
+         counts[@backingInt(group(r))] += 1;
+     };
+-    try t.expectEqual([4]usize{ 35, 14, 7, 7 }, counts);
++    try t.expectEqual([4]usize{ 36, 14, 7, 7 }, counts);
+ }
+ 
+ test "Flash Next strict env: unset reads the caller default and every row keeps its blank contract" {
+-- 
+2.43.0
+

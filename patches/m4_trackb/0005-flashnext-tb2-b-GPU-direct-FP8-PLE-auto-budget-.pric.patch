@@ -1,0 +1,729 @@
+From a3ae6bd1f6d317d5095748160a2ecdc1d8a5fe13 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 08:41:56 +0000
+Subject: [PATCH 5/7] flashnext(tb2-b): GPU-direct FP8 PLE auto-budget,
+ .priced=true copy fix, and sm_121 FP8_LB1=1
+
+Credits: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab), RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, Astra 6.2, Gemini 4 Neon, Opus 5.5, Grok 4.7.
+---
+ .dockerignore                                 |   2 -
+ docs/environment-names.md                     |   2 +
+ zig/kernels/cuda/flashnext_batch.cu           |   2 +
+ zig/kernels/cuda/flashnext_ple_fp8.cuh        |  81 ++++++
+ zig/kernels/cuda/fp8_experts.cu               |  31 ++-
+ zig/src/families/flashnext/cuda_batch.zig     |  19 +-
+ .../families/flashnext/cuda_batch_kernels.zig |   3 +
+ zig/src/families/flashnext/cuda_lanes.zig     |   4 +-
+ .../families/flashnext/cuda_lanes_load.zig    |   4 +-
+ zig/src/families/flashnext/cuda_ple_ahead.zig |   2 +-
+ zig/src/families/flashnext/cuda_ple_gpu.zig   | 248 ++++++++++++++++++
+ .../families/flashnext/cuda_window_graph.zig  |  18 +-
+ zig/src/families/flashnext/json_copy.zig      |  15 +-
+ .../platform/environment_flashnext_test.zig   |   4 +-
+ zig/src/platform/environment_safe_rules.zig   |   2 +
+ zig/src/platform/environment_valid_cases.zig  |   3 +
+ 16 files changed, 404 insertions(+), 36 deletions(-)
+ delete mode 100644 .dockerignore
+ create mode 100644 zig/kernels/cuda/flashnext_ple_fp8.cuh
+ create mode 100644 zig/src/families/flashnext/cuda_ple_gpu.zig
+
+diff --git a/.dockerignore b/.dockerignore
+deleted file mode 100644
+index 87e78f444..000000000
+--- a/.dockerignore
++++ /dev/null
+@@ -1,2 +0,0 @@
+-*
+-!packaging/runtime-trust.json
+diff --git a/docs/environment-names.md b/docs/environment-names.md
+index 696a70d8f..ef56afc85 100644
+--- a/docs/environment-names.md
++++ b/docs/environment-names.md
+@@ -549,6 +549,8 @@ reports the setting's own value, does not count as logging.
+ | `TF_FLASHNEXT_GDN_FUSED` | release, tool, test | other |
+ | `TF_FLASHNEXT_GDN_FUSED_LATE` | release, tool, test | other |
+ | `TF_FLASHNEXT_GDN_FUSED_MIN_ROWS` | release, tool, test | other |
++| `TF_FLASHNEXT_PLE_GPU` | release, tool, test | other |
++| `TF_FLASHNEXT_FP8_LB1` | release, tool, test | other |
+ | `TF_FLASHNEXT_GDN_SPLIT_V` | release, tool, test | other |
+ | `TF_FLASHNEXT_GDN_LANES` | release, tool, test | other |
+ | `TF_FLASHNEXT_GPU_TOPK` | release, tool, test | other |
+diff --git a/zig/kernels/cuda/flashnext_batch.cu b/zig/kernels/cuda/flashnext_batch.cu
+index f7a3de6c0..a1fa57653 100644
+--- a/zig/kernels/cuda/flashnext_batch.cu
++++ b/zig/kernels/cuda/flashnext_batch.cu
+@@ -588,3 +588,5 @@ extern "C" __global__ void fn_ep_picks(const int* __restrict__ picks, int* __res
+ // The prompt GDN block in one kernel a value head (front, chain, gated norm; their bits), no fp32 rows through memory.
+ #include "flashnext_gdn_fused.cuh"
+ #include "flashnext_gdn_fused_ext.cuh"
++
++#include "flashnext_ple_fp8.cuh"
+diff --git a/zig/kernels/cuda/flashnext_ple_fp8.cuh b/zig/kernels/cuda/flashnext_ple_fp8.cuh
+new file mode 100644
+index 000000000..b3b4c6e64
+--- /dev/null
++++ b/zig/kernels/cuda/flashnext_ple_fp8.cuh
+@@ -0,0 +1,81 @@
++// GPU-direct FP8 Per-Layer Embedding (PLE) gather and 32-col tree sum (FR-B1-S22).
++
++extern "C" __global__ void __launch_bounds__(512) fn_ple_gather_fp8(
++    const int* __restrict__ TOK_IDS, const int64_t* __restrict__ HIST, int LANES_N, int N,
++    const uint64_t* __restrict__ SHARDS, const int64_t* __restrict__ STARTS, const int64_t* __restrict__ SIZES,
++    const int64_t* __restrict__ OFFSETS, const int64_t* __restrict__ MULT, const uint16_t* __restrict__ LUT,
++    int64_t EOS, int NGRAM_N, int PER, int HEADS, int DH, int SHARDS_N,
++    uint16_t* __restrict__ EMB, float* __restrict__ XS) {
++    __shared__ uint16_t sh_lut[256];
++    __shared__ int64_t sh_starts[129];
++    __shared__ int64_t sh_mult[8];
++    __shared__ int64_t sh_shifted[8];
++    const int r = blockIdx.x, tid = threadIdx.x, wid = tid >> 5, lane = tid & 31;
++    if (tid < 256) sh_lut[tid] = LUT[tid];
++    if (tid <= SHARDS_N) sh_starts[tid] = STARTS[tid];
++    if (tid < NGRAM_N) sh_mult[tid] = MULT[tid];
++    if (tid == 0) {
++        int64_t h0, h1;
++        int lr = r;
++        if (LANES_N == 0) {
++            h0 = HIST[0];
++            h1 = HIST[1];
++        } else {
++            int lo = 0, hi = LANES_N;
++            while (lo + 1 < hi) {
++                const int mid = (lo + hi) >> 1;
++                if (HIST[mid * 3] <= r) lo = mid; else hi = mid;
++            }
++            lr = r - static_cast<int>(HIST[lo * 3]);
++            h0 = HIST[lo * 3 + 1];
++            h1 = HIST[lo * 3 + 2];
++        }
++        const int64_t s0 = (lr >= 2) ? static_cast<int64_t>(static_cast<uint32_t>(TOK_IDS[r - 2])) : (lr == 1 ? h1 : h0);
++        const int64_t s1 = (lr >= 1) ? static_cast<int64_t>(static_cast<uint32_t>(TOK_IDS[r - 1])) : h1;
++        const int64_t s2 = static_cast<int64_t>(static_cast<uint32_t>(TOK_IDS[r]));
++        int before = -1;
++        if (s0 == EOS) before = 0;
++        if (s1 == EOS) before = 1;
++        const int in_seg = 2 - (before + 1);
++        sh_shifted[0] = s2;
++        sh_shifted[1] = (in_seg >= 1) ? s1 : EOS;
++        sh_shifted[2] = (in_seg >= 2) ? s0 : EOS;
++    }
++    __syncthreads();
++    const int groups = DH >> 5;
++    for (int h = wid; h < HEADS; h += 16) {
++        uint64_t ptr_u64 = 0;
++        if (lane == 0) {
++            const int ng = 2 + (h / PER);
++            uint64_t mixed = static_cast<uint64_t>(sh_shifted[0]) * static_cast<uint64_t>(sh_mult[0]);
++            for (int p = 1; p < ng; ++p)
++                mixed ^= static_cast<uint64_t>(sh_shifted[p]) * static_cast<uint64_t>(sh_mult[p]);
++            const int64_t smixed = static_cast<int64_t>(mixed);
++            const int64_t sz = SIZES[h];
++            int64_t rem = smixed % sz;
++            if (rem < 0) rem += sz;
++            const int64_t row_id = rem + OFFSETS[h];
++            int lo = 0, hi = SHARDS_N;
++            while (lo + 1 < hi) {
++                const int mid = (lo + hi) >> 1;
++                if (sh_starts[mid] <= row_id) lo = mid; else hi = mid;
++            }
++            const int64_t local = row_id - sh_starts[lo];
++            ptr_u64 = SHARDS[lo] + static_cast<uint64_t>(local) * static_cast<uint64_t>(DH);
++        }
++        ptr_u64 = __shfl_sync(0xffffffffu, ptr_u64, 0);
++        const uint8_t* ptr = reinterpret_cast<const uint8_t*>(ptr_u64);
++        for (int g = 0; g < groups; ++g) {
++            const int col = g * 32 + lane;
++            const uint16_t b = sh_lut[ptr[col]];
++            EMB[static_cast<long long>(r) * HEADS * DH + h * DH + col] = b;
++            float v = __bfloat162float(*reinterpret_cast<const __nv_bfloat16*>(&b));
++            v = __fadd_rn(v, __shfl_xor_sync(0xffffffffu, v, 1));
++            v = __fadd_rn(v, __shfl_xor_sync(0xffffffffu, v, 2));
++            v = __fadd_rn(v, __shfl_xor_sync(0xffffffffu, v, 4));
++            v = __fadd_rn(v, __shfl_xor_sync(0xffffffffu, v, 8));
++            v = __fadd_rn(v, __shfl_xor_sync(0xffffffffu, v, 16));
++            if (lane == 0) XS[static_cast<long long>(r) * (HEADS * groups) + h * groups + g] = v;
++        }
++    }
++}
+diff --git a/zig/kernels/cuda/fp8_experts.cu b/zig/kernels/cuda/fp8_experts.cu
+index a5b267520..5c73c2ee4 100644
+--- a/zig/kernels/cuda/fp8_experts.cu
++++ b/zig/kernels/cuda/fp8_experts.cu
+@@ -98,11 +98,11 @@ __device__ __forceinline__ void k_loop(float (&acc)[M][1][NTW][4], const uint4*
+ }
+ 
+ template <int M, int EPI, int WARPS>
+-__global__ void __launch_bounds__(WARPS * 32, M == 1 ? 4 : 2)
+-    fp8_expert_kernel(const __nv_bfloat16* __restrict__ X, int x_stride, int slots, const uint4* __restrict__ W,
+-                      const float* __restrict__ scale, int KG, int NB, const int* __restrict__ items,
+-                      const int* __restrict__ counts, const int* __restrict__ members, void* __restrict__ out, int N,
+-                      float limit, int skip) {
++__device__ __forceinline__ void fp8_expert_body(
++    const __nv_bfloat16* __restrict__ X, int x_stride, int slots, const uint4* __restrict__ W,
++    const float* __restrict__ scale, int KG, int NB, const int* __restrict__ items,
++    const int* __restrict__ counts, const int* __restrict__ members, void* __restrict__ out, int N,
++    float limit, int skip) {
+   const int lane = threadIdx.x & 31, gq = lane >> 2, t = lane & 3;
+   const int units = __ldg(counts) * NB;
+   const int SG = KG / PER_SCALE, NR = (NB * COLS) / 128;
+@@ -264,10 +264,31 @@ __global__ void __launch_bounds__(PWARPS * 32, PMIN)
+   }
+ }
+ 
++template <int M, int EPI, int WARPS>
++__global__ void __launch_bounds__(WARPS * 32, M == 1 ? 4 : 2)
++    fp8_expert_kernel(const __nv_bfloat16* __restrict__ X, int x_stride, int slots, const uint4* __restrict__ W,
++                      const float* __restrict__ scale, int KG, int NB, const int* __restrict__ items,
++                      const int* __restrict__ counts, const int* __restrict__ members, void* __restrict__ out, int N,
++                      float limit, int skip) {
++    fp8_expert_body<M, EPI, WARPS>(X, x_stride, slots, W, scale, KG, NB, items, counts, members, out, N, limit, skip);
++}
++
++template <int M, int EPI, int WARPS>
++__global__ void __launch_bounds__(WARPS * 32, 1)
++    fp8_expert_kernel_lb1(const __nv_bfloat16* __restrict__ X, int x_stride, int slots, const uint4* __restrict__ W,
++                          const float* __restrict__ scale, int KG, int NB, const int* __restrict__ items,
++                          const int* __restrict__ counts, const int* __restrict__ members, void* __restrict__ out, int N,
++                          float limit, int skip) {
++    fp8_expert_body<M, EPI, WARPS>(X, x_stride, slots, W, scale, KG, NB, items, counts, members, out, N, limit, skip);
++}
++
+ // The instances fp8_experts_cuda and fp8_experts_prompt_cuda launch: SwiGLU gate-up, fp32 and bf16 down.
+ template __global__ void fp8_expert_kernel<2, 2, 4>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
+ template __global__ void fp8_expert_kernel<1, 0, 4>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
+ template __global__ void fp8_expert_kernel<1, 3, 4>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
++template __global__ void fp8_expert_kernel_lb1<2, 2, 4>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
++template __global__ void fp8_expert_kernel_lb1<1, 0, 4>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
++template __global__ void fp8_expert_kernel_lb1<1, 3, 4>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
+ template __global__ void fp8_expert_prompt_kernel<2, 2, 2, 2>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
+ template __global__ void fp8_expert_prompt_kernel<1, 0, 4, 4>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
+ template __global__ void fp8_expert_prompt_kernel<1, 3, 4, 4>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
+diff --git a/zig/src/families/flashnext/cuda_batch.zig b/zig/src/families/flashnext/cuda_batch.zig
+index e44785068..58ffa2d64 100644
+--- a/zig/src/families/flashnext/cuda_batch.zig
++++ b/zig/src/families/flashnext/cuda_batch.zig
+@@ -60,13 +60,8 @@ const cubin_qmm: [:0]const u8 = "_ZN6tf_qmm10qmm_kernelILi32ELi16ELi64ELi1ELi4EL
+ const rows_tile: usize = cuda.experts.RowsExperts.tile;
+ const plan_small: usize = cuda.grouped.small;
+ 
+-pub fn cint(v: usize) c_int {
+-    return @intCast(v);
+-}
+-
+-fn cdiv(a: usize, b: usize) usize {
+-    return (a + b - 1) / b;
+-}
++pub fn cint(v: usize) c_int { return @intCast(v); }
++fn cdiv(a: usize, b: usize) usize { return (a + b - 1) / b; }
+ pub const Logits = parts.Logits;
+ pub const HcKeep = parts.HcKeep;
+ pub const LayerKeep = parts.LayerKeep;
+@@ -219,8 +214,8 @@ pub fn Pass(comptime Tri: type) type {
+         pub fn pleBlock(self: *Self, lw: *const Layer, ids: []const u32) !void {
+             const s = self.s;
+             const n = self.rows;
+-            // the rows' n-gram embeddings (host gathers from the mapped table) are already uploaded by `stage`
+             _ = ids;
++            try @import("cuda_ple_gpu.zig").maybeGather(self.k, self.stream, self.m.ngram, s, n, self.lanes.len);
+             _ = try self.lane(s.ple_emb, s.ple_xs, lw.key, s.ple_keys, s.dummy, n, 1);
+             const vsk = try self.lane(s.ple_emb, s.ple_xs, lw.val, s.dummy, s.ple_part, n, 4);
+             try self.sumSlices(s.ple_part, s.ple_vals, true, n * dims, vsk);
+@@ -483,6 +478,7 @@ pub fn Pass(comptime Tri: type) type {
+             @memset(pos, 0);
+             for (0..blocks) |b| pos[4 * b] = @intCast(if (self.lanes.len > 0) self.lanes[b].pos else self.pos0 + b * att_rows);
+             try self.upload(s.pos, std.mem.sliceAsBytes(pos));
++            try @import("cuda_ple_gpu.zig").stage(self.stream, self.m.ngram, self.seq.history[0..], self.lanes);
+             self.lanes_attn = batch_lanes.useAttn(self, n);
+             if (self.lanes_attn) try batch_lanes.stageAttn(self);
+             if (!self.prepared) try s.uploaded();
+@@ -512,9 +508,10 @@ pub fn Pass(comptime Tri: type) type {
+             const emb = s.hostEmb(n);
+             const xs = s.hostXs(n);
+             var gather: Gather = .{ .ngram = self.m.ngram, .history = self.seq.history[0..], .ids = ids, .emb = emb, .xs = xs, .io = self.io, .lanes = self.lanes };
+-            var thread: ?std.Thread = if (self.prepared or self.staged) null else try std.Thread.spawn(.{}, Gather.main, .{&gather});
++            const host_ple = @import("cuda_ple_gpu.zig").of(self.m.ngram) == null;
++            var thread: ?std.Thread = if (!host_ple or self.prepared or self.staged) null else try std.Thread.spawn(.{}, Gather.main, .{&gather});
+             defer if (thread) |th| th.join();
+-            if (!self.staged) try self.stage(ids);
++            if (!self.staged) { try self.stage(ids); if (!host_ple) @import("cuda_ple_gpu.zig").advanceHost(self.seq.history[0..], ids, self.lanes); }
+             if (self.m.table_dense) {
+                 try self.tri.embedDense(s.ids, self.m.table_w, s.h, dims, streams, n);
+             } else {
+@@ -528,7 +525,7 @@ pub fn Pass(comptime Tri: type) type {
+                     thread = null;
+                     if (gather.failed) |err| return err;
+                     if (Kernels.profile()) std.debug.print("batch: {d} rows' n-gram rows gathered on the host in {d:.1} ms\n", .{ n, @as(f64, @floatFromInt(gather.ns)) / 1e6 });
+-                    if (!self.staged) {
++                    if (!self.staged and host_ple) {
+                         try self.upload(s.ple_emb, std.mem.sliceAsBytes(emb));
+                         try self.upload(s.ple_xs, std.mem.sliceAsBytes(xs));
+                         if (!self.prepared) try s.uploaded();
+diff --git a/zig/src/families/flashnext/cuda_batch_kernels.zig b/zig/src/families/flashnext/cuda_batch_kernels.zig
+index ca949d037..b01e11036 100644
+--- a/zig/src/families/flashnext/cuda_batch_kernels.zig
++++ b/zig/src/families/flashnext/cuda_batch_kernels.zig
+@@ -119,6 +119,7 @@ pub const Kernels = struct {
+     /// Each sparse row's top blocks (attention._select / _select_tiles), native.
+     select: cuda.Function,
+     select_lanes: cuda.Function,
++    ple_gather_fp8: cuda.Function,
+ 
+     pub fn load(d: *const cuda.Driver) !Kernels {
+         if (!cuda.kernels.available) return error.BuiltWithoutKernels;
+@@ -152,6 +153,7 @@ pub const Kernels = struct {
+         errdefer k.nvfp4.unload();
+         k.fp8 = try cuda.experts.Fp8Experts.load(d, @intCast(sms));
+         errdefer k.fp8.unload();
++        try @import("cuda_ple_gpu.zig").applyFp8Lb1(&k.fp8, @intCast(sms));
+         if (tile_mode != .off) k.expert_tile = try cuda.experts_tile.Tile.load(d, @intCast(sms), tile_mode);
+         errdefer if (k.expert_tile) |*tile| tile.unload();
+         k.sum = try k.batch.function("fn_sum_slices");
+@@ -161,6 +163,7 @@ pub const Kernels = struct {
+         k.shift = try k.batch.function("fn_shift_window");
+         k.select = try k.batch.function("fn_qsa_select");
+         k.select_lanes = try k.batch.function("fn_qsa_select_lanes");
++        k.ple_gather_fp8 = try k.batch.function("fn_ple_gather_fp8");
+         k.gdn = try Gdn.load(k.batch, "");
+         k.gdn_h8 = try Gdn.load(k.batch, "_h8");
+         try k.gdn.fused.allowDynamicShared(gdn_fused.smem_v16);
+diff --git a/zig/src/families/flashnext/cuda_lanes.zig b/zig/src/families/flashnext/cuda_lanes.zig
+index 88f0d1390..64323ff48 100644
+--- a/zig/src/families/flashnext/cuda_lanes.zig
++++ b/zig/src/families/flashnext/cuda_lanes.zig
+@@ -68,7 +68,8 @@ pub fn Namespace(comptime Tri: type) type {
+             return mtp.headFormat(self.engine.kv, cap, window, self.head.?.ids.len, self.engine.chunk, self.engine.heads);
+         }
+         pub const takes_drafter = true;
+-        pub const Options = struct { vision: ?@import("cuda_images.zig").Limits = null, context: usize, drafts: bool, segments: usize = 1, slide: bool = false, tp: usize = 1, rank: usize = 0, master: ?[]const u8 = null, master_port: u16 = 29551, one_stream: bool = false, kv8: bool = false, drafter: ?[]const u8 = null, drafter_bits: u8 = 4 };
++        pub const Room = struct { ctx: *anyopaque, read: *const fn (*anyopaque) ?u64 };
++        pub const Options = struct { vision: ?@import("cuda_images.zig").Limits = null, context: usize, drafts: bool, segments: usize = 1, slide: bool = false, tp: usize = 1, rank: usize = 0, master: ?[]const u8 = null, master_port: u16 = 29551, one_stream: bool = false, kv8: bool = false, drafter: ?[]const u8 = null, drafter_bits: u8 = 4, room: ?Room = null };
+         /// Living Weights' learner (--slide): lessons put neurons in each layer's pocket beside its shared expert.
+         pub const slide = slide_mod.Slide(Tri);
+         /// The first file a lesson would rewrite through a link, or null: a teaching copy may hard-link the others.
+@@ -379,6 +380,7 @@ pub fn Namespace(comptime Tri: type) type {
+             if (own.vision) |v| v.deinit();
+             if (own.ranks) |r| r.deinit();
+             if (own.kv.pool) |kp| kp.deinit();
++            @import("cuda_ple_gpu.zig").unregister(&own.engine.ngram);
+             own.engine.deinit();
+             if (own.set) |*x| x.deinit();
+             own.glue.deinit();
+diff --git a/zig/src/families/flashnext/cuda_lanes_load.zig b/zig/src/families/flashnext/cuda_lanes_load.zig
+index 5a0cf96ef..76d86511e 100644
+--- a/zig/src/families/flashnext/cuda_lanes_load.zig
++++ b/zig/src/families/flashnext/cuda_lanes_load.zig
+@@ -163,7 +163,9 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+     }
+     if (own.ranks) |r| try load_cache.finishAfter(.{ r, std.math.maxInt(u64) }, ranks.Session.room) else load_cache.finish();
+     // the weights are in: the n-gram table into the page cache behind them, so the first prompt finds its rows in RAM
+-    own.engine.ngram.warm();
++    const free_uma: u64 = if (o.room) |rm| (rm.read(rm.ctx) orelse 0) else (if (ctx.memInfo()) |mi| mi.free else |_| 0);
++    const needed_streams: u64 = @as(u64, stream_bytes) * @as(u64, if (o.one_stream) 1 else 4);
++    if (!try @import("cuda_ple_gpu.zig").register(driver, &own.engine.ngram, free_uma, needed_streams)) own.engine.ngram.warm();
+     var facts = own.facts();
+     if (own.head != null) {
+         const head_kv = mtp.headFormat(kv, window, window, own.head.?.ids.len, own.engine.chunk, own.engine.heads);
+diff --git a/zig/src/families/flashnext/cuda_ple_ahead.zig b/zig/src/families/flashnext/cuda_ple_ahead.zig
+index 9024b2631..4fc28fc5b 100644
+--- a/zig/src/families/flashnext/cuda_ple_ahead.zig
++++ b/zig/src/families/flashnext/cuda_ple_ahead.zig
+@@ -2,7 +2,7 @@
+ const std = @import("std");
+ const ple = @import("cuda_ple.zig");
+ pub fn warm(g: anytype, tokens: []const u32, from: usize, to: usize) void {
+-    if (!g.warm_ahead or (g.format != .nvfp4 and g.format != .fp8) or from >= to or to > tokens.len or from < g.hash.n - 1) return;
++    if (!g.warm_ahead or g.files.items.len == 0 or (g.format != .nvfp4 and g.format != .fp8) or from >= to or to > tokens.len or from < g.hash.n - 1) return;
+     var history: [ple.max_n]i64 = undefined;
+     const hist = history[0 .. g.hash.n - 1];
+     for (tokens[from - hist.len .. from], hist) |token, *h| h.* = token;
+diff --git a/zig/src/families/flashnext/cuda_ple_gpu.zig b/zig/src/families/flashnext/cuda_ple_gpu.zig
+new file mode 100644
+index 000000000..47c347b4b
+--- /dev/null
++++ b/zig/src/families/flashnext/cuda_ple_gpu.zig
+@@ -0,0 +1,248 @@
++//! Auto-budgeted GPU-direct FP8 PLE gather (FR-B1-S22): uploads 128 shards when UMA headroom fits, releases host mmaps.
++const std = @import("std");
++const cuda = @import("cuda");
++const ple = @import("cuda_ple.zig");
++const parts = @import("cuda_batch_state.zig");
++
++const max_shards: usize = 128;
++const max_heads: usize = 64;
++const max_n: usize = 8;
++const max_lanes: usize = 64;
++const headroom_bytes: u64 = 2 << 30;
++
++pub const Mode = enum(u2) { auto = 0, off = 1, on = 2 };
++
++pub fn envMode() Mode {
++    const raw = @import("sys").environment.rawText("TF_FLASHNEXT_PLE_GPU") orelse return .auto;
++    const trimmed = std.mem.trim(u8, raw, &std.ascii.whitespace);
++    if (trimmed.len == 0 or std.mem.eql(u8, trimmed, "auto")) return .auto;
++    if (std.mem.eql(u8, trimmed, "0")) return .off;
++    if (std.mem.eql(u8, trimmed, "1")) return .on;
++    return .auto;
++}
++
++pub fn releaseMmaps(g: *ple.Ngram) void {
++    g.waitWarm();
++    for (g.files.items) |*f| f.close(g.gpa);
++    g.files.clearAndFree(g.gpa);
++    for (&g.tables8) |*t| t.codes = &.{};
++}
++
++pub const GpuPle = struct {
++    shards: [max_shards]cuda.DeviceBuffer,
++    shards_n: usize,
++    d_ptrs: cuda.DeviceBuffer,
++    d_starts: cuda.DeviceBuffer,
++    d_sizes: cuda.DeviceBuffer,
++    d_offsets: cuda.DeviceBuffer,
++    d_mult: cuda.DeviceBuffer,
++    d_lut: cuda.DeviceBuffer,
++    d_hist: cuda.DeviceBuffer,
++    h_hist: cuda.HostBuffer,
++    eos: i64,
++    ngram_n: usize,
++    per: usize,
++    heads: usize,
++    dh: usize,
++    table_bytes: u64,
++
++    pub fn maybeInit(d: *const cuda.Driver, g: *ple.Ngram, free_uma: u64, needed: u64) !?GpuPle {
++        const mode = envMode();
++        if (mode == .off) return null;
++        if (g.format != .fp8 or g.hash.n != 3 or g.hash.dh == 0 or g.hash.dh % 32 != 0) return null;
++        if (g.hash.shards == 0 or g.hash.shards > max_shards or g.files.items.len == 0) return null;
++        for (0..g.hash.shards) |i| if (g.tables8[i].codes.len == 0) return null;
++        var table_bytes: u64 = 0;
++        for (0..g.hash.shards) |i| table_bytes += g.tables8[i].codes.len;
++        const need_total = needed + table_bytes + headroom_bytes;
++        const gib: f64 = @as(f64, 1 << 30);
++        if (mode == .auto and free_uma < need_total) {
++            std.log.info("flashnext: GPU-direct FP8 PLE AUTO-OFF (free {d:.2} GiB - needed {d:.2} GiB < {d:.2} GiB); using host {s}", .{
++                @as(f64, @floatFromInt(free_uma)) / gib,
++                @as(f64, @floatFromInt(needed)) / gib,
++                @as(f64, @floatFromInt(table_bytes + headroom_bytes)) / gib,
++                @tagName(g.read_mode),
++            });
++            return null;
++        }
++        var out: GpuPle = undefined;
++        out.shards_n = 0;
++        out.eos = g.hash.eos;
++        out.ngram_n = g.hash.n;
++        out.per = g.hash.per;
++        out.heads = g.hash.heads;
++        out.dh = g.hash.dh;
++        out.table_bytes = table_bytes;
++        errdefer {
++            for (0..out.shards_n) |i| out.shards[i].free();
++        }
++        var ptrs: [max_shards]u64 = @splat(0);
++        for (0..g.hash.shards) |i| {
++            out.shards[i] = try cuda.DeviceBuffer.fromHost(d, g.tables8[i].codes);
++            out.shards_n = i + 1;
++            ptrs[i] = out.shards[i].ptr;
++        }
++        out.d_ptrs = try cuda.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(ptrs[0..g.hash.shards]));
++        errdefer out.d_ptrs.free();
++        out.d_starts = try cuda.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(g.hash.starts[0 .. g.hash.shards + 1]));
++        errdefer out.d_starts.free();
++        out.d_sizes = try cuda.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(g.hash.sizes[0..g.hash.heads]));
++        errdefer out.d_sizes.free();
++        out.d_offsets = try cuda.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(g.hash.offsets[0..g.hash.heads]));
++        errdefer out.d_offsets.free();
++        out.d_mult = try cuda.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(g.hash.mult[0..g.hash.n]));
++        errdefer out.d_mult.free();
++        out.d_lut = try cuda.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(&g.tables8[0].lut.values));
++        errdefer out.d_lut.free();
++        out.d_hist = try cuda.DeviceBuffer.alloc(d, max_lanes * 3 * @sizeOf(i64));
++        errdefer out.d_hist.free();
++        out.h_hist = try cuda.HostBuffer.alloc(d, max_lanes * 3 * @sizeOf(i64));
++        errdefer out.h_hist.free();
++
++        releaseMmaps(g);
++        std.log.info("flashnext: GPU-direct FP8 PLE {s} ({d:.2} GiB uploaded; free {d:.2} GiB - needed {d:.2} GiB); host PLE mmaps released", .{
++            if (mode == .on) "ON" else "AUTO-ON",
++            @as(f64, @floatFromInt(table_bytes)) / gib,
++            @as(f64, @floatFromInt(free_uma)) / gib,
++            @as(f64, @floatFromInt(needed)) / gib,
++        });
++        return out;
++    }
++
++    pub fn deinit(self: *GpuPle) void {
++        self.h_hist.free();
++        self.d_hist.free();
++        self.d_lut.free();
++        self.d_mult.free();
++        self.d_offsets.free();
++        self.d_sizes.free();
++        self.d_starts.free();
++        self.d_ptrs.free();
++        for (0..self.shards_n) |i| self.shards[i].free();
++        self.* = undefined;
++    }
++};
++
++const Slot = struct { key: usize = 0, val: GpuPle = undefined };
++var reg_lock: std.atomic.Value(u32) = .init(0);
++var reg_slots: [8]Slot = @splat(.{});
++
++fn lockReg() void {
++    while (reg_lock.cmpxchgWeak(0, 1, .acquire, .monotonic) != null) std.atomic.spinLoopHint();
++}
++
++fn unlockReg() void {
++    reg_lock.store(0, .release);
++}
++
++pub fn register(d: *const cuda.Driver, g: *ple.Ngram, free_uma: u64, needed: u64) !bool {
++    const gp = (try GpuPle.maybeInit(d, g, free_uma, needed)) orelse return false;
++    const key = @intFromPtr(g);
++    lockReg();
++    defer unlockReg();
++    for (&reg_slots) |*s| if (s.key == 0 or s.key == key) {
++        if (s.key == key) s.val.deinit();
++        s.* = .{ .key = key, .val = gp };
++        return true;
++    };
++    var tmp = gp;
++    tmp.deinit();
++    return false;
++}
++
++pub fn unregister(g: *const ple.Ngram) void {
++    const key = @intFromPtr(g);
++    lockReg();
++    defer unlockReg();
++    for (&reg_slots) |*s| if (s.key == key) {
++        s.val.deinit();
++        s.* = .{};
++    };
++}
++
++pub fn of(g: *const ple.Ngram) ?*const GpuPle {
++    const key = @intFromPtr(g);
++    lockReg();
++    defer unlockReg();
++    for (&reg_slots) |*s| if (s.key == key) return &s.val;
++    return null;
++}
++
++pub fn stage(stream: cuda.Stream, g: *const ple.Ngram, hist: []const i64, lanes: []const parts.Lane) !void {
++    const gp = of(g) orelse return;
++    const words: [*]i64 = @ptrCast(@alignCast(gp.h_hist.bytes.ptr));
++    var count: usize = 0;
++    if (lanes.len == 0) {
++        words[0] = hist[0];
++        words[1] = hist[1];
++        count = 2;
++    } else {
++        if (lanes.len > max_lanes) return error.UnexpectedTensor;
++        var row0: usize = 0;
++        for (lanes, 0..) |l, i| {
++            words[i * 3 + 0] = @intCast(row0);
++            words[i * 3 + 1] = l.seq.history[0];
++            words[i * 3 + 2] = l.seq.history[1];
++            row0 += l.rows;
++        }
++        count = lanes.len * 3;
++    }
++    const bytes = count * @sizeOf(i64);
++    try stream.d.check(stream.d.api.cuMemcpyHtoDAsync_v2(gp.d_hist.ptr, gp.h_hist.bytes.ptr, bytes, stream.handle), "cuMemcpyHtoDAsync");
++}
++
++pub fn advanceHost(hist: []i64, ids: []const u32, lanes: []const parts.Lane) void {
++    if (lanes.len == 0) {
++        for (ids) |tok| {
++            hist[0] = hist[1];
++            hist[1] = @intCast(tok);
++        }
++        return;
++    }
++    var row0: usize = 0;
++    for (lanes) |l| {
++        for (ids[row0..][0..l.rows]) |tok| {
++            l.seq.history[0] = l.seq.history[1];
++            l.seq.history[1] = @intCast(tok);
++        }
++        row0 += l.rows;
++    }
++}
++
++pub fn maybeGather(k: *const parts.Kernels, stream: cuda.Stream, g: *const ple.Ngram, s: *const parts.Scratch, n: usize, lanes_n: usize) !void {
++    const gp = of(g) orelse return;
++    var a: cuda.Args = .{};
++    a.add(s.ids);
++    a.add(gp.d_hist.ptr);
++    a.add(@as(c_int, @intCast(lanes_n)));
++    a.add(@as(c_int, @intCast(n)));
++    a.add(gp.d_ptrs.ptr);
++    a.add(gp.d_starts.ptr);
++    a.add(gp.d_sizes.ptr);
++    a.add(gp.d_offsets.ptr);
++    a.add(gp.d_mult.ptr);
++    a.add(gp.d_lut.ptr);
++    a.add(gp.eos);
++    a.add(@as(c_int, @intCast(gp.ngram_n)));
++    a.add(@as(c_int, @intCast(gp.per)));
++    a.add(@as(c_int, @intCast(gp.heads)));
++    a.add(@as(c_int, @intCast(gp.dh)));
++    a.add(@as(c_int, @intCast(gp.shards_n)));
++    a.add(s.ple_emb);
++    a.add(s.ple_xs);
++    try cuda.launch.launch(k.ple_gather_fp8, .{ .grid = .{ .x = @intCast(n) }, .block = .{ .x = 512 } }, stream, &a);
++}
++
++pub fn applyFp8Lb1(fp8: *cuda.experts.Fp8Experts, sms: usize) !void {
++    const on = (@import("sys").environment.read(?bool, "TF_FLASHNEXT_FP8_LB1", null) catch null) orelse (sms < 96);
++    if (!on) return;
++    const names = [3][:0]const u8{
++        "_ZN14tf_fp8_experts21fp8_expert_kernel_lb1ILi2ELi2ELi4EEEvPK13__nv_bfloat16iiPK5uint4PKfiiPKiSA_SA_Pvifi",
++        "_ZN14tf_fp8_experts21fp8_expert_kernel_lb1ILi1ELi0ELi4EEEvPK13__nv_bfloat16iiPK5uint4PKfiiPKiSA_SA_Pvifi",
++        "_ZN14tf_fp8_experts21fp8_expert_kernel_lb1ILi1ELi3ELi4EEEvPK13__nv_bfloat16iiPK5uint4PKfiiPKiSA_SA_Pvifi",
++    };
++    for (names, 0..) |name, j| {
++        fp8.fns[0][j] = try fp8.mod.function(name);
++        fp8.resident[0][j] = @max(1, try fp8.fns[0][j].occupancy(128, 0)) * sms;
++    }
++}
+diff --git a/zig/src/families/flashnext/cuda_window_graph.zig b/zig/src/families/flashnext/cuda_window_graph.zig
+index de4ffe282..ab7f84b45 100644
+--- a/zig/src/families/flashnext/cuda_window_graph.zig
++++ b/zig/src/families/flashnext/cuda_window_graph.zig
+@@ -368,13 +368,17 @@ pub fn stageWindow(p: anytype, ids: []const u32, pos0: usize) !void {
+     p.prepared = true;
+     defer p.prepared = was;
+     try p.stage(ids);
+-    const emb = s.hostEmb(n);
+-    const xs = s.hostXs(n);
+-    var gather: parts.Gather = .{ .ngram = p.m.ngram, .history = p.seq.history[0..], .ids = ids, .emb = emb, .xs = xs, .io = p.io, .lanes = p.lanes };
+-    gather.main();
+-    if (gather.failed) |err| return err;
+-    try p.upload(s.ple_emb, std.mem.sliceAsBytes(emb));
+-    try p.upload(s.ple_xs, std.mem.sliceAsBytes(xs));
++    if (@import("cuda_ple_gpu.zig").of(p.m.ngram) != null) {
++        @import("cuda_ple_gpu.zig").advanceHost(p.seq.history[0..], ids, p.lanes);
++    } else {
++        const emb = s.hostEmb(n);
++        const xs = s.hostXs(n);
++        var gather: parts.Gather = .{ .ngram = p.m.ngram, .history = p.seq.history[0..], .ids = ids, .emb = emb, .xs = xs, .io = p.io, .lanes = p.lanes };
++        gather.main();
++        if (gather.failed) |err| return err;
++        try p.upload(s.ple_emb, std.mem.sliceAsBytes(emb));
++        try p.upload(s.ple_xs, std.mem.sliceAsBytes(xs));
++    }
+     try s.uploaded();
+     p.staged = true;
+ }
+diff --git a/zig/src/families/flashnext/json_copy.zig b/zig/src/families/flashnext/json_copy.zig
+index add83f781..61859ccb7 100644
+--- a/zig/src/families/flashnext/json_copy.zig
++++ b/zig/src/families/flashnext/json_copy.zig
+@@ -136,6 +136,7 @@ pub fn ProposerApi(comptime L: type) type {
+                 .last_match = lastMatchFn,
+                 .last_end = lastEndFn,
+                 .observe = observeFn,
++                .priced = true,
+             };
+ 
+             fn proposeFn(ptr: *anyopaque, context: []const u32, max_draft: i64) anyerror![]const u32 {
+@@ -283,15 +284,15 @@ pub fn ProposerApi(comptime L: type) type {
+                 if (max_draft <= 0 or d.prompt_src.len < 64) return d.out.items;
+                 const raw_res = try d.raw.proposeAfter(history, tail, max_draft);
+                 const raw_len = d.raw.last_match;
+-                if (d.ctx.diff_mirror and !d.diff.built and raw_res.len == 0 and
++                if (d.ctx.diff_mirror and !d.diff.built and raw_res.len < 2 and
+                     d.diff.checkCue(&d.ctx.tok, history, d.prompt_src.len))
+                 {
+                     d.diff.build(&d.ctx.tok, d.prompt_src);
+                 }
+                 if (d.diff.built) {
+                     const dm = d.diff.match(history, tail, d.ctx.min_match);
+-                    if (dm.len >= d.ctx.min_match and (raw_res.len == 0 or dm.len >= raw_len)) {
+-                        if (try d.diff.emit(dm.end, @intCast(max_draft), &d.out, d.gpa) > 0) {
++                    if (dm.len >= d.ctx.min_match and (raw_res.len < 2 or dm.len >= raw_len)) {
++                        if (try d.diff.emit(dm.end, @intCast(max_draft), &d.out, d.gpa) >= 2) {
+                             d.last_source = .diff;
+                             d.last_match = dm.len;
+                             d.last_end = dm.end;
+@@ -305,14 +306,14 @@ pub fn ProposerApi(comptime L: type) type {
+                     d.last_end = d.raw.last_end;
+                     return raw_res;
+                 }
+-                if (d.ctx.json_copy and !d.json_built and raw_res.len == 0 and d.hasJsonCue(history, tail)) {
++                if (d.ctx.json_copy and !d.json_built and raw_res.len < 2 and d.hasJsonCue(history, tail)) {
+                     d.buildJsonIndex();
+                 }
+                 if (d.ctx.json_copy and d.json_built and d.json_tokens.len >= ngram + 1) {
+                     const jm = try d.matchJson(history, tail, max_draft);
+-                    if (jm.len >= d.ctx.min_match and (raw_res.len == 0 or jm.len > raw_len)) {
++                    if (jm.len >= d.ctx.min_match and (raw_res.len < 2 or jm.len > raw_len)) {
+                         const count = @min(d.json_tokens.len - jm.end, @as(usize, @intCast(max_draft)));
+-                        if (count > 0) {
++                        if (count >= 2) {
+                             try d.out.appendSlice(d.gpa, d.json_tokens[jm.end..][0..count]);
+                             d.last_source = .json;
+                             d.last_match = jm.len;
+@@ -321,7 +322,7 @@ pub fn ProposerApi(comptime L: type) type {
+                         }
+                     }
+                 }
+-                if (raw_res.len > 0) {
++                if (raw_res.len >= 2) {
+                     d.last_source = .raw;
+                     d.last_match = raw_len;
+                     d.last_end = d.raw.last_end;
+diff --git a/zig/src/platform/environment_flashnext_test.zig b/zig/src/platform/environment_flashnext_test.zig
+index af1566f08..73cbdbac3 100644
+--- a/zig/src/platform/environment_flashnext_test.zig
++++ b/zig/src/platform/environment_flashnext_test.zig
+@@ -39,7 +39,7 @@ test "Flash Next strict env: the table holds all 74 settings: 41 switches, 18 in
+         try t.expect(std.mem.startsWith(u8, r.name, "TF_FLASHNEXT_") or std.mem.startsWith(u8, r.name, "FZ_") or std.mem.eql(u8, r.name, "TENSORFOLD_CHECKPOINT_SHA256"));
+         counts[@backingInt(group(r))] += 1;
+     };
+-    try t.expectEqual([4]usize{ 41, 18, 7, 8 }, counts);
++    try t.expectEqual([4]usize{ 42, 18, 7, 9 }, counts);
+ }
+ 
+ test "Flash Next strict env: unset reads the caller default and every row keeps its blank contract" {
+@@ -216,6 +216,8 @@ const moved = [_]Moved{
+     .{ .name = "TF_FLASHNEXT_GDN_FUSED_LATE", .good = "1", .bad = "2" },
+     .{ .name = "TF_FLASHNEXT_GDN_FUSED_MIN_ROWS", .good = "2", .bad = "0" },
+     .{ .name = "TF_FLASHNEXT_GDN_SPLIT_V", .good = "2", .bad = "3" },
++    .{ .name = "TF_FLASHNEXT_PLE_GPU", .good = "auto", .bad = "2" },
++    .{ .name = "TF_FLASHNEXT_FP8_LB1", .good = "0", .bad = "2" },
+     .{ .name = "TF_FLASHNEXT_PLE_IO", .good = "pread", .bad = "direct" },
+     .{ .name = "TENSORFOLD_CHECKPOINT_SHA256", .good = "abababababababababababababababababababababababababababababababab", .bad = "ab\nab" },
+     .{ .name = "TENSORFOLD_PREFILL_SHARE", .good = "0.5", .bad = "1.5" },
+diff --git a/zig/src/platform/environment_safe_rules.zig b/zig/src/platform/environment_safe_rules.zig
+index bf60b3629..37cfc086c 100644
+--- a/zig/src/platform/environment_safe_rules.zig
++++ b/zig/src/platform/environment_safe_rules.zig
+@@ -47,4 +47,6 @@ pub const rules = [_]Rule{
+     .{ .name = "TF_FLASHNEXT_GDN_FUSED_LATE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_GDN_FUSED_MIN_ROWS", .scope = .flashnext, .kind = .u32, .min = 1, .max = 4096, .forms = "minimum rows for fused GDN when keep.log == 0, 1 through 4096 (default 2)" },
+     .{ .name = "TF_FLASHNEXT_GDN_SPLIT_V", .scope = .flashnext, .kind = .u32, .only = &.{ 1, 2, 4, 8 }, .forms = "1, 2, 4 or 8 Split-V CTAs per value head (default unset: 4 on >=96 SMs, 2 otherwise)" },
++    .{ .name = "TF_FLASHNEXT_PLE_GPU", .scope = .flashnext, .kind = .word, .words = &.{ "auto", "0", "1" }, .blank_default = false, .forms = "auto, 0, or 1 (GPU-direct FP8 PLE gather + mmap release; unset: auto)" },
++    .{ .name = "TF_FLASHNEXT_FP8_LB1", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1 on <96 SMs, 0 otherwise; launch_bounds(..., 1) for FP8 decode experts)" },
+ };
+diff --git a/zig/src/platform/environment_valid_cases.zig b/zig/src/platform/environment_valid_cases.zig
+index 3053e2716..45d5bd366 100644
+--- a/zig/src/platform/environment_valid_cases.zig
++++ b/zig/src/platform/environment_valid_cases.zig
+@@ -491,6 +491,9 @@ pub const valid = [_]Case{
+     .{ .name = "TF_FLASHNEXT_GDN_SPLIT_V", .raw = "2", .n = 2 },
+     .{ .name = "TF_FLASHNEXT_GDN_SPLIT_V", .raw = "4", .n = 4 },
+     .{ .name = "TF_FLASHNEXT_GDN_SPLIT_V", .raw = "8", .n = 8 },
++    .{ .name = "TF_FLASHNEXT_PLE_GPU", .raw = "auto", .n = 0 },
++    .{ .name = "TF_FLASHNEXT_PLE_GPU", .raw = "1", .n = 2 },
++    .{ .name = "TF_FLASHNEXT_FP8_LB1", .raw = "1", .n = 1 },
+     .{ .name = "TENSORFOLD_CUDA_KERNELS", .raw = "native", .n = 0 },
+     .{ .name = "TF_GLM_WORLD", .raw = "0", .n = 0 },
+     .{ .name = "TF_GLM_WORLD", .raw = "1", .n = 1 },
+-- 
+2.43.0
+

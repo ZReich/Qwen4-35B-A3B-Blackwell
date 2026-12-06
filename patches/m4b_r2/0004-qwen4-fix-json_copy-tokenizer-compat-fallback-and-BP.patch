@@ -1,0 +1,132 @@
+From 107bc20c03d4538cd502abaebb24dfcaca052924 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 01:25:32 +0000
+Subject: [PATCH 4/4] qwen4: fix json_copy tokenizer-compat fallback and BPE
+ diff cues
+
+---
+ zig/src/families/qwen4/diff_mirror.zig |  8 +++----
+ zig/src/families/qwen4/json_copy.zig   | 32 +++++++++++++++++++++++---
+ zig/src/families/qwen4/native_host.zig | 22 ++++++++++--------
+ 3 files changed, 46 insertions(+), 16 deletions(-)
+
+diff --git a/zig/src/families/qwen4/diff_mirror.zig b/zig/src/families/qwen4/diff_mirror.zig
+index d760ad1b5..2c69ed487 100644
+--- a/zig/src/families/qwen4/diff_mirror.zig
++++ b/zig/src/families/qwen4/diff_mirror.zig
+@@ -56,10 +56,10 @@ pub const DiffMirror = struct {
+         for (history[start..]) |id| {
+             const p = tok.id_to_token.get(id) orelse continue;
+             if (std.mem.indexOf(u8, p, "@@") != null) return true;
+-            if (std.mem.indexOf(u8, p, "--- ") != null) m.saw_hdr_minus = true;
+-            if (std.mem.indexOf(u8, p, "+++ ") != null) m.saw_hdr_plus = true;
+-            if (std.mem.indexOf(u8, p, "\n-") != null) m.saw_line_minus = true;
+-            if (std.mem.indexOf(u8, p, "\n+") != null) m.saw_line_plus = true;
++            if (std.mem.indexOf(u8, p, "--- ") != null or std.mem.indexOf(u8, p, "---\xC4\xA0") != null) m.saw_hdr_minus = true;
++            if (std.mem.indexOf(u8, p, "+++ ") != null or std.mem.indexOf(u8, p, "+++\xC4\xA0") != null) m.saw_hdr_plus = true;
++            if (std.mem.indexOf(u8, p, "\n-") != null or std.mem.indexOf(u8, p, "\xC4\x8A-") != null) m.saw_line_minus = true;
++            if (std.mem.indexOf(u8, p, "\n+") != null or std.mem.indexOf(u8, p, "\xC4\x8A+") != null) m.saw_line_plus = true;
+             if ((m.saw_hdr_minus and m.saw_hdr_plus) or (m.saw_line_minus and m.saw_line_plus)) return true;
+         }
+         return false;
+diff --git a/zig/src/families/qwen4/json_copy.zig b/zig/src/families/qwen4/json_copy.zig
+index 461f59af8..5ee958e6a 100644
+--- a/zig/src/families/qwen4/json_copy.zig
++++ b/zig/src/families/qwen4/json_copy.zig
+@@ -19,21 +19,47 @@ pub fn ProposerApi(comptime L: type) type {
+             gpa: Allocator,
+             tok: core.tokenizer.Tokenizer,
+             min_match: i64 = 6,
++            json_copy: bool = true,
+             diff_mirror: bool = true,
+ 
++            fn loadTokenizerFallback(io: std.Io, gpa: Allocator, dir: []const u8) !core.tokenizer.Tokenizer {
++                return core.tokenizer.loadTokenizer(io, gpa, dir) catch |e| {
++                    if (e != error.FileNotFound and e != error.UnsupportedModel) return e;
++                    const sub = try std.fs.path.join(gpa, &.{ dir, "tokenizer" });
++                    defer gpa.free(sub);
++                    if (core.tokenizer.loadTokenizer(io, gpa, sub)) |tok| {
++                        return tok;
++                    } else |f| {
++                        if (f != error.FileNotFound) return f;
++                        const compat = try std.fs.path.join(gpa, &.{ dir, "tokenizer-compat" });
++                        defer gpa.free(compat);
++                        if (core.tokenizer.loadTokenizer(io, gpa, compat)) |tok| {
++                            return tok;
++                        } else |f2| {
++                            if (f2 != error.FileNotFound) return f2;
++                            if (e == error.UnsupportedModel) return e;
++                            return f;
++                        }
++                    }
++                };
++            }
++
+             pub fn init(gpa: Allocator, io: std.Io, dir: []const u8) !*Context {
+                 const ctx = try gpa.create(Context);
+                 errdefer gpa.destroy(ctx);
+                 const env = @import("sys").environment;
+                 const mm = env.read(u32, "TF_QWEN4_COPY_MIN_MATCH", 6) catch 6;
++                const jc = env.read(bool, "TF_QWEN4_JSON_COPY", true) catch true;
+                 const dm = env.read(bool, "TF_QWEN4_DIFF_MIRROR", true) catch true;
++                const tok = try loadTokenizerFallback(io, gpa, dir);
+                 if (!@import("builtin").is_test and dm) {
+                     std.log.info("qwen4: TF_QWEN4_DIFF_MIRROR=1 (unified-diff shadow suffix proposer, min_match={d})", .{mm});
+                 }
+                 ctx.* = .{
+                     .gpa = gpa,
+-                    .tok = try core.tokenizer.loadTokenizer(io, gpa, dir),
++                    .tok = tok,
+                     .min_match = @intCast(mm),
++                    .json_copy = jc,
+                     .diff_mirror = dm,
+                 };
+                 return ctx;
+@@ -258,8 +284,8 @@ pub fn ProposerApi(comptime L: type) type {
+                     d.last_end = d.raw.last_end;
+                     return raw_res;
+                 }
+-                if (!d.json_built and raw_res.len == 0 and d.hasJsonCue(history, tail)) d.buildJsonIndex();
+-                if (d.json_built and d.json_tokens.len >= ngram + 1) {
++                if (d.ctx.json_copy and !d.json_built and raw_res.len == 0 and d.hasJsonCue(history, tail)) d.buildJsonIndex();
++                if (d.ctx.json_copy and d.json_built and d.json_tokens.len >= ngram + 1) {
+                     const jm = try d.matchJson(history, tail, max_draft);
+                     if (jm.len >= d.ctx.min_match and (raw_res.len == 0 or jm.len > raw_len)) {
+                         const count = @min(d.json_tokens.len - jm.end, @as(usize, @intCast(max_draft)));
+diff --git a/zig/src/families/qwen4/native_host.zig b/zig/src/families/qwen4/native_host.zig
+index c6b140c95..4d30cffc4 100644
+--- a/zig/src/families/qwen4/native_host.zig
++++ b/zig/src/families/qwen4/native_host.zig
+@@ -142,16 +142,20 @@ pub fn Host(comptime P: type, comptime Api: type, comptime L: type) type {
+             h.host.explain = .{ .ctx = h, .text = explain };
+             h.host.cache = if (cache > 0) &h.store else null;
+             const env = @import("sys").environment;
+-            if (comptime has_proposers) if (o.drafts and (env.read(bool, "TF_QWEN4_JSON_COPY", true) catch true)) {
+-                h.json_ctx = JsonCopy.Context.init(a, io, o.dir) catch |err| blk: {
+-                    if (!@import("builtin").is_test) std.log.warn("qwen4: TF_QWEN4_JSON_COPY off ({s})", .{@errorName(err)});
+-                    break :blk null;
+-                };
+-                if (h.json_ctx) |jc| {
+-                    h.host.proposers = .{ .ctx = jc, .make = JsonCopy.Context.make, .free = JsonCopy.Context.free };
+-                    if (!@import("builtin").is_test) std.log.info("qwen4: TF_QWEN4_JSON_COPY=1 (dual raw + JSON-escaped suffix proposer)", .{});
++            if (comptime has_proposers) {
++                const want_json = env.read(bool, "TF_QWEN4_JSON_COPY", true) catch true;
++                const want_diff = env.read(bool, "TF_QWEN4_DIFF_MIRROR", true) catch true;
++                if (o.drafts and (want_json or want_diff)) {
++                    h.json_ctx = JsonCopy.Context.init(a, io, o.dir) catch |err| blk: {
++                        if (!@import("builtin").is_test) std.log.warn("qwen4: TF_QWEN4_JSON_COPY off ({s})", .{@errorName(err)});
++                        break :blk null;
++                    };
++                    if (h.json_ctx) |jc| {
++                        h.host.proposers = .{ .ctx = jc, .make = JsonCopy.Context.make, .free = JsonCopy.Context.free };
++                        if (!@import("builtin").is_test and jc.json_copy) std.log.info("qwen4: TF_QWEN4_JSON_COPY=1 (dual raw + JSON-escaped suffix proposer)", .{});
++                    }
+                 }
+-            };
++            }
+             try h.host.start();
+             h.started = true;
+             return .{ .engine = h.host.engine(), .ctx = h, .close = close, .halt = halt };
+-- 
+2.43.0
+

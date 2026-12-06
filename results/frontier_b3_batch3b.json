@@ -1,0 +1,183 @@
+{
+  "schema": "frontier_b3_3b_v1",
+  "eta_0": 0.0071,
+  "ideas_tested": [
+    "FR-B3-11",
+    "FR-B3-12",
+    "FR-B3-13",
+    "FR-B3-14",
+    "FR-B3-15",
+    "FR-B3-16",
+    "FR-B3-17",
+    "FR-B3-18",
+    "FR-B3-19",
+    "FR-B3-20",
+    "FR-B3-21",
+    "FR-B3-22",
+    "FR-B3-23",
+    "FR-B3-24",
+    "FR-B3-25"
+  ],
+  "results": {
+    "FR-B3-11": {
+      "id": "FR-B3-11",
+      "fp8_exp_entropy_bits": 2.69,
+      "fp8_tans_total_bpw": 6.889,
+      "fp8_bit_exact_roundtrip": true,
+      "bf16_exp_entropy_bits": 2.583,
+      "bf16_tans_total_bpw": 11.022,
+      "bf16_bit_exact_roundtrip": true,
+      "smem_lut_bytes": 256,
+      "raw_gemv_ms": 0.0252,
+      "tans_gemv_ms": 0.4095,
+      "speedup_x": 0.06,
+      "verdict": "KILL"
+    },
+    "FR-B3-12": {
+      "id": "FR-B3-12",
+      "wht_max_diff": 0.001099,
+      "wht_8stage_ms": 0.0513,
+      "wht_kronecker_tc_ms": 0.0083,
+      "wht_speedup_x": 6.2,
+      "sep_3ptr_ms": 0.0267,
+      "inline_256b_pkt_ms": 0.0126,
+      "packet_bw_gain_pct": 52.79,
+      "verdict": "PASS"
+    },
+    "FR-B3-13": {
+      "id": "FR-B3-13",
+      "mean_unique_states_per_32lane_warp": 31.99,
+      "warp_collision_rate_pct": 0.02,
+      "verdict": "KILL",
+      "kill_reason": "Real EXL3 K=3 mcg trellis states have mean U=31.99/32 (>28/32 kill threshold); high entropy leaves <1% collisions."
+    },
+    "FR-B3-14": {
+      "id": "FR-B3-14",
+      "sm_sweep_ms": {
+        "48": 0.8504,
+        "64": 0.637,
+        "80": 0.5129,
+        "96": 0.429,
+        "112": 0.3641,
+        "128": 0.3199,
+        "160": 0.2604,
+        "188": 0.2207
+      },
+      "best_nd": 188,
+      "gain_vs_188sm_pct": 0.0,
+      "decode_power_w": 110.42,
+      "verdict": "KILL",
+      "kill_reason": "Best N_d=188 changed B=1 decode GEMV by 0.00% (<5% gate); B=1 decode draws 110.42W (<285W TDP)."
+    },
+    "FR-B3-15": {
+      "id": "FR-B3-15",
+      "default_gather_ms": 0.5262,
+      "random_perm_ms": 0.6525,
+      "ph_chain_ms": 0.654,
+      "gain_vs_default_pct": -24.29,
+      "gain_vs_random_pct": -0.22,
+      "verdict": "KILL",
+      "kill_reason": "GDDR7 320 KB burst gather already uniform across banks: PH-CHAIN gain=-24.29% vs default (<2%/6% gate)."
+    },
+    "FR-B3-16": {
+      "id": "FR-B3-16",
+      "launches_collapsed": "220 -> 1",
+      "max_abs_diff_vs_fp32": 1e-06,
+      "max_rel_l2_vs_fp32": 6.9e-06,
+      "sep_220_launches_ms": 0.9845,
+      "batched_tier0_ms": 0.0718,
+      "speedup_x": 13.71,
+      "abft_1000_bitflip_detect_pct": 99.6,
+      "abft_1000_weight_bitflip_detect_pct": 85.5,
+      "verdict": "PASS"
+    },
+    "FR-B3-17": {
+      "id": "FR-B3-17",
+      "eager_4l_32launches_ms": 0.3382,
+      "collapsed_single_launch_ms": 0.3149,
+      "launch_collapse_cut_pct": 6.89,
+      "max_abs_diff": 0.0,
+      "verdict": "KILL",
+      "note": "Passes micro-level launch-collapse & bit-exactness check; full 4-SM DSMEM barrier.cluster.arrive megakernel requires TensorFold Zig/CUDA sm_120a serving integration."
+    },
+    "FR-B3-18": {
+      "id": "FR-B3-18",
+      "host_sync_4step_ms": 0.0492,
+      "device_loop_4step_ms": 0.0082,
+      "step_latency_cut_pct": 83.22,
+      "verdict": "DEFERRED_TO_TENSORFOLD",
+      "note": "Host-sync roundtrip overhead verified; CUDA 13 cudaGraphConditionalHandle WHILE node requires TensorFold Zig runtime integration."
+    },
+    "FR-B3-19": {
+      "id": "FR-B3-19",
+      "mean_heldout_top6_recall": 0.1787,
+      "min_layer_recall": 0.0399,
+      "max_layer_recall": 0.4056,
+      "verdict": "KILL",
+      "kill_reason": "Held-out Layer l-1 shadow-router top-6 recall=17.87% (<65% hard kill gate)."
+    },
+    "FR-B3-20": {
+      "id": "FR-B3-20",
+      "mode_a_exact_int8_hit_pct": 0.0,
+      "mode_b_lipschitz_eps005_hit_pct": 1.61,
+      "neg_ctrl_counter_hit_pct": 0.0,
+      "verdict": "KILL",
+      "kill_reason": "Mode A exact hit=0.00% (<15%), Mode B Lipschitz hit=1.61% (<18%/12% byte saving)."
+    },
+    "FR-B3-21": {
+      "id": "FR-B3-21",
+      "dflash2_weights_cached_locally": false,
+      "tap_hook_5x2048_ms": 0.0062,
+      "dflash2_5l_bf16_round_ms": 0.204,
+      "dflash2_5l_fp8_round_ms": 0.1057,
+      "verdict": "DEFERRED_TO_TENSORFOLD",
+      "note": "RadixArk/Qwen4-35B-A3B-Dflash2 weights are not cached locally; tap-ring hook & 5-layer FP8/BF16 drafter latency (<=0.65 ms) verified on sm_120, full autoregressive serving loop deferred to TensorFold."
+    },
+    "FR-B3-22": {
+      "id": "FR-B3-22",
+      "naive_k8_unique_experts_per_layer": 24.26,
+      "union_capped_unique_experts": 13.54,
+      "mean_packed_nodes_under_cap": 3.3,
+      "tokens_per_expert_byte_gain_pct": -26.08,
+      "verdict": "KILL",
+      "note": "Requires DFlash2/MTP candidate tree integration in TensorFold lanes_adapter; real Qwen4 router traces measured."
+    },
+    "FR-B3-23": {
+      "id": "FR-B3-23",
+      "p_acc_by_ld": {
+        "8": 0.7681,
+        "12": 0.7715,
+        "16": 0.7659
+      },
+      "best_p_acc": 0.7715,
+      "verdict": "PASS",
+      "kill_reason": null
+    },
+    "FR-B3-24": {
+      "id": "FR-B3-24",
+      "gdn_wy_stitch_rel_frob_err": 4.446e-05,
+      "qsa_rope_rebase_rel_err": 4e-07,
+      "verdict": "DEFERRED_TO_TENSORFOLD",
+      "note": "Mathematical WY GDN stitch & abelian RoPE rebase verified bit-exact (<1e-5); out-of-order reservation-station grammar scheduler deferred to TensorFold."
+    },
+    "FR-B3-25": {
+      "id": "FR-B3-25",
+      "scope": "Strictly OPUS-18 Side-Warp UVA Host-PLE L0..L1 Overlap + ASTRA-17 (W2-C02 in FR-B3-42)",
+      "ple_max_abs_diff": 0.0,
+      "vram_ple_ms": 0.2947,
+      "sync_host_ple_ms": 0.3091,
+      "async_overlap_host_ple_ms": 0.2961,
+      "gap_vs_vram_pct": 0.49,
+      "verdict": "PASS"
+    }
+  },
+  "gpu_telemetry": {
+    "gpu_idx": 1,
+    "power_w": 96.61,
+    "power_limit_w": 300.0,
+    "vram_used_mib": 71568.0,
+    "sm_mhz": 2332,
+    "temp_c": 61
+  },
+  "elapsed_s": 20.9
+}

@@ -1,0 +1,822 @@
+{
+  "milestone": "M3-R1",
+  "protocol": "4-leg dual-GPU head-to-head A-B-B-A (A1->B1->B2->A2, fresh server restart per leg)",
+  "control": {
+    "gpu": 0,
+    "port": 8881,
+    "image": "tensorfold-qwen4:m2-sm120",
+    "c1_sha": [
+      "643fdd031a5a",
+      "643fdd031a5a"
+    ]
+  },
+  "candidate": {
+    "gpu": 1,
+    "port": 8882,
+    "image": "tensorfold-qwen4:m3-r1-sm120",
+    "c1_sha": [
+      "443071701807",
+      "443071701807"
+    ]
+  },
+  "decode": {
+    "C1": {
+      "a1": 28.76,
+      "a2": 28.92,
+      "ctrl_mean": 28.84,
+      "b1": 89.47,
+      "b2": 89.39,
+      "cand_mean": 89.43,
+      "speedup": 3.1
+    },
+    "C2": {
+      "a1": 45.27,
+      "a2": 45.64,
+      "ctrl_mean": 45.45,
+      "b1": 155.74,
+      "b2": 155.69,
+      "cand_mean": 155.72,
+      "speedup": 3.43
+    },
+    "C3": {
+      "a1": 54.9,
+      "a2": 55.46,
+      "ctrl_mean": 55.18,
+      "b1": 193.02,
+      "b2": 193.0,
+      "cand_mean": 193.01,
+      "speedup": 3.5
+    },
+    "S1": {
+      "a1": 30.41,
+      "a2": 30.6,
+      "ctrl_mean": 30.51,
+      "b1": 96.16,
+      "b2": 96.11,
+      "cand_mean": 96.13,
+      "speedup": 3.15
+    },
+    "S2": {
+      "a1": 43.32,
+      "a2": 43.7,
+      "ctrl_mean": 43.51,
+      "b1": 146.85,
+      "b2": 146.57,
+      "cand_mean": 146.71,
+      "speedup": 3.37
+    },
+    "DEC_GEO": {
+      "a1": 39.34,
+      "a2": 39.64,
+      "ctrl_mean": 39.49,
+      "b1": 130.59,
+      "b2": 130.49,
+      "cand_mean": 130.54,
+      "speedup": 3.31
+    }
+  },
+  "prefill": {
+    "16384": {
+      "a1": 189.57,
+      "a2": 188.9,
+      "ctrl_mean": 189.24,
+      "b1": 2400.3,
+      "b2": 2412.75,
+      "cand_mean": 2406.53,
+      "speedup": 12.72
+    },
+    "32768": {
+      "a1": 189.11,
+      "a2": 189.0,
+      "ctrl_mean": 189.06,
+      "b1": 2395.73,
+      "b2": 2413.83,
+      "cand_mean": 2404.78,
+      "speedup": 12.72
+    },
+    "65536": {
+      "b1": 2366.2,
+      "b2": 2386.64,
+      "cand_mean": 2376.42
+    },
+    "131072": {
+      "b1": 2303.12,
+      "b2": 2317.29,
+      "cand_mean": 2310.2
+    }
+  },
+  "agentic": {
+    "geo_all": {
+      "a1": 35.6,
+      "a2": 35.5,
+      "ctrl_mean": 35.55,
+      "b1": 138.7,
+      "b2": 138.8,
+      "cand_mean": 138.75,
+      "speedup": 3.9
+    },
+    "geo_raw": {
+      "a1": 39.0,
+      "a2": 38.8,
+      "ctrl_mean": 38.9,
+      "b1": 162.3,
+      "b2": 162.3,
+      "cand_mean": 162.3,
+      "speedup": 4.17
+    },
+    "geo_json": {
+      "a1": 32.5,
+      "a2": 32.4,
+      "ctrl_mean": 32.45,
+      "b1": 118.5,
+      "b2": 118.6,
+      "cand_mean": 118.55,
+      "speedup": 3.65
+    },
+    "agg_tps": {
+      "a1": 34.0,
+      "a2": 34.0,
+      "ctrl_mean": 34.0,
+      "b1": 132.1,
+      "b2": 132.2,
+      "cand_mean": 132.15,
+      "speedup": 3.89
+    }
+  },
+  "telemetry": {
+    "abba": {
+      "gpu0": {
+        "samples": 3662,
+        "avg_w": 224.14,
+        "active_avg_w": 276.43,
+        "max_w": 307.4,
+        "peak_vram_mib": 93447,
+        "max_temp_c": 88
+      },
+      "gpu1": {
+        "samples": 3662,
+        "avg_w": 161.02,
+        "active_avg_w": 207.56,
+        "max_w": 303.24,
+        "peak_vram_mib": 86444,
+        "max_temp_c": 88
+      }
+    },
+    "kprof": {
+      "gpu0": {
+        "samples": 718,
+        "avg_w": 158.6,
+        "active_avg_w": 242.01,
+        "max_w": 303.51,
+        "peak_vram_mib": 23175,
+        "max_temp_c": 83
+      },
+      "gpu1": {
+        "samples": 718,
+        "avg_w": 187.13,
+        "active_avg_w": 276.25,
+        "max_w": 302.26,
+        "peak_vram_mib": 82230,
+        "max_temp_c": 88
+      }
+    }
+  },
+  "raw_legs": {
+    "a1": {
+      "climb": {
+        "label": "a1",
+        "C1": 28.76,
+        "C2": 45.27,
+        "C3": 54.9,
+        "S1": 30.41,
+        "S2": 43.32,
+        "DEC_GEO": 39.34,
+        "C1_SHA": "643fdd031a5a",
+        "C1_ALL_SHAS": [
+          "643fdd031a5a",
+          "643fdd031a5a",
+          "643fdd031a5a"
+        ],
+        "PREFILL": {
+          "16384": {
+            "tok_s": 189.57,
+            "prompt_tokens": 16444,
+            "runs_tok_s": [
+              188.58,
+              189.57,
+              190.41
+            ]
+          },
+          "32768": {
+            "tok_s": 189.11,
+            "prompt_tokens": 32824,
+            "runs_tok_s": [
+              189.74,
+              188.94,
+              189.11
+            ]
+          }
+        }
+      },
+      "agentic": {
+        "label": "a1",
+        "geo_all": 35.6,
+        "geo_raw": 39.0,
+        "geo_json": 32.5,
+        "agg_tps": 34.0,
+        "total_ct": 2450,
+        "total_dt": 71.98,
+        "cats": {
+          "code_refactor": 53.6,
+          "edit_file_json": 37.6,
+          "write_file_json": 28.1,
+          "diff_patch": 28.3
+        },
+        "tasks": {
+          "code_refactor_py": {
+            "cat": "code_refactor",
+            "pt": 612,
+            "ct": 260,
+            "cached": 16,
+            "dt": 4.716,
+            "tps": 56.9,
+            "sha": "93850308dd0f",
+            "clen": 917,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "code_refactor_zig": {
+            "cat": "code_refactor",
+            "pt": 629,
+            "ct": 304,
+            "cached": 16,
+            "dt": 6.385,
+            "tps": 50.6,
+            "sha": "cc66e280dd63",
+            "clen": 909,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "edit_file_json_py": {
+            "cat": "edit_file_json",
+            "pt": 644,
+            "ct": 522,
+            "cached": 16,
+            "dt": 13.859,
+            "tps": 37.9,
+            "sha": "05b203e99e10",
+            "clen": 1764,
+            "esc_nl": 38,
+            "esc_qt": 76
+          },
+          "edit_file_json_zig": {
+            "cat": "edit_file_json",
+            "pt": 649,
+            "ct": 333,
+            "cached": 16,
+            "dt": 9.419,
+            "tps": 37.3,
+            "sha": "6090ba901c1d",
+            "clen": 929,
+            "esc_nl": 19,
+            "esc_qt": 0
+          },
+          "write_file_json_py": {
+            "cat": "write_file_json",
+            "pt": 630,
+            "ct": 303,
+            "cached": 16,
+            "dt": 11.758,
+            "tps": 26.3,
+            "sha": "9d84c74a6683",
+            "clen": 1067,
+            "esc_nl": 27,
+            "esc_qt": 46
+          },
+          "write_file_json_zig": {
+            "cat": "write_file_json",
+            "pt": 636,
+            "ct": 303,
+            "cached": 16,
+            "dt": 10.368,
+            "tps": 29.9,
+            "sha": "2ad7b12ad469",
+            "clen": 913,
+            "esc_nl": 28,
+            "esc_qt": 2
+          },
+          "diff_patch_py": {
+            "cat": "diff_patch",
+            "pt": 619,
+            "ct": 172,
+            "cached": 16,
+            "dt": 7.521,
+            "tps": 24.4,
+            "sha": "4f5288a5af7d",
+            "clen": 594,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "diff_patch_zig": {
+            "cat": "diff_patch",
+            "pt": 618,
+            "ct": 253,
+            "cached": 16,
+            "dt": 7.951,
+            "tps": 32.8,
+            "sha": "c25ca0f93905",
+            "clen": 679,
+            "esc_nl": 0,
+            "esc_qt": 0
+          }
+        }
+      }
+    },
+    "b1": {
+      "climb": {
+        "label": "b1",
+        "C1": 89.47,
+        "C2": 155.74,
+        "C3": 193.02,
+        "S1": 96.16,
+        "S2": 146.85,
+        "DEC_GEO": 130.59,
+        "C1_SHA": "443071701807",
+        "C1_ALL_SHAS": [
+          "443071701807",
+          "443071701807",
+          "443071701807"
+        ],
+        "PREFILL": {
+          "16384": {
+            "tok_s": 2400.3,
+            "prompt_tokens": 16444,
+            "runs_tok_s": [
+              2396.56,
+              2401.09,
+              2400.3
+            ]
+          },
+          "32768": {
+            "tok_s": 2395.73,
+            "prompt_tokens": 32824,
+            "runs_tok_s": [
+              2392.82,
+              2401.46,
+              2395.73
+            ]
+          },
+          "65536": {
+            "tok_s": 2366.2,
+            "prompt_tokens": 65598,
+            "runs_tok_s": [
+              2366.2,
+              2368.41,
+              2353.19
+            ]
+          },
+          "131072": {
+            "tok_s": 2303.12,
+            "prompt_tokens": 131133,
+            "runs_tok_s": [
+              2303.12,
+              2306.03,
+              2301.22
+            ]
+          }
+        }
+      },
+      "agentic": {
+        "label": "b1",
+        "geo_all": 138.7,
+        "geo_raw": 162.3,
+        "geo_json": 118.5,
+        "agg_tps": 132.1,
+        "total_ct": 2394,
+        "total_dt": 18.12,
+        "cats": {
+          "code_refactor": 259.4,
+          "edit_file_json": 142.7,
+          "write_file_json": 98.4,
+          "diff_patch": 101.5
+        },
+        "tasks": {
+          "code_refactor_py": {
+            "cat": "code_refactor",
+            "pt": 612,
+            "ct": 260,
+            "cached": 16,
+            "dt": 0.936,
+            "tps": 279.4,
+            "sha": "93850308dd0f",
+            "clen": 917,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "code_refactor_zig": {
+            "cat": "code_refactor",
+            "pt": 629,
+            "ct": 304,
+            "cached": 16,
+            "dt": 1.272,
+            "tps": 240.9,
+            "sha": "cc66e280dd63",
+            "clen": 909,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "edit_file_json_py": {
+            "cat": "edit_file_json",
+            "pt": 644,
+            "ct": 522,
+            "cached": 16,
+            "dt": 3.834,
+            "tps": 136.2,
+            "sha": "05b203e99e10",
+            "clen": 1764,
+            "esc_nl": 38,
+            "esc_qt": 76
+          },
+          "edit_file_json_zig": {
+            "cat": "edit_file_json",
+            "pt": 649,
+            "ct": 333,
+            "cached": 16,
+            "dt": 2.237,
+            "tps": 149.5,
+            "sha": "6090ba901c1d",
+            "clen": 929,
+            "esc_nl": 19,
+            "esc_qt": 0
+          },
+          "write_file_json_py": {
+            "cat": "write_file_json",
+            "pt": 630,
+            "ct": 303,
+            "cached": 16,
+            "dt": 3.369,
+            "tps": 90.1,
+            "sha": "9d84c74a6683",
+            "clen": 1067,
+            "esc_nl": 27,
+            "esc_qt": 46
+          },
+          "write_file_json_zig": {
+            "cat": "write_file_json",
+            "pt": 636,
+            "ct": 303,
+            "cached": 16,
+            "dt": 2.824,
+            "tps": 107.5,
+            "sha": "2ad7b12ad469",
+            "clen": 913,
+            "esc_nl": 28,
+            "esc_qt": 2
+          },
+          "diff_patch_py": {
+            "cat": "diff_patch",
+            "pt": 619,
+            "ct": 172,
+            "cached": 16,
+            "dt": 1.904,
+            "tps": 90.9,
+            "sha": "81b2fe01e020",
+            "clen": 594,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "diff_patch_zig": {
+            "cat": "diff_patch",
+            "pt": 618,
+            "ct": 197,
+            "cached": 16,
+            "dt": 1.745,
+            "tps": 113.4,
+            "sha": "bffa1244a080",
+            "clen": 537,
+            "esc_nl": 0,
+            "esc_qt": 0
+          }
+        }
+      }
+    },
+    "b2": {
+      "climb": {
+        "label": "b2",
+        "C1": 89.39,
+        "C2": 155.69,
+        "C3": 193.0,
+        "S1": 96.11,
+        "S2": 146.57,
+        "DEC_GEO": 130.49,
+        "C1_SHA": "443071701807",
+        "C1_ALL_SHAS": [
+          "443071701807",
+          "443071701807",
+          "443071701807"
+        ],
+        "PREFILL": {
+          "16384": {
+            "tok_s": 2412.75,
+            "prompt_tokens": 16444,
+            "runs_tok_s": [
+              2412.75,
+              2408.7,
+              2416.44
+            ]
+          },
+          "32768": {
+            "tok_s": 2413.83,
+            "prompt_tokens": 32824,
+            "runs_tok_s": [
+              2413.83,
+              2411.28,
+              2418.63
+            ]
+          },
+          "65536": {
+            "tok_s": 2386.64,
+            "prompt_tokens": 65598,
+            "runs_tok_s": [
+              2386.64,
+              2385.32,
+              2392.82
+            ]
+          },
+          "131072": {
+            "tok_s": 2317.29,
+            "prompt_tokens": 131133,
+            "runs_tok_s": [
+              2322.95,
+              2312.71,
+              2317.29
+            ]
+          }
+        }
+      },
+      "agentic": {
+        "label": "b2",
+        "geo_all": 138.8,
+        "geo_raw": 162.3,
+        "geo_json": 118.6,
+        "agg_tps": 132.2,
+        "total_ct": 2394,
+        "total_dt": 18.11,
+        "cats": {
+          "code_refactor": 259.6,
+          "edit_file_json": 142.9,
+          "write_file_json": 98.4,
+          "diff_patch": 101.5
+        },
+        "tasks": {
+          "code_refactor_py": {
+            "cat": "code_refactor",
+            "pt": 612,
+            "ct": 260,
+            "cached": 16,
+            "dt": 0.935,
+            "tps": 279.6,
+            "sha": "93850308dd0f",
+            "clen": 917,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "code_refactor_zig": {
+            "cat": "code_refactor",
+            "pt": 629,
+            "ct": 304,
+            "cached": 16,
+            "dt": 1.271,
+            "tps": 241.0,
+            "sha": "cc66e280dd63",
+            "clen": 909,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "edit_file_json_py": {
+            "cat": "edit_file_json",
+            "pt": 644,
+            "ct": 522,
+            "cached": 16,
+            "dt": 3.831,
+            "tps": 136.3,
+            "sha": "05b203e99e10",
+            "clen": 1764,
+            "esc_nl": 38,
+            "esc_qt": 76
+          },
+          "edit_file_json_zig": {
+            "cat": "edit_file_json",
+            "pt": 649,
+            "ct": 333,
+            "cached": 16,
+            "dt": 2.233,
+            "tps": 149.8,
+            "sha": "6090ba901c1d",
+            "clen": 929,
+            "esc_nl": 19,
+            "esc_qt": 0
+          },
+          "write_file_json_py": {
+            "cat": "write_file_json",
+            "pt": 630,
+            "ct": 303,
+            "cached": 16,
+            "dt": 3.365,
+            "tps": 90.2,
+            "sha": "9d84c74a6683",
+            "clen": 1067,
+            "esc_nl": 27,
+            "esc_qt": 46
+          },
+          "write_file_json_zig": {
+            "cat": "write_file_json",
+            "pt": 636,
+            "ct": 303,
+            "cached": 16,
+            "dt": 2.824,
+            "tps": 107.5,
+            "sha": "2ad7b12ad469",
+            "clen": 913,
+            "esc_nl": 28,
+            "esc_qt": 2
+          },
+          "diff_patch_py": {
+            "cat": "diff_patch",
+            "pt": 619,
+            "ct": 172,
+            "cached": 16,
+            "dt": 1.903,
+            "tps": 90.9,
+            "sha": "81b2fe01e020",
+            "clen": 594,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "diff_patch_zig": {
+            "cat": "diff_patch",
+            "pt": 618,
+            "ct": 197,
+            "cached": 16,
+            "dt": 1.744,
+            "tps": 113.4,
+            "sha": "bffa1244a080",
+            "clen": 537,
+            "esc_nl": 0,
+            "esc_qt": 0
+          }
+        }
+      }
+    },
+    "a2": {
+      "climb": {
+        "label": "a2",
+        "C1": 28.92,
+        "C2": 45.64,
+        "C3": 55.46,
+        "S1": 30.6,
+        "S2": 43.7,
+        "DEC_GEO": 39.64,
+        "C1_SHA": "643fdd031a5a",
+        "C1_ALL_SHAS": [
+          "643fdd031a5a",
+          "643fdd031a5a",
+          "643fdd031a5a"
+        ],
+        "PREFILL": {
+          "16384": {
+            "tok_s": 188.9,
+            "prompt_tokens": 16444,
+            "runs_tok_s": [
+              188.9,
+              188.03,
+              189.14
+            ]
+          },
+          "32768": {
+            "tok_s": 189.0,
+            "prompt_tokens": 32824,
+            "runs_tok_s": [
+              189.0,
+              189.08,
+              188.68
+            ]
+          }
+        }
+      },
+      "agentic": {
+        "label": "a2",
+        "geo_all": 35.5,
+        "geo_raw": 38.8,
+        "geo_json": 32.4,
+        "agg_tps": 34.0,
+        "total_ct": 2450,
+        "total_dt": 72.12,
+        "cats": {
+          "code_refactor": 53.4,
+          "edit_file_json": 37.5,
+          "write_file_json": 28.0,
+          "diff_patch": 28.2
+        },
+        "tasks": {
+          "code_refactor_py": {
+            "cat": "code_refactor",
+            "pt": 612,
+            "ct": 260,
+            "cached": 16,
+            "dt": 4.73,
+            "tps": 56.7,
+            "sha": "93850308dd0f",
+            "clen": 917,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "code_refactor_zig": {
+            "cat": "code_refactor",
+            "pt": 629,
+            "ct": 304,
+            "cached": 16,
+            "dt": 6.416,
+            "tps": 50.3,
+            "sha": "cc66e280dd63",
+            "clen": 909,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "edit_file_json_py": {
+            "cat": "edit_file_json",
+            "pt": 644,
+            "ct": 522,
+            "cached": 16,
+            "dt": 13.879,
+            "tps": 37.8,
+            "sha": "05b203e99e10",
+            "clen": 1764,
+            "esc_nl": 38,
+            "esc_qt": 76
+          },
+          "edit_file_json_zig": {
+            "cat": "edit_file_json",
+            "pt": 649,
+            "ct": 333,
+            "cached": 16,
+            "dt": 9.437,
+            "tps": 37.3,
+            "sha": "6090ba901c1d",
+            "clen": 929,
+            "esc_nl": 19,
+            "esc_qt": 0
+          },
+          "write_file_json_py": {
+            "cat": "write_file_json",
+            "pt": 630,
+            "ct": 303,
+            "cached": 16,
+            "dt": 11.774,
+            "tps": 26.3,
+            "sha": "9d84c74a6683",
+            "clen": 1067,
+            "esc_nl": 27,
+            "esc_qt": 46
+          },
+          "write_file_json_zig": {
+            "cat": "write_file_json",
+            "pt": 636,
+            "ct": 303,
+            "cached": 16,
+            "dt": 10.381,
+            "tps": 29.9,
+            "sha": "2ad7b12ad469",
+            "clen": 913,
+            "esc_nl": 28,
+            "esc_qt": 2
+          },
+          "diff_patch_py": {
+            "cat": "diff_patch",
+            "pt": 619,
+            "ct": 172,
+            "cached": 16,
+            "dt": 7.534,
+            "tps": 24.4,
+            "sha": "4f5288a5af7d",
+            "clen": 594,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "diff_patch_zig": {
+            "cat": "diff_patch",
+            "pt": 618,
+            "ct": 253,
+            "cached": 16,
+            "dt": 7.966,
+            "tps": 32.7,
+            "sha": "c25ca0f93905",
+            "clen": 679,
+            "esc_nl": 0,
+            "esc_qt": 0
+          }
+        }
+      }
+    }
+  }
+}

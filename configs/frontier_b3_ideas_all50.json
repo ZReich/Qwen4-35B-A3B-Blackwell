@@ -1,0 +1,918 @@
+{
+  "schema": "frontier_b3_all50_v1",
+  "model": "Qwen/Qwen4-35B-A3B-FP8",
+  "physical_bars_to_beat": {
+    "sm_120": {
+      "plain_c1_tok_s": 149.6,
+      "dflash2_c1_tok_s": 242.4,
+      "plain_c8_tok_s": 363.3,
+      "m3_r1_prefill_16k_tok_s": 2406.53
+    },
+    "sm_121": {
+      "plain_c1_tok_s": 53.6,
+      "dflash2_c1_tok_s_low": 76.5,
+      "dflash2_c1_tok_s_high": 87.25,
+      "dflash2_c8_tok_s": 90.6,
+      "prefill_tok_s_bar": 4581.0,
+      "m4b_r1_prefill_16k_tok_s": 1260.12
+    }
+  },
+  "deoverlap_audit": {
+    "fr_b3_25_vs_fr_b3_42_w2_c02_resolved": true,
+    "fr_b3_25_scope": "Strictly OPUS-18 (Zero-Copy Side-Warp Host-PLE Async L0..L1 Overlap) + ASTRA-17 (Borrowed-Row); QSA DP removed.",
+    "fr_b3_42_scope": "Strictly W2-C02 (DP Optimal Coalesced QSA 2,048-tok Span Gather).",
+    "unique_ids": 50,
+    "unique_names": 50,
+    "all_50_have_lineage_attribution": true
+  },
+  "ideas": [
+    {
+      "id": "FR-B3-01",
+      "name": "Layer-Major Weight-Stationary Cascaded Prefill (LAYER-MAJOR-CASCADE + LMWS)",
+      "source_wave_or_origin": "Wave 1 Cross-Model Convergence: W1-NEON-07 (LAYER-MAJOR-CASCADE) + W1-P2 (LMWS)",
+      "lineage_attribution": "Synthesis of Gemini 4 Neon W1-NEON-07 (LAYER-MAJOR-CASCADE, wave_01_neon.md) + Grok 4.7 W1-P2 (LMWS, wave_01_grok47.md), adapted to Qwen4-35B-A3B 3xGDN+1xQSA + hc_count=4",
+      "target_silicon": "both",
+      "math_derivation": "Chunk-major prefill (for c in 512-tok chunks: for l in 0..39) yields M_e = 512*8/256 = 16 tokens/expert, far below Tensor Core compute ridges (201 FLOP/B on sm_120, 440 FLOP/B on sm_121), forcing ceil(N/512) = 32 reloads of all 34.5 GB active/routed weights at N=16,384 (1,104 GB read). Inverting to layer-major (for l in 0..39) allocates one ping-pong 4-stream HC residual tensor H in BF16^{N_macro x 8192} (256 MiB at N_macro=16,384, bounded via N_max = V_free / (8192*2)). Within layer l: (1) stream GDN/QSA in 512-token micro-chunks so KV/WY scratch stays < 180 MiB while keeping dense layer weights (~33 MB) L2-resident across all 32 micro-chunks; (2) route all N_macro tokens in one [16384,2048]x[2048,256] GEMM and radix-sort 131,072 (expert, tok) pairs so E[M_e] = 512; (3) sweep all 256 experts once in FP8/EXL3 grouped-GEMM with L2-resident [M_e, 512] SwiGLU scratch (512 KiB/expert), scattering residual updates back into H.",
+      "roofline_byte_flop_vram_delta": {
+        "weight_read_delta": "-96.88% MoE weight reads at N=16,384 (1,104 GB -> 34.5 GB, 32x reduction); dense weights amortized 32x in L2",
+        "arithmetic_intensity_delta": "M_e = 16 -> 512 tokens/expert (+32x AI, crossing both sm_120 201 and sm_121 440 ridges)",
+        "vram_delta_bytes": "+335,544,320 B (+320 MiB transient: 256 MiB H_macro + 64 MiB radix sort/scatter scratch, vs >18 GiB OOM for naive PROMPT_ROWS=8192)",
+        "projected_speedup": "sm_120 PF16k: 2,406 -> 22,000-35,000 tok/s (9.1x-14.5x); sm_121 PF16k: 1,260 -> 5,200-8,500 tok/s (4.1x-6.7x, shattering 4,581 tok/s bar)"
+      },
+      "concrete_stage2_gpu_test_plan": "On server1 GPU 1 (sm_120 <= 300 W) using real Qwen/Qwen4-35B-A3B-FP8 weights for one 4-layer macro-block (L0..L3: 3xGDN+1xQSA), benchmark N=16,384 prefill comparing chunk-512 vs layer-major (512-tok GDN/QSA micro-chunks + full-prompt FP8 grouped-GEMM). Include negative control replacing radix histogram with 256 uniform random buckets (verify logit KLD >> 1). Runtime ~2 min. Pass: extra peak VRAM <= 512 MiB, KLD vs chunk-512 <= 1e-5, extrapolated 40L throughput >= 18,000 tok/s (sm_120). Kill if scatter/gather + padding > 40% of layer time or speedup < 3.0x.",
+      "target_files": [
+        "zig/src/families/qwen4/engine.zig",
+        "zig/src/families/qwen4/cuda_gpu.zig",
+        "zig/src/families/qwen4/cuda_fp8_experts.zig",
+        "zig/src/families/qwen4/cuda_exl3_experts.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-02",
+      "name": "Ragged-MoE Persistent Output-Rectangle Work-Queue Scheduling (TAIL-EXCHANGE)",
+      "source_wave_or_origin": "Astra 6.2 Deferred Speed: ASTRA-22 (Tail Exchange)",
+      "lineage_attribution": "Astra 6.2 ASTRA-22 (Tail Exchange, docs/astra_frontier_ideas.md), specialized to Qwen4 256-expert M_e=512 ragged prefill on sm_120 (188 SMs) and sm_121 (48 SMs)",
+      "target_silicon": "both",
+      "math_derivation": "Even under layer-major prefill (FR-B3-01), Zipf expert popularity creates 10x-20x skew across the 256 experts (hot experts receive M_e ~ 2,500 tokens while cold experts receive M_e ~ 40), stalling the final SM wave on sm_120's 188 SMs. Partition each active expert's output into independent tiles of 16 assigned tokens x 64 output channels (32 tiles across I=512 or H=2048). Sort descriptor tuples (expert_id, tok_block, out_col_block, valid_rows) by descending valid_rows. Persistent CTAs pull fixed-size work descriptors from a single device atomic counter and execute full K-reduction per output tile (no split-K cross-CTA merge, preserving exact baseline accumulation order).",
+      "roofline_byte_flop_vram_delta": {
+        "descriptor_vram_delta": "+16,388 B transient for J=4096 rectangles (4J + 4 B)",
+        "traffic_delta_bytes": "+32,768 B descriptor read/write (0.001% of layer traffic); weight payload unchanged",
+        "sm_wave_efficiency": "Eliminates final-wave tail stragglers across 188 SMs (sm_120) and 48 SMs (sm_121), recovering 12%-24% grouped-GEMM wall time on skewed coding/tool prompts"
+      },
+      "concrete_stage2_gpu_test_plan": "Capture real per-expert token histograms at N=16,384 on Qwen4-35B-A3B-FP8 L0/L20/L39; benchmark Triton/CUDA grouped-GEMM with static per-expert CTA launch vs TAIL-EXCHANGE persistent queue in CUDAGraph on server1 GPU 1 (~90 s). Pass: bit-exact output (max_abs_diff == 0.0) and >= 8% grouped-GEMM speedup over static expert dispatch on skewed prompts. Kill if oracle rectangle schedule recovers < 5% or atomic queue contention erases gain.",
+      "target_files": [
+        "zig/src/families/qwen4/cuda_fp8_experts.zig",
+        "zig/src/families/qwen4/cuda_exl3_experts.zig",
+        "zig/kernels/cuda/exl3_experts.cu"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-03",
+      "name": "Macro-Segment Parallel-in-Time Chunk-WY GDN Prefix-Scan with Decay Early-Exit (BLELLOCH-WY-FUSE)",
+      "source_wave_or_origin": "Wave 1 Speed: W1-NEON-08 (BLELLOCH-WY-FUSE)",
+      "lineage_attribution": "Gemini 4 Neon W1-NEON-08 (BLELLOCH-WY-FUSE, wave_01_neon.md), targeting M3 TF_KPROF qwen4_gdn_wy_scan_64 bottleneck (15.9% PF32k)",
+      "target_silicon": "both",
+      "math_derivation": "Qwen4 has 32 GDN value heads, so sequential Chunk-WY (BT=64) launches only 32 CTAs, idling 156/188 SMs (83%) on sm_120 and 16/48 SMs on sm_121. For chunk c, S_{c+1} = (gamma_c I - W_c K_c^T) S_c + U_c K_c^T = A_c S_c + B_c is strictly affine over 128x128 states. Partition M=N/64 chunks into P macro-segments (P=6 -> 192 CTAs on sm_120; P=2 -> 64 CTAs on sm_121). Stage 1 runs P*32 CTAs in parallel from zero state to emit (A_{seg,p}, B_{seg,p}) and O_{p,c}^{zero}; Stage 2 stitches P-1 128x128 boundary states serially (< 4 us); Stage 3 propagates carry Delta S_{p,c} = S_{seg,p} forward and executes exact Frobenius early-exit the instant ||Delta S_{p,c}||_F < 1e-5 ||S_{seg,p}||_F (terminating in 4-16 chunks on ~70% of heads).",
+      "roofline_byte_flop_vram_delta": {
+        "sm_occupancy_delta": "32 -> 192 CTAs on sm_120 (5.88x active SMs); 32 -> 64 CTAs on sm_121 (1.5x)",
+        "vram_delta_bytes": "+12,582,912 B (+12 MiB transient segment summary scratch for P=6, freed per layer)",
+        "flop_delta": "+15%-35% Stage-3 carry FLOPs (gated by early-exit), yielding 2.5x-4.2x faster GDN prefill wall time on sm_120 and 1.5x-2.0x on sm_121"
+      },
+      "concrete_stage2_gpu_test_plan": "Benchmark 30-layer real-weights GDN prefill at N=16,384 and N=32,768 on server1 GPU 1 comparing baseline 32-CTA Chunk-WY vs BLELLOCH-WY-FUSE (P=6, early-exit tol=1e-5) (~2 min). Pass: max_abs_diff < 1e-4 vs sequential FP32 reference, mean Stage-3 exit < 35% of segment length, and GDN scan kernel speedup >= 2.5x. Kill if >80% heads have alpha -> 1.0 preventing early-exit and speedup < 1.4x.",
+      "target_files": [
+        "zig/kernels/cuda/qwen4_gdn_wy.cu",
+        "zig/kernels/cuda/qwen4_gdn_wy.cuh",
+        "zig/src/families/qwen4/cuda_gdn_wy.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-04",
+      "name": "Adaptive Pivoted-Cholesky Tall-Skinny Factorized Dense & Hot-Expert Prefill (QR-PREFILL-FOLD)",
+      "source_wave_or_origin": "Wave 2 Prefill: W2-NEON-11 (QR-PREFILL-FOLD) + W2-P2 (MAXVOL-ID Holdout Gate)",
+      "lineage_attribution": "Synthesis of Gemini 4 Neon W2-NEON-11 (QR-PREFILL-FOLD, wave_02_neon.md) + Grok 4.7 W2-P2 (MAXVOL-ID fail-closed residual gate, wave_02_grok47.md)",
+      "target_silicon": "both",
+      "math_derivation": "At prefill length T >= 4,096, post-RMSNorm activations X in R^{T x 2048} feed parallel linear projections W_1..W_M (combined width N_tot = 12,544 for GDN+Shared+HC+Router plus hot experts M_e > 1.5r). Compute exact Gram G = X^T X in FP32 (one 2048x2048 SYRK) and run Pivoted Cholesky stopping at smallest rank r (multiple of 64) certifying trace remainder (Tr(G) - sum_{i<=r} ||R_{i,:}||_2^2) / Tr(G) <= eps_prefill^2 (eps = 2e-3). Auto-bypass if r > 0.65*2048. Otherwise form orthonormal Q = X R^+ in R^{T x r}, evaluate M_k = R W_k on only r rows (cutting weight dequant ALU 10x-25x and linear FLOPs from 841.8 to 338.9 GFLOPs/layer at r=640, T=16,384), and lift Y_k = Q M_k.",
+      "roofline_byte_flop_vram_delta": {
+        "flop_delta": "-60% dense/hot-expert prefill FLOPs at r=640, T=16,384 (841.8 -> 338.9 GFLOPs/layer = 2.48x reduction); -10x to -25x EXL3/FP8 dequantization ALU",
+        "vram_delta_bytes": "+39,426,458 B (+37.6 MiB transient: 20.9 MiB Q + 16.7 MiB G, reused across layers)",
+        "power_and_speed": "Relieves 300 W TDP throttling on sm_120 (+1.85x+ prefill) and cuts compute-bound dense prefill on sm_121 (+1.65x+)"
+      },
+      "concrete_stage2_gpu_test_plan": "Run on real Qwen4-35B-A3B-FP8 L0..L39 prefill activations for T=8,192 and T=16,384 across code/JSON/prose prompts on server1 GPU 0 (~2 min). Include negative control forcing r=0.3*d with residual gate disabled. Pass: mean r <= 768 (0.375*d), continuation KLD_net <= 0.004, and >= 1.65x projection+dequant speedup at T=16,384. Kill if r > 1,350 is needed for KLD <= 0.01 or Q*M_k traffic keeps speedup < 1.25x.",
+      "target_files": [
+        "zig/src/families/qwen4/cuda_qmmf.zig",
+        "zig/src/families/qwen4/cuda_gpu.zig",
+        "zig/src/families/qwen4/cuda_gdn.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-05",
+      "name": "Switching-Activity-Minimizing K-Channel TSP Permutation for Power-Capped Tensor Cores (TOGGLE-TSP)",
+      "source_wave_or_origin": "Wave 2 Prefill: W2-P1 (TOGGLE-TSP)",
+      "lineage_attribution": "Opus 5.5 W2-P1 (TOGGLE-TSP, wave_02_opus55.md), applied to Qwen4 512-dim MoE intermediate & 2048-dim residual K-channels",
+      "target_silicon": "both",
+      "math_derivation": "On power-capped sm_120 (300.00 W Max-Q) and GB10 sm_121, prefill clocks drop under dynamic switching power P_dyn = alpha * C * V^2 * f, where toggle activity alpha depends on consecutive K-tile operand Hamming transitions entering MMA pipes. Permuting K-dimensions jointly across producers and consumers (gate_proj/up_proj rows + down_proj columns for I=512; global residual permutation across embed_tokens, RMSNorm weights, all projections, and lm_head for H=2048) is a 100% exact mathematical equivalence (0 B, 0 FLOPs). Solve TSP (Or-opt/LKH) over C_{ab} = lambda_W * HD(bits(W_a), bits(W_b)) + lambda_X * E_cal[HD(bits(x_a), bits(x_b))] in MMA K-tile consumption order.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "0 B (permutation baked offline into weight layout)",
+        "traffic_and_flop_delta": "0 B/token, 0 extra FLOPs (100% mathematically invariant)",
+        "power_clock_delta": "-20% to -40% MMA operand bit toggles -> +4% to +8% sustained TFLOP/s under 300 W lock (or -5% to -10% Watts at fixed clock)"
+      },
+      "concrete_stage2_gpu_test_plan": "Step 0 (30 s): run sustained FP8 [8192,2048]x[2048,1536] GEMM on server1 GPU 1 under 300.00 W lock with sorted vs bit-shuffled calibration activations; kill immediately if board power differs < 3%. Step 1 (90 s): run TSP-permuted vs baseline real Qwen4 prefill activations/weights for 60 s logging NVML Watts and SM MHz. Pass: >= 4% sustained TFLOP/s gain under 300 W or >= 6% W drop at locked clock. Kill if < 2%.",
+      "target_files": [
+        "zig/src/families/qwen4/quant_pack.zig",
+        "scripts/convert_toggle_tsp.py"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-06",
+      "name": "Dynamic 2:4 Structured Activation Sparsity on Gated-Product Prefill GEMMs (HALF-GATE)",
+      "source_wave_or_origin": "Wave 2 Prefill: W2-P2 (HALF-GATE)",
+      "lineage_attribution": "Opus 5.5 W2-P2 (HALF-GATE, wave_02_opus55.md), leveraging Blackwell mma.sp 2:4 sparse Tensor Cores on Qwen4 SwiGLU, GDN-Z, and QSA-sigmoid gated inputs",
+      "target_silicon": "both",
+      "math_derivation": "Weight 2:4 pruning destroys quality, whereas activations exiting multiplicative gates (SwiGLU -> down_proj, norm(o)*SiLU(z) -> GDN out_proj, attn*sigmoid(g) -> QSA o_proj) are naturally heavy-tailed. Offline, compute channel energy e_j = E[h_j^2] and bake a balanced 4-group channel permutation so each 4-tuple holds at most one top-quartile channel (exact gauge equivalence). During prefill, the gating epilogue keeps top-2 of each 4-group by |h|, emitting packed FP8/FP4 values + 2-bit ordered metadata for mma.sp (2x Tensor Core throughput); rows with dropped-energy ratio rho_row = sum_drop h^2 / sum h^2 > 0.02 dynamically fall back to dense GEMM.",
+      "roofline_byte_flop_vram_delta": {
+        "flop_delta": "2.0x Tensor Core issue rate on ~25% of prefill GEMM FLOPs -> +10% to +14% net prefill throughput",
+        "vram_delta_bytes": "-37.5% transient activation buffer footprint for sparse operands (+0 B persistent)",
+        "quality_guard": "Per-row rho_row <= 0.02 fallback preserves prefill KLD_net <= 0.004"
+      },
+      "concrete_stage2_gpu_test_plan": "Microbench Blackwell mma.sp FP8 2:4 GEMM vs dense FP8 GEMM on server1 GPU 1 (kill if < 1.7x); then measure real Qwen4 prefill gated-product energy retention rho_row <= 0.02 across 8K tokens and 512-tok decode KLD (~2 min total). Pass: median kept energy >= 97%, KLD <= 0.004, and >= +8% end-to-end gated-GEMM prefill speedup. Kill if sparse PTX rate < 1.7x or KLD > 0.004.",
+      "target_files": [
+        "zig/kernels/cuda/qwen4_gdn_wy.cu",
+        "zig/kernels/cuda/exl3_mxfp8.cu",
+        "zig/src/families/qwen4/cuda_fp8_experts.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-07",
+      "name": "RoPE-Derotated Fast Multipole (H-Matrix) Causal QSA Prefill with Relayed Block Mass (FMM-MULTIPOLE-ATTN + RELAY-MASK)",
+      "source_wave_or_origin": "Wave 1+2 Prefill: W2-NEON-12 (FMM-MULTIPOLE-ATTN) + OPUS-W1-08 (RELAY-MASK)",
+      "lineage_attribution": "Synthesis of Gemini 4 Neon W2-NEON-12 (FMM-MULTIPOLE-ATTN, wave_02_neon.md) + Opus 5.5 OPUS-W1-08 (RELAY-MASK, wave_01_opus55.md), exploiting Qwen4 partial_rotary_factor=0.25 (192 NoPE + 64 RoPE)",
+      "target_silicon": "both",
+      "math_derivation": "In Qwen4's 10 QSA layers (26.4% of PF32k on sm_120, 17.9% on sm_121), 192/256 head dims are already NoPE and 64 dims are RoPE. Partition K,V into b=128 blocks centered at t_m; derotate only the 64 RoPE coords by R(-t_m) to form local keys k_tilde_j = mu_m + delta_j. Split via exact cubic Taylor remainder radius R_adm = (sqrt(256)/Q_max)*(6*eps_FMM)^{1/3} (eps=1e-3): (1) Far-Field Bulk (||delta_j||_2 <= R_adm) collapses to 5 multipole summary vectors (mu_m, v_bar_m, rank-4 key covariance C_m, rank-4 cross-dipole U_m S_m^T), evaluated in 5 vector dots per 128 keys with exact cumulant log-sum-exp rescaling; (2) Admissibility-Violating Outliers (||delta_j||_2 > R_adm, ~3-6% needles/sinks) + near-field (|t_i-t_m| <= 1024) run 100% exact FlashAttention. Relay block mass across the 3xGDN gap (L_{4k+3} -> L_{4k+7}) for secondary pruning.",
+      "roofline_byte_flop_vram_delta": {
+        "flop_and_kv_delta": "4.8x to 8.5x reduction in QSA far-field attention FLOPs and KV-read bytes at T=32K..128K",
+        "vram_delta_bytes": "+7.8% transient prefill KV summary buffer (~160 MiB at 64K, freed post-prefill)",
+        "needle_fidelity": "Admissibility exceptions keep 100% exact needle keys verbatim (0 heuristic block-drop needle loss)"
+      },
+      "concrete_stage2_gpu_test_plan": "Run Triton FMM-Multipole QSA kernel on real Qwen4-35B-A3B-FP8 L3/L19/L35 prefill K,V tensors at T=32,768 on RULER multi-needle prompts on server1 GPU 1 (~2.5 min). Pass: outlier fraction <= 10%, attention output rel_L2 <= 0.008, 100% needle exactness, and QSA prefill kernel speedup >= 2.5x at 32K. Kill if RoPE dispersion forces >28% keys into exceptions or needle recall < 99%.",
+      "target_files": [
+        "zig/kernels/cuda/qwen4_attn_kv.cu",
+        "zig/src/families/qwen4/cuda_attention.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-08",
+      "name": "Consumer-Priced EXL3 Operand Renting & W4A4-Bulk / A8-Tail Dual-Dispatch Prefill (RENT-TILE + FP4-SWEEP + FR-B2-20 Runtime)",
+      "source_wave_or_origin": "Wave 1+2 + Batch 2 Conditional Follow-up: W2-P01 + OPUS-W1-07 (FP4-SWEEP) + FR-B2-20 Runtime",
+      "lineage_attribution": "Synthesis of Astra/Grok/Neon W2-P01 (Rent the decoded operand, wave_02_astra62.md) + Opus 5.5 OPUS-W1-07 (FP4-SWEEP, wave_01_opus55.md) + Batch 2 FR-B2-20 (E4M3-snapped QTIP 2.01x prefill result)",
+      "target_silicon": "both",
+      "math_derivation": "Batch 2 FR-B2-20 proved E4M3-snapped QTIP delivers 2.01x speedup at M=2048 prefill via direct Tensor Core MMA while regressing to 0.67x at M=1 decode. We resolve this via a dual-path runtime + consumer-priced tile renting: (1) M <= 8 decode uses warp-GEMV PRMT/LOP3 direct-to-FP16x2 (0 MMA padding waste); (2) M >= 16 prefill computes benefit v_i = r_i*(f_i - g_i) - e_i from router demand r_i and rents decoded E4M3/E2M1 tiles in a bounded 4 MiB L2 pool when r_i repays expansion cost e_i; (3) for bulk prompt tokens [0, N - 2048), run W4A4 NVFP4 (mma.sync.m16n8k64.e2m1) after 16x16 Hadamard, switching cleanly to A8/FP8 on the final T_tail = 2048 chunk so initial generation logits suffer zero A4 drift.",
+      "roofline_byte_flop_vram_delta": {
+        "prefill_compute_delta": "2.01x on E4M3 QTIP expert GEMM (up to 3.6x with W4A4 bulk MMA), -30% W under 300 W TDP",
+        "decode_safety": "M <= 8 bypasses MMA completely, preserving 1.00x decode speed",
+        "vram_delta_bytes": "+4,194,304 B (+4 MiB bounded decoded-tile scratch pool)"
+      },
+      "concrete_stage2_gpu_test_plan": "Benchmark E4M3-snapped QTIP L20 experts on server1 GPU 1 across M in {1, 4, 512, 2048} comparing fused-decode vs consumer-priced rent pool (0.5/2/4 MiB) + W4A4 bulk / A8-tail 16K prefill (~2.5 min). Pass: M=1 parity >= 0.98x, M=2048 >= 1.75x over fused EXL3 prefill, bulk-A4/tail-A8 continuation KLD_net <= 0.003. Kill if rent pool thrashing yields < 1.35x or A4 bulk breaks KLD > 0.005.",
+      "target_files": [
+        "zig/kernels/cuda/exl3_mxfp8.cu",
+        "zig/src/families/qwen4/cuda_exl3_experts.zig",
+        "zig/src/cuda/exl3_experts.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-09",
+      "name": "Activation-Weighted SVD Column-Slab Streaming lm_head with Exact Cauchy-Schwarz & Gumbel-A* Early-Exit (SPECTRAL-WATERFALL)",
+      "source_wave_or_origin": "Wave 1 Three-Way Convergence: W1-NEON-06 (SPECTRAL-WATERFALL) + OPUS-W1-06 (GUMBEL-A*-HEAD) + W1-S2 (RLA)",
+      "lineage_attribution": "Three-way convergence of Gemini 4 Neon W1-NEON-06 (wave_01_neon.md), Opus 5.5 OPUS-W1-06 (wave_01_opus55.md), and Grok 4.7 W1-S2 (wave_01_grok47.md), resolving FR-B1-S04 isotropic 0% pruning failure",
+      "target_silicon": "both",
+      "math_derivation": "Untied lm_head (248,320 x 2048 = 508.6M params = 15.3% of active decode, 1.017 GB BF16 / 508.6 MB FP8) failed naive Cauchy-Schwarz pruning in FR-B1-S04 (0.00% pruned) because variance is spread isotropically over all 2048 columns. Offline (< 3 s), compute exact orthogonal rotation V in O(2048) as eigenvectors of W^T W + alpha*H_h ordered by descending logit energy, and store A = W V in 8 contiguous 256-col slabs (W h == A(V^T h) identically) plus FP16 row tail norms rho_{v,256}, rho_{v,512} (993 KiB). At decode: rotate h_hat = V^T h (8 MiB), compute tail norm eta_256 = ||h_hat[256:]||_2, stream ONLY Slab 0 (12.5% of lm_head) to get exact bounds [L_v, U_v] = z_v^(256) +/- rho_{v,256}*eta_256. Keep exact survivor set C = {v : U_v >= max_u L_u} (greedy) or Gumbel-A* top-p bound (sampling), reading Slabs 1..7 ONLY for |C| <= 128 rows (< 230 KiB).",
+      "roofline_byte_flop_vram_delta": {
+        "bandwidth_delta_bytes": "-872 MB/tok on BF16 lm_head (1,017 -> ~145 MB/tok = -15.5% total official model read); -431 MB/tok on FP8 lm_head (-12.7% total Arm B read)",
+        "vram_delta_bytes": "+9,437,184 B (+9 MiB: 8 MiB V_2048 + 1 MiB FP16 tail norms)",
+        "projected_speedup": "+14.6% to +18.3% 100%-exact undrafted decode tok/s on both sm_120 and sm_121"
+      },
+      "concrete_stage2_gpu_test_plan": "Compute V and A = W_lm_head V on real Qwen4-35B-A3B-FP8 lm_head using 2,048 calibration states; replay 2,000 held-out hidden states in a CUDAGraph Triton kernel on server1 GPU 1 (~2 min). Pass: 0/2,000 greedy mismatches (100% exact), median |C| <= 128 after <= 512 cols (>= 72% lm_head byte cut), and >= 2.8x lm_head GEMV speedup. Kill if eta_512/||h|| > 0.55 leaves |C| > 5,000 or kernel speedup < 1.8x.",
+      "target_files": [
+        "zig/src/families/qwen4/cuda_shortlist_head.zig",
+        "zig/src/families/qwen4/cuda_shortlist_gpu.zig",
+        "zig/src/families/qwen4/cuda_qmmf.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-10",
+      "name": "Decoupled Gate-First Dead-Neuron & 128B-Sector Column-Skip Kernel (GATE-FIRST-CARVE + COLD-TILE)",
+      "source_wave_or_origin": "Wave 1 Two-Way Convergence: W1-NEON-05 (GATE-FIRST-CARVE) + OPUS-W1-05 (GATE-FIRST COLD-TILE)",
+      "lineage_attribution": "Convergence of Gemini 4 Neon W1-NEON-05 (wave_01_neon.md) + Opus 5.5 OPUS-W1-05 (wave_01_opus55.md) + Grok 4.7 W2-S2 (MARGIN-ABORT error bound), fixing FR-B1-S19 coarse block-128 failure",
+      "target_silicon": "both",
+      "math_derivation": "FR-B1-S19 failed because static 128-neuron blocks had <15% dead blocks. Here 33%+ of active weights sit behind multiplicative gates (MoE/Shared SwiGLU, GDN SiLU(z), QSA sigmoid(g)). Offline, permute each expert's 512 neurons into 16-neuron tiles sorted by empirical skip rate (exact gauge invariance), store down_proj [2048,512], GDN out_proj [2048,4096], and QSA o_proj [2048,4096] 128B-sector-aligned column-major (1 FP8 col = 16 exact 128B sectors; 1 2.5bpw col = 5 sectors -> zero partial-line waste), and store column norms c_j = ||W_{:,j}||_2 + P99 up-scale nu_j (21.3 MiB). At decode: compute g = SiLU(W_g x) first, ballot active tiles where |g_j|*nu_j*c_j > tau, evaluate only active up_proj rows, then skip down/out/o columns j in S certifying sqrt(sum_{j in S} z_j^2 c_j^2) / sqrt(sum_j z_j^2 c_j^2) <= delta_max (0.03 -> <0.09% energy error).",
+      "roofline_byte_flop_vram_delta": {
+        "bandwidth_delta_bytes": "-629.1M active params/tok (-18.9% of 3.323B model: ~403M routed + 46M shared + 138M GDN out + 42M QSA o)",
+        "vram_delta_bytes": "+22,334,669 B (+21.3 MiB for FP16 c_j and nu_j)",
+        "projected_speedup": "+22.8% pure-BW decode ceiling on sm_121 (69.4 -> 85.2 tok/s Arm B) and -19 W GDDR7 PHY power on sm_120 (449.6 -> 552.2 tok/s)"
+      },
+      "concrete_stage2_gpu_test_plan": "Log real channel sparsity on 1,024 Qwen4-35B-A3B-FP8 decode tokens; benchmark column-major CUDAGraph skip-GEMV vs dense contiguous GEMV on [2048,512] MoE and [2048,4096] GDN out_proj at delta_max in {0.015, 0.03, 0.05} on server1 GPU 1 (~2.5 min). Pass: >= 48% weighted channel skip at KLD_net <= 0.004, n_10 == 0, and >= +12% wall-clock GEMV speedup. Kill if random column addressing drops speedup < +5%.",
+      "target_files": [
+        "zig/kernels/cuda/exl3_experts.cu",
+        "zig/src/families/qwen4/cuda_fp8_experts.zig",
+        "zig/src/families/qwen4/cuda_exl3_experts.zig",
+        "zig/src/families/qwen4/cuda_gdn.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-11",
+      "name": "Lossless Bit-Exact 32-Lane Register-Resident tANS Exponent-Plane Compression (WARP-TANS-EXP)",
+      "source_wave_or_origin": "Wave 2 Decode: W2-NEON-10 (WARP-TANS-EXP) + Wave 1 W1-05 (Exponent Ballot)",
+      "lineage_attribution": "Synthesis of Gemini 4 Neon W2-NEON-10 (WARP-TANS-EXP, wave_02_neon.md) + Astra 6.2 W1-05 (Exponent Ballot, wave_01_astra62.md) + ASTRA-16 (Exponent Postage)",
+      "target_silicon": "both",
+      "math_derivation": "FP8_E4M3 weights (GDN, QSA, HC, Shared, MoE) have 4-bit exponent Shannon entropy H(E) ~ 1.88-2.05 bits (wasting ~2 bpw); BF16 control/head weights have 8-bit exponent entropy ~2.05-2.25 bits (wasting ~5.9 bpw). Split every 16x32 Tensor Core tile into: (1) raw coalesced sign+mantissa stream (4b/wt FP8, 8b/wt BF16 via LDG.128, zero ALU); and (2) 32-lane warp-interleaved 64-state Duda tANS exponent bitstream with uint16 refill. The entire tANS decode table (uint32 TANS_LUT[64]: [sym:8 | nbits:4 | base_state:12]) occupies 256 bytes (2 cache lines) in SMEM, executing branch-free in 3 idle INT32 instructions overlapped completely with LDG memory latency and MMA issue.",
+      "roofline_byte_flop_vram_delta": {
+        "bandwidth_and_vram_delta": "100.000% bit-exact (0.000000 KLD): FP8 8.00 -> ~6.00 bpw (1.33x effective BW, -25% FP8 VRAM); BF16 16.00 -> ~10.40 bpw (1.54x effective BW)",
+        "sm_121_impact": "235 GB/s sustained -> 315-360 GB/s effective on dense/FP8 backbone (+22% to +34% bit-exact tok/s)",
+        "sm_120_impact": "1,523 -> ~2,030 GB/s effective while cutting off-chip GDDR7 PHY energy ~3.8 pJ/bit (-18 to -26 W under 300 W TDP)"
+      },
+      "concrete_stage2_gpu_test_plan": "Compress real Qwen4-35B-A3B-FP8 GDN in_proj/out_proj (FP8) and lm_head/control (BF16) matrices; run CUDA warp-tANS-GEMV kernel in CUDAGraph on server1 GPU 1 (~2.5 min). Pass: memcmp == 0 bit-exact weight reconstruction, <= 6.25 bpw FP8 / <= 10.8 bpw BF16, and >= 1.18x GEMV speedup on sm_120 (or >= 12 W lower power at equal throughput). Kill if refill predication overhead drops speedup < 1.10x or H(E) > 2.8b.",
+      "target_files": [
+        "zig/kernels/cuda/exl3_mxfp8.cu",
+        "zig/src/core/weight_only.zig",
+        "zig/src/families/qwen4/dense_fp8.zig",
+        "zig/src/families/qwen4/quant_pack.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-12",
+      "name": "Self-Describing 128B/256B Sector-Exact QTIP Packets with Dual-Issue Tensor-Core m16n8k16 WHT (NEON-18 + NEON-21)",
+      "source_wave_or_origin": "Deferred Neon Blackwell Co-Design: NEON-18 + NEON-21",
+      "lineage_attribution": "Gemini 4 Neon NEON-18 (Sector-Exact QTIP Packets) + NEON-21 (Tensor-Core m16n8k16 Dual-Issue WHT, docs/neon_frontier_ideas.md)",
+      "target_silicon": "both",
+      "math_derivation": "Standard 2.5-bpw QTIP stores 80B tiles + separate FP16 scales + separate suh/svh arrays across 3 pointers, wasting 8-14% burst bytes on sm_121's 64B LPDDR5X bus and sm_120's 128B L2 lines. Pack weights into self-describing cache-line packets: 128B packet (512 wts @ 1.9375 bpw: 124B bitstream + 2B E4M3 scales + 2B sign-seed) or 256B packet (768 wts @ 2.625 bpw: 252B bitstream + 3B E4M3 scales + 1B flags), making every 2048x512 expert an exact integer packet count (0 partial sectors). Simultaneously replace the 8-stage __shfl_xor_sync WHT butterfly with Kronecker factorization WHT_256(x) = vec(H_16 X H_16^T) executed in 4 mma.sync.aligned.m16n8k16 + 1 movmatrix.sync instructions using 2 constant +/-0.25 FP16x2 registers, dual-issuing on the MMA pipe while INT32 unpacks the next packet.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "-2% to -4% EXL3 size (inline 1B E4M3 scales vs separate 2B FP16 scales)",
+        "bandwidth_efficiency": "sm_121 LPDDR5X utilization 68% -> ~84% (+9% to +15% EXL3 decode tok/s); sm_120 +4% to +8% decode, +15% to +28% prefill WHT",
+        "power_delta": "-20 to -25 W ALU reduction under 300 W TDP from eliminating 8-stage warp shuffles"
+      },
+      "concrete_stage2_gpu_test_plan": "Benchmark 128B/256B self-describing packet GEMV + 5-instruction m16n8k16 WHT vs stock 80B EXL3 + 8-stage shuffle butterfly over 320 cold 2048x512 expert tiles on server1 GPU 1 (~2 min). Verify WHT max diff < 1e-3 FP16. Pass: WHT >= 1.5x faster cycles/vec and packet GEMV achieves >= +6% effective DRAM GB/s via ncu/CUDAGraph. Kill if WHT < 1.5x or packet overhead erases burst gain.",
+      "target_files": [
+        "zig/kernels/cuda/exl3_experts.cu",
+        "zig/kernels/cuda/exl3_grouped_dec.cuh",
+        "zig/src/cuda/exl3_experts.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-13",
+      "name": "Warp-Match Trellis State Deduplication (TRELLIS-CENSUS)",
+      "source_wave_or_origin": "Astra 6.2 Deferred Speed: ASTRA-23 (Trellis Census)",
+      "lineage_attribution": "Astra 6.2 ASTRA-23 (Trellis Census, docs/astra_frontier_ideas.md), specialized to EXL3/QTIP 256-D mcg/TrellisMX warp decoding",
+      "target_silicon": "both",
+      "math_derivation": "During QTIP/EXL3 trellis reconstruction (decode or prefill), 32 lanes in a warp compute a hash/LUT reconstruction f(s_l) of their 16-bit trellis state s_l before applying lane-specific scales/signs. Whenever codebook collisions or low-entropy trellis states map multiple lanes to identical input keys k_l, compute active mask m = __match_any_sync(0xFFFFFFFF, k_l); only the leader lane r = __ffs(m) - 1 executes the computed/LUT reconstruction and broadcasts via __shfl_sync(0xFFFFFFFF, val, r) to all peers in its equivalence class before lane-local sign/scale multiply. Auto-disables per tile if unique-key count U > 24/32.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "0 B (no change to serialized EXL3 format)",
+        "alu_smem_delta": "Saves (32 - U) reconstructions/step at cost of 1 __match_any_sync + 1 __shfl_sync; zero SMEM LUT bank conflicts among duplicate lanes",
+        "projected_speedup": "Targets +5% to +12% EXL3 dequant kernel speedup where SMEM/SFU bank conflicts dominate (sm_120 300 W ALU relief)"
+      },
+      "concrete_stage2_gpu_test_plan": "First histogram exact trellis decoder keys across real Qwen4 2.63-bpw EXL3-3090-v1 experts (10 s). If mean U <= 24/32, benchmark warp-match vs direct EXL3 decode in CUDAGraph on server1 GPU 1 (~90 s). Pass: bit-exact output (0 diff) and >= 5% dequant GEMV wall-clock gain. Kill immediately if U > 28/32 or warp-match serialization slows kernel.",
+      "target_files": [
+        "zig/kernels/cuda/exl3_experts.cu",
+        "zig/kernels/cuda/exl3_mxfp8.cu"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-14",
+      "name": "300.00 W Max-Q Active-SM Power Governor & Green-Context Decode/Prefill Partitioning (NEON-17 + GREENSPLIT)",
+      "source_wave_or_origin": "Deferred Neon & Opus Silicon Co-Design: NEON-17 + OPUS-19 (GREENSPLIT)",
+      "lineage_attribution": "Synthesis of Gemini 4 Neon NEON-17 (300W Active-SM Power Governor, docs/neon_frontier_ideas.md) + Opus 5.5 OPUS-19 (GREENSPLIT CUDA Green Contexts, docs/opus_frontier_ideas.md)",
+      "target_silicon": "sm_120",
+      "math_derivation": "On RTX PRO 6000 Max-Q (188 SMs, 1,792 GB/s, hard-capped at 300.00 W), Little's Law requires only Bytes_in_flight = 1,792 GB/s * 380 ns = 681 KiB (~85-96 SMs @ 8 KiB TMA/SM) to saturate GDDR7. Launching all 188 SMs on batch-1 decode wastes ~55-80 W on idle SM leakage and ALU spin, triggering DVFS throttling (2.6 -> 1.6 GHz) that slows sequential GDN/QSA reductions. Using CUDA Green Contexts (cuGreenCtxCreate), partition decode onto N_d* in {80, 96, 112} SMs (raising boost clocks +20-35% within 300.00 W) and dedicate the remaining (188 - N_d*) SMs to concurrent chunked prefill without clock contention.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "0 B",
+        "power_clock_delta": "-55 to -80 W wasted decode SM power -> +20% to +35% sustained SM/L2 boost clock under 300.00 W cap",
+        "projected_speedup": "+10% to +22% sustained sm_120 decode tok/s and +25% to +40% mixed decode+prefill server throughput at equal p99 ITL"
+      },
+      "concrete_stage2_gpu_test_plan": "Sweep gridDim.x / Green Context SM partition N_d in {48, 64, 80, 96, 112, 128, 160, 188} on server1 GPU 0/1 during sustained Qwen4 decode + concurrent 2K prefill while logging 10 Hz NVML Watts and SM MHz (~2.5 min). Pass: N_d* < 188 raises sustained SM clock and lifts decode tok/s >= +5% (or mixed throughput >= +15% at equal decode p99) strictly <= 300.00 W. Kill if N_SM=188 never hits power throttling (< 285 W) or N_d* gains < 5%.",
+      "target_files": [
+        "zig/src/cuda/launch.zig",
+        "zig/src/families/qwen4/cuda_gpu.zig",
+        "zig/src/server/server.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-15",
+      "name": "Memory-Channel-Hash-Aware Pettis-Hansen Expert Chain Placement (PH-CHAIN + CHANNEL-COLOR)",
+      "source_wave_or_origin": "Wave 2 Decode Layout: W2-S1 (PH-CHAIN) + W2-D1 (CHANNEL-COLOR) + W2-D01 (Interference Coloring)",
+      "lineage_attribution": "Synthesis of Grok 4.7 W2-S1 (PH-CHAIN) & W2-D1 (CHANNEL-COLOR, wave_02_grok47.md) + Astra 6.2 W2-D01 (Interference Coloring, wave_02_astra62.md)",
+      "target_silicon": "both",
+      "math_derivation": "Each MoE step issues 24 scattered expert-matrix gathers/layer (~320 KB each at 2.5 bpw). Narrower 256-bit LPDDR5X (sm_121) and 512-bit GDDR7 (sm_120) controllers hash physical addresses across channels/banks via XOR masks c(a) = XOR_i (a & m_i); co-active experts landing on identical channels suffer partition camping. Offline: (1) measure pairwise concurrent-read contention matrix C_{ab} across 16 offset arenas + router co-activation graph c_l(i,j); (2) apply Pettis-Hansen greedy chain merging across layers and assign expert offsets o_e (<= 1% alignment padding) minimizing E_{S~route}[max_c load_c(S)] so modal cross-layer paths stream contiguous channel-balanced bursts.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "< +1% arena alignment padding (~80-120 MiB max)",
+        "bandwidth_delta": "0 logical byte change; lifts effective random-expert gather efficiency from ~70% toward 85%-90% (+8% to +15% MoE decode tok/s, strongest on sm_121)"
+      },
+      "concrete_stage2_gpu_test_plan": "Capture 20K real Qwen4 router IDs; run 1,000 CUDAGraph trials of 24 concurrent 320 KB expert gathers comparing default contiguous layout, random permutation control, and PH-CHAIN + channel-colored offsets on server1 GPU 1 (~2 min). Pass: >= +6% gather BW vs both default and random-shuffle control (proving coloring/clustering is load-bearing). Kill if default gather already >= 92% of streaming peak or gain < 2%.",
+      "target_files": [
+        "zig/src/families/qwen4/cuda_storage.zig",
+        "zig/src/families/qwen4/cuda_exl3_experts.zig",
+        "zig/src/families/qwen4/cuda_fp8_experts.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-16",
+      "name": "Batched FP32-Exact Tier-0 Control Kernel (QMMF_SAFE Replacement) & ABFT Software Checksums (ABFT-UNECC)",
+      "source_wave_or_origin": "In-House M4B TF_KPROF Diagnosis + Wave 2: W2-D2 (ABFT-UNECC)",
+      "lineage_attribution": "100% in-house M4B TF_KPROF diagnosis (results/m4b_r1_sm121_kprof.md: 25.7% tf_qwen4_projection bottleneck from QMMF_SAFE=1) paired with Grok 4.7 W2-D2 (ABFT-UNECC, wave_02_grok47.md)",
+      "target_silicon": "both",
+      "math_derivation": "M4B TF_KPROF revealed that TF_QWEN4_QMMF_SAFE=1 (necessary to keep Hard-20 = 18/20 because mma.m16n8k16 drifts by 1 ULP on small-N controls) forces 220 separate scalar tf_qwen4_projection launches/token (shared_expert_gate n=1, block_inject n=4, in_proj_a/b n=32, .mlp.gate n=256), burning 25.7% of sm_121 C1 and PF32k time! Replace those 220 launches with a single warp-specialized FP32-accumulating vectorized LDG.128 control kernel (packed per-layer Tier-0 descriptor, zero mma instructions so Hard-20 stays 100% bit-identical to weight_only). Additionally, compute Huang-Abraham ABFT checksum c = 1^T W (94 MiB FP16) in epilogues (|1^T y - c^T x| <= kappa*eps*sum|W||x|) to enable ECC-off GDDR7 testing on sm_120.",
+      "roofline_byte_flop_vram_delta": {
+        "launch_and_time_delta": "Eliminates 220 serial fallback launches/token (-25.7% sm_121 kernel time -> +18% to +28% sm_121 decode/prefill while keeping 18/20 Hard-20 exactness)",
+        "abft_vram_delta": "+0 B for control kernel; +94 MiB optional FP16 ABFT checksums if ECC toggle tested (+3% to +8% BW / +6% VRAM on sm_120)"
+      },
+      "concrete_stage2_gpu_test_plan": "Benchmark batched FP32-accumulating LDG.128 Tier-0 control kernel against 220 separate tf_qwen4_projection calls on exact Qwen4 control shapes (n in {1,4,32,256}, K=2048) in CUDAGraph at B=1 and M=2048 on server1 GPU 1 (~90 s). Verify ABFT 1,000-bit-flip detection >= 99.9%. Pass: max_abs_diff <= 1e-6 vs FP32 weight_only and >= 3.0x control-kernel wall speedup. Kill if speedup < 1.5x or any Hard-20/exact hash drift.",
+      "target_files": [
+        "zig/kernels/cuda/qwen4_hc.cu",
+        "zig/src/families/qwen4/cuda_qmmf.zig",
+        "zig/src/families/qwen4/dense_fp8.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-17",
+      "name": "Persistent 4-Layer 3xGDN+1xQSA DSMEM/TMA Cluster Megakernel (NEON-16 + BLOCKFOLD)",
+      "source_wave_or_origin": "Cross-Model Convergence: NEON-16 + OPUS-20 (BLOCKFOLD)",
+      "lineage_attribution": "Convergence of Gemini 4 Neon NEON-16 (docs/neon_frontier_ideas.md) + Opus 5.5 OPUS-20 (BLOCKFOLD, docs/opus_frontier_ideas.md) for Qwen4's 10 identical 3xGDN+1xQSA macro-blocks",
+      "target_silicon": "both",
+      "math_derivation": "Qwen4's 40 layers form 10 identical [GDN, GDN, GDN, QSA] macro-blocks, and its entire 4-stream HC state (4 x 2048 FP16 = 16 KiB) fits 14x inside one Blackwell SMEM. Standard decode issues ~1,400 separate kernels/token, bouncing that 16 KiB state + conv1d + SwiGLU intermediates off DRAM and burning ~0.45-0.85 ms/tok in launch/drain latency. Fuse each 4-layer macro-block into ONE persistent Blackwell Thread-Block Cluster kernel (24 4-SM clusters = 96 SMs on sm_120; 12 4-SM clusters = 48 SMs on sm_121), collapsing 1,400 -> 10 launches/token. Keep HC (16 KiB), conv1d (4 KiB), and SwiGLU (8 KiB) strictly in cluster DSMEM via barrier.cluster.arrive/wait (~40 ns) and lock-free L2 atomic epoch counters (~220 ns) while Warp 0-1 pre-issue TMA weight loads.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "0 B (uses 28 KiB/SM out of 228 KiB Blackwell SMEM)",
+        "launch_and_dram_delta": "1,400 -> 10 kernel launches/token; eliminates 40x intermediate HC/activation DRAM write-backs",
+        "projected_speedup": "+35% to +60% batch-1 decode tok/s on sm_120 (breaking the launch wall); +10% to +15% on sm_121"
+      },
+      "concrete_stage2_gpu_test_plan": "Implement a 4-iteration persistent CUDA cluster megakernel prototype fusing L0..L3 HC_read -> Router -> Top-8 MoE/Dense -> HC_write with L2 atomic barriers vs separate CUDAGraph launches on real Qwen4-35B-A3B-FP8 tensors on server1 GPU 1 (~2.5 min). Pass: bit-exact output (diff == 0.0) and >= 25% latency cut on sm_120 at B=1. Kill if Nsight shows launch+gap < 15% of baseline or persistent sync wins < 20%.",
+      "target_files": [
+        "zig/kernels/cuda/qwen4_hc.cu",
+        "zig/kernels/cuda/qwen4_gdn_wy.cu",
+        "zig/src/families/qwen4/engine.zig",
+        "zig/src/families/qwen4/cuda_gpu.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-18",
+      "name": "Device-Resident cudaGraphConditionalHandle Speculative Decode Loop (SYNCLESS)",
+      "source_wave_or_origin": "Opus 5.5 Deferred Speed: OPUS-25 (SYNCLESS)",
+      "lineage_attribution": "Opus 5.5 OPUS-25 (SYNCLESS, docs/opus_frontier_ideas.md), strictly distinct from killed host-sync EXP-079/081/083",
+      "target_silicon": "both",
+      "math_derivation": "Speculative decode (DFlash2/MTP/copy) incurs a 15-40 us host round-trip every round to read acceptance counts, branch on draft length, and manage GDN/QSA rollback. Wrap the entire speculative loop (draft -> verify -> rejection sample -> device-side GDN pointer-swap commit/rollback -> QSA kv_len update -> pinned async ring-buffer token emit) inside a CUDA 12.4+/13.x cudaGraphConditionalHandle WHILE node. The host launches one graph per N tokens and polls only the lock-free ring buffer asynchronously \u2014 zero host sync inside the token loop.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "+120 MiB at depth 4 (or +12 MiB delta-ring tape for BFP15 GDN rollback snapshots)",
+        "latency_delta": "-15 to -40 us per speculative round (eliminates 100% of host control-plane jitter); +5% to +15% on sm_120, +2% to +5% on sm_121"
+      },
+      "concrete_stage2_gpu_test_plan": "Wrap a 4-step mock/real speculative verify+commit+rollback loop in cudaGraphConditionalHandle (CUDA 13.x) vs host-driven stream sync loop on server1 GPU 1 (~2 min). Pass: 100% bit-identical token outputs vs host loop and >= 4% p50 step-time reduction at sm_120 decode scale (~1-2 ms/step). Kill if graph conditional node dispatch adds >= 10 us overhead erasing host-roundtrip savings.",
+      "target_files": [
+        "zig/src/families/qwen4/engine.zig",
+        "zig/src/families/qwen4/lanes_adapter.zig",
+        "zig/src/families/qwen4/state.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-19",
+      "name": "100% Bit-Exact Layer l-1 Linear Shadow-Router Async L2 Prefetcher (NEON-19)",
+      "source_wave_or_origin": "Deferred Neon Speed: NEON-19 (Shadow-Router L2 Prefetcher)",
+      "lineage_attribution": "Gemini 4 Neon NEON-19 (docs/neon_frontier_ideas.md), explicitly non-pinning & exact (distinct from killed EXP-077 routing edit & EXP-141 L2 pinning)",
+      "target_silicon": "both",
+      "math_derivation": "In Qwen4, each layer runs GDN/QSA (only 32 CTAs on sm_120!) before computing the MoE router, exposing 120-380 ns of GDDR7/LPDDR5X row-activation latency per expert. Fit offline (45 s) an INT8 linear shadow router W_{shadow,l} = argmin_W E[||W x_{l-1} - r_l||_2^2] + lambda||W||_F^2 mapping the previous layer's HC carry stream x_{l-1} directly to layer l's router logits. At runtime, while GDN/QSA executes, 1 concurrent SM evaluates top-6 predicted experts E_hat_6 and issues non-blocking, non-pinning hardware prefetch.global.L2::256B for the first 64 KiB of each predicted expert (384 KiB/layer = 0.4% of sm_120 96 MiB L2). Then the 100% exact native router selects true top-8.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "+20,971,520 B (+20 MiB INT8 shadow routers across 40 layers)",
+        "wasted_bw_bound": "< 96 KiB/layer (< 0.3% active bytes) at 75% top-6 hit rate; auto-disabled on sm_121 if hit rate < 70%",
+        "projected_speedup": "+6% to +12% sm_120 and +5% to +10% sm_121 decode tok/s by hiding DRAM row-open latency behind GDN/QSA (100% bit-exact)"
+      },
+      "concrete_stage2_gpu_test_plan": "Fit W_{shadow,l} on 1,024 calibration tokens across L1..L39 of Qwen4-35B-A3B-FP8 and measure held-out top-6 recall |E_hat_6 intersect E_8|/6 on 1,024 disjoint code/math tokens + L2 prefetch latency hiding in CUDAGraph on server1 GPU 1 (~2 min). Pass: held-out top-6 recall >= 65% and >= 5% MoE gather latency drop with 0 logit diff. Kill immediately if top-6 recall < 65%.",
+      "target_files": [
+        "zig/kernels/cuda/qwen4_moe_route.cuh",
+        "zig/src/families/qwen4/cuda_gpu.zig",
+        "zig/src/families/qwen4/cuda_fp8_experts.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-20",
+      "name": "Exact Pre-MoE Hidden-Activation Hash & Lipschitz-Ball Expert Memoization (EAHM + D\u00c9J\u00c0-EXPERT)",
+      "source_wave_or_origin": "Wave 1 Convergence: W1-S1 (EAHM) + OPUS-W1-12 (D\u00c9J\u00c0-EXPERT)",
+      "lineage_attribution": "Convergence of Grok 4.7 W1-S1 (EAHM, wave_01_grok47.md) + Opus 5.5 OPUS-W1-12 (D\u00c9J\u00c0-EXPERT, wave_01_opus55.md)",
+      "target_silicon": "both",
+      "math_derivation": "Coding agents repeatedly process identical file reads, test logs, and tool schemas. Unlike token-ID caching, the post-RMSNorm pre-MoE vector x in R^{2048} is the complete exact input to the MoE block. Maintain per early-to-mid layer (L0..L15) an M=128-entry GPU LRU table (24-64 MiB total) keyed by: (Mode A, 100% bit-exact) 64-bit xxh3 hash of quantized INT8/BF16 x -> returns exact cached BF16 MoE sum y (zero drift); or (Mode B, calibrated Lipschitz) per-expert M=4 ring checking ||x - x_c||_2 <= eps_l ||x||_2 with calibrated local Lipschitz bound L_hat_e * ||x - x_c|| <= delta_KLD. On a hit, skip all 8 expert GEMVs (66% of layer active bytes). Router and GDN/QSA always run.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "+25,165,824 B to +67,108,864 B (24-64 MiB GPU LRU cache)",
+        "bandwidth_delta": "At h=0.20..0.30 hit rate on agentic/code traces, weight reads drop -13% to -20% (+15% to +25% weight-bound decode tok/s on sm_121 & sm_120)"
+      },
+      "concrete_stage2_gpu_test_plan": "Replay 20 real coding-agent transcripts (file edits, pytest logs, JSON tool outputs) + GSM8K control through Qwen4-35B-A3B-FP8 on server1 GPU 1 (~2 min). Include negative control hashing a monotonic counter instead of x (hit rate must -> 0%). Pass: Mode A exact hit rate >= 15% on agentic traces with 0.000000 output diff on 1,000 random hits, OR Mode B byte saving >= 12% at KLD_net <= 0.002. Kill if all workloads have h < 5%.",
+      "target_files": [
+        "zig/src/families/qwen4/cuda_fp8_experts.zig",
+        "zig/src/families/qwen4/cuda_exl3_experts.zig",
+        "zig/src/families/qwen4/cuda_gpu.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-21",
+      "name": "Native TensorFold DFlash2 Drafter with Tap-Fused Ring Buffer & Quantized Drafter Co-Design",
+      "source_wave_or_origin": "Physical-Card Competitive Co-Design: RadixArk/Qwen4-35B-A3B-Dflash2 (docs/grok47_ash_mia_sero_report.md)",
+      "lineage_attribution": "Explicitly attributes RadixArk/Qwen4-35B-A3B-Dflash2 (395M params, 5 causal GQA layers, taps [19,23,27,31,35], block=8, selector rank 256 top-k 16) + aktor-lab FITQ-6 drafter compression observation (grok47_ash_mia_sero_report.md); DSpine training explicitly skipped",
+      "target_silicon": "both",
+      "math_derivation": "aktor-lab's physical-card bars (242.4 tok/s sm_120, 76.5-87.25 tok/s sm_121) rely on RadixArk/Qwen4-35B-A3B-Dflash2 (AL 4.66-5.80 greedy, 3.91 SPEED-Bench), and compressing DFlash2 from BF16 (790 MB) to 6-bit/EXL3 (~300 MB) lifted Spark c=1 from 69.58 -> 75.17 (+7.76%). Implement native TensorFold DFlash2 support: (1) zero-copy tap hook at layers [19,23,27,31,35] inside the 4-stream HC writeback into a preallocated 5x2048 tap ring (80 KiB/block); (2) 5-layer GQA drafter (16Q/2KV, window 2048, draft KV 5120 B/tok) quantized to FP8/EXL3-5b (keeping attention/selector FP8/BF16); (3) block-8 verification fused with FR-B1-S09 zero-copy GDN K<=16 verify; and (4) dynamic concurrency cutoff (auto-disable when C >= 8 on sm_120 where plain 363.3 > DFlash2 355.9, and arbitrate against pure-CPU JSON-DUAL-SAM16/DIFF-MIRROR).",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "+310 to +790 MiB drafter weights + 10 MiB window-2048 draft KV (5120 B/tok)",
+        "projected_speedup": "With AL ~4.5-5.8 on code/math and FP8/EXL3 target: sm_120 c=1 149.6 -> >260 tok/s; sm_121 c=1 53.6 -> >85-105 tok/s (beating 242.4 / 76.5-87.25 physical bars)"
+      },
+      "concrete_stage2_gpu_test_plan": "Measure DFlash2 (BF16 vs FP8/EXL3-5b) 5-layer draft latency + tap-extraction overhead + 8-token batched target verification (with FR-B1-S09 GDN K=8 verify) on real Qwen4-35B-A3B-FP8 code/math prefixes on server1 GPU 1 (~2.5 min). Pass: draft round <= 0.65 ms (sm_120), 100% lossless greedy token SHA parity vs plain decode (6/6 exact), and net simulated/live c=1 code speedup >= 1.65x over plain. Kill if drafter + verify overhead erases AL gain (< 1.25x).",
+      "target_files": [
+        "zig/src/families/qwen4/lanes_adapter.zig",
+        "zig/src/families/qwen4/engine.zig",
+        "zig/src/families/qwen4/model.zig",
+        "zig/src/families/qwen4/weights.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-22",
+      "name": "Expert-Union-Budgeted Speculative DFlash2/MTP Tree Verification (NEON-20 + BYTEWISE)",
+      "source_wave_or_origin": "Cross-Model Convergence: NEON-20 + OPUS-17 (BYTEWISE)",
+      "lineage_attribution": "Convergence of Gemini 4 Neon NEON-20 (docs/neon_frontier_ideas.md) + Opus 5.5 OPUS-17 (BYTEWISE, docs/opus_frontier_ideas.md); strictly preserves exact target routing (unlike killed EXP-077)",
+      "target_silicon": "both",
+      "math_derivation": "Verifying a linear K=4..8 speculative block on a 256-expert MoE explodes unique expert reads per layer (|U_l| = 24..48 vs 8 at B=1), crushing bandwidth-starved sm_121 (273 GB/s). From a small candidate draft tree S_cand proposed by DFlash2 (selector rank 256 top-k 16) or native MTP head, predict each node's layer-wise experts E_hat_l(u) via lightweight offline co-activation maps C_l in R^{256x256} (5 MiB FP16) or shadow-router preview. Greedily pack tree nodes into the verification batch (M <= 8) maximizing Yield(u) = E[Delta acc(u)] / (B_dense + sum_l |E_hat_l(u) \\ U_l| * B_exp) under union cap sum_l |U_l| <= 1.35 * B_base. Sort active (tok, expert) pairs by expert_id so every unique expert in U_l loads ONCE for all tree nodes sharing it; Leviathan rejection guarantees 100% lossless output.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "+5,242,880 B (+5 MiB for 40 x 256x256 FP16 co-activation maps)",
+        "bandwidth_efficiency": "Accepted tokens per DRAM expert byte rises +25% to +45% (sm_121 +20% to +45% over naive linear DFlash2/MTP; sm_120 +10% to +25%)"
+      },
+      "concrete_stage2_gpu_test_plan": "Replay 200 real Qwen4 coding/JSON prompts logging exact per-layer expert sets on DFlash2/MTP candidate trees; simulate and microbench union-sorted batched MoE verify on server1 GPU 1 (~2 min). Pass: accepted_tokens / DRAM_bytes_read improves >= 20% over naive linear K=4..8 verification with 0 distribution divergence. Kill if coding sibling branches share < 30% experts yielding < 10% tokens/GB improvement.",
+      "target_files": [
+        "zig/src/families/qwen4/lanes_adapter.zig",
+        "zig/src/families/qwen4/moe_quant.zig",
+        "zig/src/families/qwen4/cuda_fp8_experts.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-23",
+      "name": "Zero-Recomputation Contiguous Prefix-Layer Self-Speculative Decoding (PREFIX-RESUME-SPEC)",
+      "source_wave_or_origin": "Wave 1 Speed: W1-NEON-12 (PREFIX-RESUME-SPEC)",
+      "lineage_attribution": "Gemini 4 Neon W1-NEON-12 (PREFIX-RESUME-SPEC, wave_01_neon.md)",
+      "target_silicon": "both",
+      "math_derivation": "Every speculative drafter (EAGLE/MTP/DFlash2) re-verifies ALL 40 layers from L0..L39. Instead, draft K=4 tokens using ONLY unmodified contiguous prefix layers 0..L_d-1 (L_d=12 = 3 macro-blocks = 30% of model), feeding H_{12} + previous H_{39} into a tiny 12.6 MiB SwiGLU exit bridge g_phi -> FR-B3-09 Slab-0 lm_head. Because Layers 0..11 executed 100% identically to the full target, their KV caches, GDN states, and H_{12}[0..K] activations are 100% exact. Batched verification therefore resumes directly at Layer 12..39 (eliminating 32.2% of verify weight reads!), and accepts a <= K tokens via exact rejection sampling using a < 3 MiB GDN delta-rewind tape for rejected suffix slots.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "+39,845,888 B (+38 MiB: 12.6 MiB bridge + 22 MiB L0..11 GDN rewind tape)",
+        "bandwidth_delta": "Arm B verify reads drop -32.2% (5.49 -> 3.72 GB); at p_acc=0.75 (E[a+1]=3.4), traffic drops 3.39 -> 2.18 GB/tok (1.55x lossless speedup with zero external draft model)"
+      },
+      "concrete_stage2_gpu_test_plan": "Fit 12.6 MiB exit bridge g_phi at L_d in {8, 12, 16} on 20K Qwen4 tokens (~90 s on server1 GPU 1); measure held-out rejection-sampling p_acc on code/math/prose + prefix GDN rewind latency (~60 s). Pass: at least one L_d achieves p_acc >= 0.72 (E[a+1] >= 3.2 at K=4), 0 distribution drift, and rewind <= 150 us/round. Kill if p_acc < 0.58 across L_d <= 16.",
+      "target_files": [
+        "zig/src/families/qwen4/engine.zig",
+        "zig/src/families/qwen4/state.zig",
+        "zig/src/families/qwen4/lanes_adapter.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-24",
+      "name": "Superscalar Out-of-Order Single-Request Execution with Exact RoPE Rebasing & WY GDN Stitch (TOMASULO-LLM)",
+      "source_wave_or_origin": "Wave 2 Wildcard: W2-NEON-02 (TOMASULO-LLM)",
+      "lineage_attribution": "Gemini 4 Neon W2-NEON-02 (TOMASULO-LLM, wave_02_neon.md)",
+      "target_silicon": "both",
+      "math_derivation": "Under sm_121 (510-1,021 FLOP/B ridge) and sm_120 (236-470 FLOP/B ridge), single-user decode B=1 leaves >95% of Tensor Cores idle. When streaming grammar detects K in {2..6} independent structural sub-tasks (multi-function Python stubs, multi-key JSON fields, independent test/proof blocks), allocate K Reservation Stations sharing read-only prefix KV+GDN state and advance them in ONE batched B=K forward (1x dense/head weight reads!). On ROB commit of RS_2 (len L_2) after RS_1 (len L_1): (1) QSA RoPE keys rebase in-place via abelian SO(2) shift k^{rebased} = R(L_1) k (< 4 us); (2) GDN states stitch bit-identically via affine WY composition S_commit^(2) = S_spec^(2) + A_2 (S_commit^(1) - S_pre) (< 15 us, 0 weight reads!); Bloom symbol-write RAW hazard table squashes only conflicting stations.",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "+452,984,832 B (+432 MiB transient ROB scratch for K=6 WY/GDN buffers, freed on commit)",
+        "effective_tok_s_delta": "B=6 shares 1x dense/head weights -> ~5.2x effective single-user tok/s on sm_121 and ~4.5x on sm_120 on multi-unit code/JSON"
+      },
+      "concrete_stage2_gpu_test_plan": "Test exactness of QSA RoPE rebase + GDN WY affine composition (S_spec + A_2*(S_commit - S_pre)) against serial execution on real Qwen4-35B-A3B-FP8 L0..L39 across 20 multi-function HumanEval+/JSON prompts with K=4 stations on server1 GPU 1 (~2.5 min). Pass: zero-RAW stitch state rel_Frobenius_err < 1e-4, RAW squash rate < 20%, and >= 2.2x net single-request tok/s. Kill if semantic cross-station drift drops pass@1 > 2.5% or squash rate > 45%.",
+      "target_files": [
+        "zig/src/families/qwen4/engine.zig",
+        "zig/src/families/qwen4/cuda_gdn_wy.zig",
+        "zig/src/families/qwen4/cuda_attention.zig",
+        "zig/src/server/server.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-25",
+      "name": "Zero-Copy Side-Warp Host-PLE Async L0..L1 DMA Ring & Borrowed-Row Tile Fill (OPUS-18 + ASTRA-17)",
+      "source_wave_or_origin": "Deferred Opus/Astra Host-PLE & Tile Overlap: OPUS-18 + ASTRA-17 (W2-C02 moved exclusively to FR-B3-42)",
+      "lineage_attribution": "Synthesis of Opus 5.5 OPUS-18 (ZEROCOPY-ENGRAM, docs/opus_frontier_ideas.md) + Astra 6.2 ASTRA-17 (Borrowed Row, docs/astra_frontier_ideas.md), strictly sync-free (no EXP-079/081/083; W2-C02 QSA DP assigned exclusively to FR-B3-42)",
+      "target_silicon": "both",
+      "math_derivation": "PLE n-gram IDs are known before Layer 0 starts. (1) On sm_120 / 24 GiB PCIe rigs, a dedicated side-warp inside Layer 0/1 kernels pulls deduplicated host-pinned PLE rows over UVA into an 8 MiB VRAM ring buffer completely overlapped with L0..L1 (t_fetch ~ 2.6 us <= t_L0 + t_L1, zero cudaMemcpy/host sync). (2) Append ready decode rows to active prefill tile worklists (Borrowed-Row) at dense layers. (Note: QSA sparse DP coalesced gather W2-C02 is handled strictly in FR-B3-42.)",
+      "roofline_byte_flop_vram_delta": {
+        "vram_delta_bytes": "+8,388,608 B (+8 MiB PLE ring, keeps 20.48-41 GB PLE off VRAM with 0 PCIe stall)",
+        "latency_delta": "<= 3% decode gap vs all-VRAM PLE on sm_120; saves ~20.5 GiB GPU VRAM"
+      },
+      "concrete_stage2_gpu_test_plan": "Benchmark side-warp UVA pinned-host PLE fetch overlapped with Qwen4 L0..L1 vs VRAM-resident PLE and synchronous host->device copy on server1 GPU 1. Pass: 100% bit-exact PLE tensors and host-PLE overlap gap <= 3%.",
+      "target_files": [
+        "zig/src/families/qwen4/cuda_ple.zig",
+        "zig/src/families/qwen4/host_ple.zig"
+      ],
+      "part": "Part A (Speed Co-Design & Silicon)"
+    },
+    {
+      "id": "FR-B3-26",
+      "name": "GAUGE-ORBIT",
+      "source_wave_or_origin": "Wave 2 Twin Convergence (W2-U3 + W2-NEON-01)",
+      "lineage_attribution": "Twin independent convergence of Opus 5.5 (W2-U3 GAUGE-ORBIT, docs/hourly_frontier/wave_02_opus55.md) and Gemini 4 Neon (W2-NEON-01 GAUGE-ORBIT, docs/hourly_frontier/wave_02_neon.md), adapted to Qwen4-35B-A3B TensorFold batched decode.",
+      "target_silicon": "all",
+      "math_derivation": "Generate K=4 meaning-preserving prompt gauge transforms G={g_0=id, g_1=alpha-renaming pi_1, g_2=commutative clause permutation, g_3=dual-framing + pi_3} with sparse vocab permutation matrices P_{g_k} (<=64 renamed ID pairs). Run all K=4 streams in one lockstep B=4 decode batch sharing 1.0x dense weight fetches. Pull log-probs back to canonical frame l~_t^(k) = P_{g_k}^{-1} l_t^(k), compute Jensen-Shannon gauge curvature K_t = H(mean p~_t^(k)) - mean H(p~_t^(k)), and fuse via coherence-weighted KL-Barycenter: w_k(t) proportional to exp(-eta * KL(p~_t^(k) || p_bar_t)), p*_t(v) proportional to exp(beta_t * sum_k w_k(t) l~_t^(k)(v)). Under cross-orbit quant noise correlation rho << 1, error variance contracts as (1 + (K-1)*rho)/K * sigma^2 (~1/4 at K=4, +6 dB SNR).",
+      "roofline_byte_flop_vram_delta": "Weights: 0 B extra weights; dense/head read stays 1.00x (2.38 GB), MoE active union expands ~1.3x (~8 -> 11-14 unique experts/layer, +0.30 GB/step). State: 3 extra streams = 3 * (60 MiB FP32 GDN [or 30 MiB BFP15-64B] + 20 KiB/tok * ctx) = +0.42 GiB @ 4K (0.33 GiB w/ BFP15). Latency delta: +4-8% on sm_121 (273 GB/s, deep under 440 FLOPs/B ridge), +7-14% on sm_120 (300 W). Fits 3090_24gb alongside 16.14 GiB EXL3-3090-v1.",
+      "concrete_stage2_gpu_test_plan": "Run ~2.5 min on server1 GPU 0/1 (<=300 W) using Qwen/Qwen4-35B-A3B-FP8 and 2.63 bpw EXL3-3090-v1 over 60 paired math/code items from scripts/frontier_b2_common.py (with alpha-renamed + clause-permuted variants), comparing B=1 greedy vs B=4 GAUGE-ORBIT. Measure KLD_net (vs eta_0=0.0071), n_10 flip count, cross-orbit logit-delta correlation rho, unique experts/layer, and B=4 step ms. PASS if 2.63 bpw n_10 drops >=35% and rho <= 0.65 with <=28% step latency delta; KILL if rho > 0.85, unique experts/layer > 22, or accuracy gain < +1.0%.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/engine.zig",
+        "TensorFold/zig/src/families/qwen4/lanes_adapter.zig",
+        "scripts/frontier_b3_stage2_gauge_orbit.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-27",
+      "name": "PARISI-REMC-SWAP",
+      "source_wave_or_origin": "Wave 2 Twin Convergence (W2-M2 + W2-U2)",
+      "lineage_attribution": "Twin independent convergence of Grok 4.7 xhigh (W2-M2 PARISI-REMC, docs/hourly_frontier/wave_02_grok47.md) and Opus 5.5 (W2-U2 REPLICA-SWAP, docs/hourly_frontier/wave_02_opus55.md), calibrated to Qwen4-35B-A3B 10-layer QSA + 30-layer GDN state.",
+      "target_silicon": "all",
+      "math_derivation": "Run M=5..8 parallel replicas across inverse-temperature ladder beta_a in {1.0, 0.71, 0.50, 0.36, 0.25} (alpha=1/beta). Track last-layer L2-normalized prompt residual overlap q_{ab} = h_a . h_b (Parisi overlap) and running mean NLL E_a. Every R=16 tokens, propose adjacent swap (a,b) strictly within high-overlap pure state q_{ab} >= 0.80 using Metropolis ratio min(1, exp((beta_a - beta_b)*(E_b - E_a))) and zero-copy exchange of QSA KV block-table pointers + GDN snapshot pointers (no KV data copy). Include suffix MH cut moves using cached log p(token) and Z_alpha = logsumexp(alpha*logits) per position.",
+      "roofline_byte_flop_vram_delta": "Weights: 0 B extra weights; batched M=5..8 reads 1.00x dense weights, ~2.2x MoE union. VRAM (Qwen4 10-layer QSA = 20,480 B/tok BF16): at 8K ctx, 8 KV streams = 1.25 GiB (0.625 GiB FP8) + 8 * 60 MiB FP32 GDN = 0.47 GiB (0.23 GiB BFP15) = <=1.72 GiB total state (fits 3090_24gb, sm_120, sm_121). Trades token budget for hard-reasoning pass@1 (+3-6 pp over matched-budget SC@16).",
+      "concrete_stage2_gpu_test_plan": "Run ~3 min on server1 GPU 0 (96 GiB, <=300 W) on 32 hard AIME/MATH-L5 problems (2K token cap) comparing SC@8 vs M=5 PARISI-REMC-SWAP at matched total generated tokens, plus negative control flipping sign inside Metropolis exp(). PASS if restricted swap beats SC@8 by >=+3.0% pass@1, swap acceptance is 8-60%, and sign-flip control drops accuracy; KILL if swap acceptance <5% or gain <=+1.0%.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/state.zig",
+        "TensorFold/zig/src/families/qwen4/engine.zig",
+        "scripts/frontier_b3_stage2_parisi_remc.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-28",
+      "name": "GOLAY-LEECH-24",
+      "source_wave_or_origin": "Wave 2 (W2-NEON-05)",
+      "lineage_attribution": "Gemini 4 Neon (W2-NEON-05 GOLAY-LEECH-24, docs/hourly_frontier/wave_02_neon.md), implementing Conway-Sloane even unimodular Leech lattice Lambda_24 coset decoding over EXL3 RHT-rotated tiles.",
+      "target_silicon": "3090_24gb",
+      "math_derivation": "Encode every 24-weight RHT-rotated tile v in Lambda_24 using 36 bits (1.500 bpw): 1-bit coset parity m (m=1 odd-dense {-3,-1,+1,+3}, m=0 even-sparse {-4,-2,0,+2,+4} with odd-coord +8e_i zero-mean fix), 12-bit Extended Binary Golay [24,12,8] codeword index g -> c in {0,1}^24, and 23 sign bits s_lo with s_23 = (popc(s_lo) ^ m) & 1 guaranteeing wt(s) === m (mod 2) and sum(v_i) === 4m (mod 8). Pack 8x24=192 weights into 9 uint32s + 1 FP8_E4M3 block scale = 1.5417 bpw all-in. Decode via 16 KiB SMEM uint32_t GOLAY_LUT[4096] + 3 INT32 ops (zero Viterbi state, +1.03 dB 24D Voronoi shaping gain).",
+      "roofline_byte_flop_vram_delta": "Routed MoE (32.212 B @ 1.5417 bpw): 5.781 GiB (6.208 GB); + FP8 dense/head/protected (2.42 GiB) = 8.20 GiB total (or ~7.0 GiB w/ NVFP4 dense) \u2014 fits 12/16/24 GiB cards with 15+ GiB free. Active MoE read/tok drops 1,007 MB -> 194.0 MB (-80.7% vs FP8, -41% vs 2.63 bpw EXL3). +18-26% raw decode tok/s on sm_121 (273 GB/s); 16 KiB SMEM LUT (7% of 228 KiB Blackwell SMEM).",
+      "concrete_stage2_gpu_test_plan": "Run ~2.5 min on server1 GPU 1 (<=300 W): encode L2, L15, L23, L39 routed experts (64/256 experts) of Qwen4-35B-A3B-FP8 at 1.542 bpw GOLAY-LEECH-24 inside LDLQ vs 1.625 bpw & 2.0 bpw EXL3 QTIP on 40-chunk KLD_net + 120-item McNemar + router Jaccard, plus microbench GOLAY_LUT GEMV bandwidth on [512, 2048]. PASS if 1.542 bpw beats 1.625 bpw EXL3 by >=20% KLD_net and kernel >=88% peak BW; KILL if clipping degrades KLD_net worse than 1.625 bpw EXL3.",
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "TensorFold/zig/kernels/cuda/qwen4_golay_leech24.cu",
+        "TensorFold/zig/src/families/qwen4/quant.zig",
+        "scripts/frontier_b3_stage2_golay_leech24.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-29",
+      "name": "BILINEAR-ANTIPHASE",
+      "source_wave_or_origin": "Wave 2 (W2-NEON-07)",
+      "lineage_attribution": "Gemini 4 Neon (W2-NEON-07 BILINEAR-ANTIPHASE, docs/hourly_frontier/wave_02_neon.md), composed atop MiaAI-Lab/exl3-fast-quant v1.1.0 (ce20cf69) id(H_data) grouping and FR-B1-Q12 shared_gu_in.",
+      "target_silicon": "all",
+      "math_derivation": "In SwiGLU (sigma(W_gate x) * W_up x), after quantizing W_gate -> W^_gate, the exact nonlinear gate-induced error is e_i(x) = (sigma(a^_i) - sigma(a_i)) * b_i. Minimize E[(e_i(x) + sigma(a^_i)*(w~_{up,i} - w_{up,i})^T x)^2] closed-form before quantizing W_up: w*_{up,i} = w_{up,i} - (H_i^{up} + lambda I)^{-1} E[sigma(a^_i) e_i(x) x], where H_i^{up} ~ s_bar_i^2 H_x reuses the shared gate||up Cholesky factor. Next, solve exact Wiener target W*_down = W_down E[h h^T] (E[h^ h^T] + lambda I)^{-1} using actual quantized activations h^. Apply bilinear Q->K anti-phase target W*_K = (E[q^ q^T] + lambda I)^{-1} E[q^ q^T] W_K for QSA/GDN.",
+      "roofline_byte_flop_vram_delta": "0 B extra VRAM, 0 B/tok traffic, 0 extra FLOPs, 0 kernel changes on sm_120, sm_121, and 3090_24gb. Pure converter-time pre-shift (+8% offline convert time on 1 GPU). Targets -28% SwiGLU block MSE and -22% KLD_net / -20% n_10 at 2.0-2.63 bpw.",
+      "concrete_stage2_gpu_test_plan": "Run ~2 min on server1 GPU 1 (<=300 W) using scripts/frontier_b2_2a_converters.py harness: quantize 40L x 64/256E Qwen4 routed experts (2.0 bpw & 2.5 bpw EXL3 mcg, shared_gu_in=True) with and without BILINEAR-ANTIPHASE on disjoint 40-chunk KLD_net (eta_0=0.0071), STT%, McNemar n_10, and Mia proxy_err/out_S. PASS if held-out SwiGLU MSE drops >=28%, KLD_net drops >=22%, and n_10 drops >=20%; KILL if calibration overfit drops held-out MSE gain <8%.",
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "scripts/frontier_b3_stage2_bilinear_antiphase.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-30",
+      "name": "CO-ROUTE-LDLQ",
+      "source_wave_or_origin": "Wave 2 (W2-Q1 Opus 5.5)",
+      "lineage_attribution": "Opus 5.5 (W2-Q1 CO-ROUTE LDLQ, docs/hourly_frontier/wave_02_opus55.md) \u2014 cross-expert OBS/LDLQ update across co-routed MoE down_proj (distinct from killed intra-matrix 2-pass LDLQ).",
+      "target_silicon": "all",
+      "math_derivation": "For MoE down_proj y = sum_{e in S(x)} g_e W_e h_e, quantization errors Delta_e incur total loss L = sum_e tr(Delta_e H_{ee} Delta_e^T) + sum_{a!=b} tr(Delta_a H_{ab} Delta_b^T), with cross-expert Hessian H_{ab} = E[g_a g_b h_a h_b^T * 1{a,b in S}]. Order the 256 experts per layer by descending route frequency. After quantizing expert a (Delta_a = W^_a - W_a), absorb its error into unquantized co-routed neighbors b via exact least-squares OBS update W_b <- W_b - Delta_a H_{ab} (H_{bb} + lambda I)^{-1} for top-2048 co-routed pairs (>0.5% co-route freq).",
+      "roofline_byte_flop_vram_delta": "0 B runtime VRAM, 0 B/tok traffic, 0 kernel changes on sm_120/sm_121/3090_24gb. Offline converter adds <=2 GiB host RAM per layer for 512x512 H_{ab} blocks. Targets >=12% lower down_proj MSE (~0.3-0.5 bpw equivalent = ~-0.35 GiB at fixed quality on 10.74 B down_proj params).",
+      "concrete_stage2_gpu_test_plan": "Run ~2 min on server1 GPU 1 (<=300 W): Step 0 histograms top-8 co-routing frequencies over 256K tokens (kill immediately if top-2048 pair mass <0.2%); Step 1 quantizes L12 & L24 all 256 down_proj at 2.0 bpw EXL3 independent vs CO-ROUTE-LDLQ and evaluates held-out MoE-layer MSE, 40-chunk KLD_net, and n_10. PASS if MoE down_proj output MSE drops >=12% held-out; KILL if <5%.",
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "scripts/frontier_b3_stage2_coroute_ldlq.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-31",
+      "name": "HERMITIAN-A",
+      "source_wave_or_origin": "Wave 2 (W2-Q1 Grok 4.7)",
+      "lineage_attribution": "Grok 4.7 xhigh (W2-Q1 HERMITIAN-A, docs/hourly_frontier/wave_02_grok47.md) \u2014 Construction-A lattice from q=4 Hermitian algebraic-geometry curve y^4 + y = x^5 over F_4, sized to Qwen4-35B-A3B.",
+      "target_silicon": "3090_24gb",
+      "math_derivation": "Use the [64, 48, 11] Hermitian one-point code C over F_4 (n=64 rational places on y^4+y=x^5, genus g=6, pole order m=53, k=48, unique decode radius 5). Form Construction-A lattice Lambda = C + 4*Z^64 identifying F_4 with {0,1,2,3}. For 64-weight tile w, set sigma = rms(w), z = round(2*w/sigma), decode (z mod 4) to nearest c in C via Sakata / information-set decoding, and reconstruct lambda = c + 4*floor(z/4) coset-adjusted. Store 48 F_4 symbols (96 bits) + 1 FP8 scale per 32 tiles (0.25 b/tile) = 1.504 bpw.",
+      "roofline_byte_flop_vram_delta": "Routed MoE (32.212 B @ 1.504 bpw) = 5.640 GiB (6.056 GB); whole 35.04 B text backbone = 6.135 GiB (fits 8-12 GiB cards). Active MoE reads = 189.2 MB/tok (total active @ 1.504 bpw + FP8 dense/head = 2.13 GB/tok -> sm_120 715 tok/s, sm_121 110 tok/s BW floor). Note: production Sakata curve decoder ALU risk on GPU.",
+      "concrete_stage2_gpu_test_plan": "Run ~2 min on server1 GPU 1 (<=300 W): dump 500 real Qwen4 length-64 RHT expert tiles (L3, L19, L35), decode via 300 information sets (48x48 F_4 solves) vs random F_4 [64,48] negative control and uniform 1.504 bpw scalar quantizer, then splice 16 quantized experts into L23 for 40-chunk KLD_net. PASS if Hermitian MSE <= 0.85x scalar AND <= 0.90x random F_4 code AND splice delta-KLD <= 0.02; KILL otherwise.",
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "TensorFold/zig/src/families/qwen4/quant.zig",
+        "scripts/frontier_b3_stage2_hermitian_a.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-32",
+      "name": "COLD-SPAN",
+      "source_wave_or_origin": "Wave 2 (W2-Q2 Grok 4.7)",
+      "lineage_attribution": "Grok 4.7 xhigh (W2-Q2 COLD-SPAN, docs/hourly_frontier/wave_02_grok47.md), sized to Qwen4-35B-A3B 256-expert [512,2048] matrices.",
+      "target_silicon": "3090_24gb",
+      "math_derivation": "Partition each expert matrix into stripes M in R^{64x8} (eight 64-element tiles). Freeze the two highest-L2-norm tiles (a, b) and form cold submatrix A in R^{64x6} from the remaining 6 tiles. Solve least squares lambda* = argmin ||A lambda - M_{:,a}||_2, mu* = argmin ||A mu - M_{:,b}||_2; quantize the 12 coefficients to 4 bits each (48 bits/stripe = 0.09375 bpw) and reconstruct hot tiles on the fly as A lambda_q, A mu_q. Store only the 6 cold tiles at r_0=1.60 bpw (1-bit fallback flag per stripe if cos < 0.90). Average rate = (6/8)*1.60 + 0.094 = 1.294 bpw.",
+      "roofline_byte_flop_vram_delta": "Routed MoE (32.212 B @ 1.294 bpw) = 4.853 GiB (5.210 GB); active MoE read = 162.8 MB/tok (-83.8% vs FP8). Fits full Qwen4 text backbone + 128K KV inside <=10 GiB VRAM. Adds 64x6 matvec per stripe during unpack.",
+      "concrete_stage2_gpu_test_plan": "Run ~1.5 min on server1 GPU 1 (<=300 W): evaluate 200 real Qwen4 expert stripes across L2, L16, L32 against random 64x6 negative control; splice 16 quantized experts into L16 and measure 40-chunk KLD_net. PASS if mean hot-tile cosine >=0.92, fallback rate <=25%, random control cosine <0.50, and splice delta-KLD <=0.02; KILL if fallback >25% or random cosine >=0.50.",
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "TensorFold/zig/src/families/qwen4/quant.zig",
+        "scripts/frontier_b3_stage2_cold_span.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-33",
+      "name": "CECH-REPAIR",
+      "source_wave_or_origin": "Wave 2 (W2-M1 Grok 4.7)",
+      "lineage_attribution": "Grok 4.7 xhigh (W2-M1 \u010cECH-REPAIR, docs/hourly_frontier/wave_02_grok47.md) \u2014 sheaf-coboundary Horn-closure gluing across multi-sample reasoning traces.",
+      "target_silicon": "all",
+      "math_derivation": "Given N=4..8 sampled reasoning traces, extract typed symbolic claims A_i in finite language {eq(v,z), lin(coeffs,b), def(name,hash), assert(id,bit)} and compute deductive stalk closure F(U_i) = cl_R(A_i) under unit propagation + field axioms. Define overlap language L_{ij} and cocycle g_{ij} = F(U_i)|_{L_{ij}} symdiff F(U_j)|_{L_{ij}}, coboundary (delta f)_{ij} = S_i|_{L_{ij}} symdiff S_j|_{L_{ij}}. Search all 2^N sample subsets (<=256 closures) for a consistent global section S = cl_R(S) with delta=0 dropping fewest samples (tie-break max |S|), recovering forced answers missed by plurality.",
+      "roofline_byte_flop_vram_delta": "0 B GPU VRAM, 0 B model weight/KV overhead; host CPU solves 256 Horn closures in <1 ms per prompt (identical across sm_120, sm_121, 3090_24gb). Reuses N=4 batch sampling.",
+      "concrete_stage2_gpu_test_plan": "Run ~2 min on server1 GPU 0 (<=300 W) generating N=4 T=0.7 traces on 40 multi-step arithmetic/algebra items (scripts/frontier_b2_common.py math+fork extensions) with Qwen4-35B-A3B-FP8 and 2.63 bpw EXL3-3090-v1, comparing plurality vote vs CECH-REPAIR vs atom-permuted negative control. PASS if repaired accuracy >= plurality + 5 pp with >=5 minority-rescued items and permuted control <= plurality; KILL otherwise.",
+      "target_files": [
+        "scripts/frontier_b3_stage2_cech_repair.py",
+        "TensorFold/zig/src/families/qwen4/lanes_adapter.zig"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-34",
+      "name": "E-TELEPORT",
+      "source_wave_or_origin": "Wave 2 (W2-M3 Grok 4.7)",
+      "lineage_attribution": "Grok 4.7 xhigh (W2-M3 E-TELEPORT, docs/hourly_frontier/wave_02_grok47.md) \u2014 Downey-Sethi-Tarjan congruence closure e-graph suffix teleportation on host decode cursor.",
+      "target_silicon": "all",
+      "math_derivation": "Maintain an online e-graph over parsed AST expressions at the decode cursor using Horn rewrite axioms (x+0->x, x*1->x, x*0->0, x-x->0, associativity, x*2->x<<1 on checked ints, boolean identities, !!x->x) with memoized min-token-cost extract c(n). Whenever the cursor e-class's unique min-cost extract t extends the committed token prefix with unemitted suffix length >=2, emit the forced suffix immediately without GPU forward passes; next GPU step verifies congruence and rolls back on contradiction (<=1 rollback/span).",
+      "roofline_byte_flop_vram_delta": "0 B GPU VRAM; each forced token saves 100% of active GPU reads (3.387-5.640 GB FP8 / 2.695 GB EXL3). At forced fraction phi=0.12 on code spans, net code decode speed scales by 1/(1-phi) = 1.136x and GPU J/tok drops 12% under sm_120 300 W cap. Host e-graph cost ~O(1) amortized/tok.",
+      "concrete_stage2_gpu_test_plan": "Run ~2 min on server1 GPU 0 (<=300 W): evaluate Qwen4-35B-A3B-FP8 on 50 coding/refactoring prompts (from agentic_copy_bench + Python tasks), greedy decode with E-TELEPORT on vs off vs empty-axiom negative control. PASS if forced token fraction phi >= 0.12, pass@1 drop <= 1.0 pp, and empty-axiom control yields phi == 0; KILL if phi < 0.05 or pass@1 drops > 2.0 pp.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/lanes_adapter.zig",
+        "scripts/frontier_b3_stage2_e_teleport.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-35",
+      "name": "SYZYGY-RREF",
+      "source_wave_or_origin": "Wave 2 (W2-M4 Grok 4.7)",
+      "lineage_attribution": "Grok 4.7 xhigh (W2-M4 SYZYGY-RREF, docs/hourly_frontier/wave_02_grok47.md) \u2014 fraction-free Bareiss integer/rational RREF over emitted constraints and affine tool errors.",
+      "target_silicon": "all",
+      "math_derivation": "Extract linear equalities a.x = b (a in Z^n, b in Z) from generated equations and affine tool errors (shape/range/offset constraints) into an augmented rational matrix over Q. Compute exact RREF via fraction-free Bareiss elimination (zero floating-point drift). When a pivot reduces to determined integer x_i = c (nullspace dim 0 on that var), auto-fill decimal tokens of c skipping forward passes; when a row reduces to 0 = 1, trace pivot journal to the conflicting source span, rewind KV/GDN state, and mask the offending continuation once.",
+      "roofline_byte_flop_vram_delta": "0 B GPU VRAM; host O(n^3) Bareiss RREF on n <= 16 vars (< 50 us). Each filled d-digit integer saves d full GPU forwards (100% weight+KV bandwidth saved on filled tokens) and eliminates algebraic cascade n_10 errors.",
+      "concrete_stage2_gpu_test_plan": "Run ~2 min on server1 GPU 0 (<=300 W): run 30 2x2/3x3 integer linear word problems + 10 affine tool-error injection traces on 2.63 bpw EXL3-3090-v1 vs coefficient-permuted negative control. PASS if >=90% determined vars are filled, 0 incorrect fills, accuracy >= greedy + 10 pp, >=8/10 tool rewinds land within +-2 tokens, and permuted control drops >=10 pp; KILL on any incorrect fill.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/lanes_adapter.zig",
+        "scripts/frontier_b3_stage2_syzygy_rref.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-36",
+      "name": "COSTATE-R1",
+      "source_wave_or_origin": "Wave 2 (W2-Z1 Grok 4.7)",
+      "lineage_attribution": "Grok 4.7 xhigh (W2-Z1 COSTATE-R1, docs/hourly_frontier/wave_02_grok47.md), sized to Qwen4-35B-A3B 40 layers (H=2048) after RMSNorm.",
+      "target_silicon": "all",
+      "math_derivation": "On calibration tokens x, collect quantized residual h_l(x) in R^2048 and teacher discrepancy delta_l(x) = h_l^{FP8}(x) - h_l^q(x). Form C_{hh} = H^T H + eps I (eps = 1e-3 tr(H^T H)/2048) and C_{delta h} = D^T H, solve linear drift map B = C_{delta h} C_{hh}^{-1}, and extract top-1 SVD component B ~ sigma u v^T. Apply token-conditional rank-1 control h <- h + (v^T h) * (sigma u) after layer l before the next RMSNorm (beating static bias controls).",
+      "roofline_byte_flop_vram_delta": "VRAM (40 layers, FP16): 2 * 40 * 2048 * 2 B = 327,680 B (320 KiB total). Compute: 2 * 40 * 2048 = 163,840 FLOPs/tok (<0.003% of 6.6 GFLOPs active). Bandwidth delta < 0.01%. Identical across sm_120, sm_121, 3090_24gb.",
+      "concrete_stage2_gpu_test_plan": "Run ~1.5 min on server1 GPU 1 (<=300 W) on 2.0-2.5 bpw EXL3 Qwen4 (40L x 64/256E): calibrate (v, sigma*u) on 32 disjoint chunks, evaluate on 40-chunk KLD_net (eta_0=0.0071), 120-item McNemar n_10, constant-bias control K_b, and sign-flipped -(sigma*u) negative control. PASS if KLD_net_1 <= 0.5*KLD_net_0 AND <= 0.7*KLD_net_bias with >=30% n_10 drop and sign-flip > KLD_net_0; KILL otherwise.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/model.zig",
+        "scripts/frontier_b3_stage2_costate_r1.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-37",
+      "name": "MAXVOL-ID",
+      "source_wave_or_origin": "Wave 2 (W2-P2 Grok 4.7)",
+      "lineage_attribution": "Grok 4.7 xhigh (W2-P2 MAXVOL-ID, docs/hourly_frontier/wave_02_grok47.md) \u2014 Goreinov-Tyrtyshnikov maximum-volume row interpolative decomposition with holdout gate for Qwen4 prefill.",
+      "target_silicon": "sm_120",
+      "math_derivation": "For prefill activation batch X in R^{n x d} (d=2048) at dense/MoE input, pretest uniqueness via 8xd Gaussian hash (if unique/n > 0.85, bypass). Otherwise compute row-ID via maxvol selecting r <= 0.70 n anchor rows J with bounded interpolation matrix T in R^{n x r} (|T_{ij}| <= 1) so X ~ T X_{J,:} and X W ~ T (X_{J,:} W). Gate acceptance per layer on 32 holdout rows: accept only if ||X_hold - T_hold X_J||_F / ||X_hold||_F <= 1e-2.",
+      "roofline_byte_flop_vram_delta": "Accepted layer scales GEMM FLOPs by r/n (plus n*r*m scatter << (n-r)*d*m saved for d=2048, m=512). At n=8192, r=0.6n=4915: transient T = 76.8 MiB FP16 (freed per layer). Saves >=15% MLP prefill FLOPs under sm_120 300 W TDP cap (and activation bytes on sm_121).",
+      "concrete_stage2_gpu_test_plan": "Run ~2 min on server1 GPU 1 (<=300 W): test 4096-token real code/JSON prefill on Qwen4-35B-A3B-FP8 across all 40 layers with holdout gate (<=1e-2 rel error, r/n <= 0.70) vs forced r=0.3n un-gated negative control, measuring MLP FLOP proxy cut and 32-token greedy parity. PASS if MLP FLOPs drop >=15% with 0/32 greedy token mismatches and negative control fails parity; KILL if FLOP cut <15% or any greedy mismatch.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/cuda_gpu.zig",
+        "scripts/frontier_b3_stage2_maxvol_id.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-38",
+      "name": "BWT-CONE",
+      "source_wave_or_origin": "Wave 2 (W2-C1 Grok 4.7)",
+      "lineage_attribution": "Grok 4.7 xhigh (W2-C1 BWT-CONE, docs/hourly_frontier/wave_02_grok47.md) \u2014 FM-index wavelet-tree backward search for exact 2M-4M lexical needles, sized to Qwen4 vocab=248,320 and 10L QSA KV.",
+      "target_silicon": "all",
+      "math_derivation": "Build a host-side FM-index (BWT L, C array, wavelet tree over sigma=248,320 with SA sample stride 32) on token stream s[0..n) in O(n). At query time, scan question n-grams m=8 (fallback 6, 4) via O(m log sigma) backward search to pick probe = argmin_P |SA_interval(P)|, locate <=4 hit positions, extract +-128 token windows (<=1,024 tokens total), and run standard Qwen4 forward only on concatenated windows + question.",
+      "roofline_byte_flop_vram_delta": "At n=2M (4M) tokens: wavelet tree ~4.5 MiB (9 MiB) + SA samples 0.25 MiB (0.5 MiB) -> <16 MiB (<32 MiB) host RAM. Active GPU KV for 4x256=1,024 tokens across Qwen4's 10 QSA layers = 20.0 MiB BF16 (vs 40.0 GiB @ 2M = 0.05% KV VRAM). Peak incremental VRAM < 0.25 GiB on 3090_24gb, sm_120, sm_121.",
+      "concrete_stage2_gpu_test_plan": "Run ~2 min on server1 GPU 0 (<=300 W): build FM-index inside timer on 128K-256K real haystack + 20 planted exact lexical needles, comparing full-context Qwen4-35B-A3B-FP8 vs BWT-CONE vs reversed-probe negative control. PASS if >=19/20 match full-context answers, peak KV <=2% of full KV, and reversed-probe accuracy <50%; KILL if <19/20 match or locate fails.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/ple.zig",
+        "scripts/frontier_b3_stage2_bwt_cone.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-39",
+      "name": "DISAGREEMENT-PROBES",
+      "source_wave_or_origin": "Wave 2 (W2-M01 Astra 6.2)",
+      "lineage_attribution": "Astra 6.2 (W2-M01 Disagreement Probes, docs/hourly_frontier/wave_02_astra62.md), applying Generalized Binary Search (Nowak arXiv:0910.4397) to Qwen4 agentic tool calling.",
+      "target_silicon": "all",
+      "math_derivation": "Given <=8 candidate diagnoses with priors w_i and <=16 deterministic read-only diagnostic probes a with estimated tool latency t_a, have the model emit a compact 1-byte/cell outcome matrix M_{ia} in {0,1,2,3,abstain}. Define disagreement indicator d_{ija} = 1 iff hypotheses i,j both commit and predict distinct outcomes on probe a. Select optimal probe a* = argmax_a (sum_{i<j} w_i w_j d_{ija}) / t_a, execute once, prune contradicted hypotheses (keep abstentions), and renormalize until unique diagnosis or fallback.",
+      "roofline_byte_flop_vram_delta": "0 B persistent device VRAM, 224 B host prediction/weights/latency table. Cuts diagnostic tool round trips by >=25% and wall time per verified bug fix by >=15% on sm_120, sm_121, and 3090_24gb (charging hypothesis generation tokens honestly).",
+      "concrete_stage2_gpu_test_plan": "Run ~2.5 min on server1 GPU 0 (<=300 W): evaluate Qwen4-35B-A3B-FP8 on 32 seeded parser/config/pipeline fault-diagnosis tasks (incl. 4 where all initial hypotheses are wrong), comparing ordinary tool use vs cheapest-probe-first vs DISAGREEMENT-PROBES at equal token/wall cap. PASS if >=+3 more faults fixed, <=75% tool calls, and <=85% wall time per correct repair; KILL otherwise.",
+      "target_files": [
+        "scripts/agentic_copy_bench.py",
+        "scripts/frontier_b3_stage2_disagreement_probes.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-40",
+      "name": "ZIPPEL-STEP",
+      "source_wave_or_origin": "Wave 2 (W2-U1 Opus 5.5)",
+      "lineage_attribution": "Opus 5.5 (W2-U1 ZIPPEL-STEP, docs/hourly_frontier/wave_02_opus55.md) \u2014 sampler-embedded Schwartz-Zippel polynomial identity verifier with Qwen4 GDN/KV rollback.",
+      "target_silicon": "all",
+      "math_derivation": "In math/algebraic CoT generation, detect step boundaries (\\n, =, \\\\, $$) via lightweight Pratt parser emitting rational ASTs E_i, E_{i+1}. Evaluate both ASTs at r=2 random points x in F_p^n (p = 2^61 - 1; exact big-rational for variable-free steps; substitution for root claims). False-accept bound <= (deg/p)^2 ~ 10^-34. On mismatch, rollback KV length + restore 60 MiB FP32 (30 MiB BFP15-64B) GDN state snapshot, ban rejected step prefix via trie mask, and resample up to 3 retries at T=0.7.",
+      "roofline_byte_flop_vram_delta": "VRAM: 4 recent snapshots = 240 MiB (FP32 GDN) / 120 MiB (BFP15-64B). Snapshot copy latency: ~34 us on sm_120 (1,792 GB/s), ~0.22 ms on sm_121 (273 GB/s) \u2014 <1% wall overhead at 1 step / 30 tokens. CPU Pratt parse: 5-50 us. Cuts quantized algebra/math n_10 slips (+2.5-8 pp on MATH-L4/5).",
+      "concrete_stage2_gpu_test_plan": "Run ~3 min on server1 GPU 1 (<=300 W) on 2.63 bpw EXL3-3090-v1 across 64 MATH-L4/5 & AIME algebra items (2K cap, batched) with ZIPPEL-STEP on vs off, plus hand/automated audit of rejected steps against SymPy exact equivalence. PASS if accuracy rises >=+2.5 pp, token ratio <=1.20x, checker coverage >=25% of algebraic steps, and 0 false rejects; KILL if gain <+1.0 pp or any false reject.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/state.zig",
+        "TensorFold/zig/src/families/qwen4/lanes_adapter.zig",
+        "scripts/frontier_b3_stage2_zippel_step.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-41",
+      "name": "STATE-DIFF-INDEX",
+      "source_wave_or_origin": "Wave 2 (W2-L1 Opus 5.5)",
+      "lineage_attribution": "Opus 5.5 (W2-L1 STATE-DIFF INDEX, docs/hourly_frontier/wave_02_opus55.md) \u2014 using GDN span write matrices as a zero-parameter semantic retrieval index for Qwen4 QSA.",
+      "target_silicon": "all",
+      "math_derivation": "Over each span j of B=2048 tokens in the 3 GDN layers immediately preceding the 3 deepest QSA layers (L30, L34, L38 -> 3 x 32 heads = 96 heads, d=128), collect the undecayed Chunk-WY local write matrix D_j = sum_{t in j} beta_t v_t k_t^T in R^{128x128} already computed in prefill. Store rank-8 truncated SVD R_j Sigma_j (192 KiB/span). At decode step t, score spans via exact Frobenius readout ||D_j q|| ~ ||Sigma_j R_j^T q_t^{GDN}|| (optional offline ridge map from QSA q to GDN k) and feed top-m=8 spans + 8K local window + sinks to exact QSA.",
+      "roofline_byte_flop_vram_delta": "Index VRAM: 192 KiB/span = 96 MiB @ 2M tokens (192 MiB @ 4M tokens). Scoring cost: ~48 M MACs/tok (<0.03 ms sm_120, <0.4 ms sm_121). Attended KV/tok: (8*2048 + 8192) * 20,480 B = 480 MiB BF16 (240 MiB FP8) across 10 QSA layers (replaces 40 GiB scan @ 2M).",
+      "concrete_stage2_gpu_test_plan": "Run ~2.5 min on server1 GPU 0 (<=300 W): evaluate Qwen4-35B-A3B-FP8 on 128K-512K RULER MK-3 / Multi-Value needles comparing Quest min/max bounds vs STATE-DIFF-INDEX at matched 192 KiB/span index memory. PASS if needle-span recall@8 >=99% and NIAH accuracy within 1.0 pp of full attention while beating Quest; KILL if recall <95% or <= Quest.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/cuda_gdn.zig",
+        "TensorFold/zig/src/families/qwen4/cuda_attention.zig",
+        "scripts/frontier_b3_stage2_state_diff_index.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-42",
+      "name": "CHEAPEST-EXACT-GATHER",
+      "source_wave_or_origin": "Wave 2 (W2-C02 Astra 6.2)",
+      "lineage_attribution": "Astra 6.2 (W2-C02 Cheapest Exact Gather, docs/hourly_frontier/wave_02_astra62.md), calibrated to Qwen4 QSA 2,048-token (512-block) host-paged KV transfers.",
+      "target_silicon": "3090_24gb",
+      "math_derivation": "Given sorted distinct selected token positions p_1 < ... < p_m (m <= 2048) per QSA layer with inverse slot permutation, and platform-calibrated transfer cost c(len) for aligned byte span (record b = 2,048 B/tok/layer BF16 or 1,024 B FP8), solve 1D interval-covering DP: D_j = min_{i<=j} [D_{i-1} + c(alignedBytes(p_i, p_j, b))] subject to span <= scratch buffer cap. Backtrack optimal coalesced host->GPU DMA spans, transfer, and scatter to original reduction slots (exact 0-bit output change).",
+      "roofline_byte_flop_vram_delta": "Required logical QSA payload (10L x 2048 tok): 40.0 MiB BF16 (20.0 MiB FP8) per token (vs 40 GiB @ 2M). Scratch: 4 MiB slot buffer + 8 MiB transfer staging + 32 KiB DP table (<12.1 MiB device scratch). Cuts PCIe DMA setup latency >=20% on 3090_24gb and sm_120 host-KV offloading.",
+      "concrete_stage2_gpu_test_plan": "Run ~1.5 min on server1 GPU 1 (<=300 W): replay real Qwen4 QSA Top-2048 selection traces from 256K Needle runs (plus synthetic uniform/clustered/adversarial gap traces) from pinned host memory, comparing direct per-token gather vs one-copy-per-run vs fixed-gap coalescing vs CHEAPEST-EXACT-GATHER DP. PASS if byte-identical attention output, >=20% lower p95 gather time on real traces, <=5% regression on adversarial gaps, and <=16 MiB scratch; KILL otherwise.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/cuda_attention.zig",
+        "TensorFold/zig/src/families/qwen4/state.zig",
+        "scripts/frontier_b3_stage2_cheapest_gather.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-43",
+      "name": "SGEA-SURPRISE-VAULT",
+      "source_wave_or_origin": "Wave 1 Twin Convergence (W1-NEON-09 + W1-C1 SGEA)",
+      "lineage_attribution": "Twin convergence of Gemini 4 Neon (W1-NEON-09 SURPRISE-VAULT, docs/hourly_frontier/wave_01_neon.md) and Grok 4.7 xhigh (W1-C1 SGEA, docs/hourly_frontier/wave_01_grok47.md), adapted to Qwen4 10-layer QSA + 30-layer GDN.",
+      "target_silicon": "all",
+      "math_derivation": "During prefill (zero extra pass), score each token t by combined Causal Innovation-Surprisal nu_t = -log p(x_t|x_{<t}) + lam_k ||k_t - Pi_local k_t||_2/||k_t||_2 + lam_g ||v_t - S_{t-1}^T k_t||_2/||v_t||_2. Retain top phi <= 4-6% highest-innovation tokens (+ dilated +-w window + sink/recent anchors) verbatim in Tier-0 BF16/FP8 Vault; compress remaining 94-96% haystack into B=4..8 Hadamard centroid + 1-bit sign residual (0.625-1.125 b/elem). Keep full 8 MiB uint32 token tape on host with Aho-Corasick cue-match miss fallback for exact prefix-recompute rescue.",
+      "roofline_byte_flop_vram_delta": "At 2M tokens (Qwen4 10L QSA = 40.0 GiB BF16): Tier-0 Vault (4% @ 1.125 B avg) = 0.90 GiB + Tier-1 Haystack (96% @ 0.625-1.125 b/elem) = 1.50-2.70 GiB -> 2.40-3.60 GiB TOTAL 2M KV (11x-17x compression, fits 3090_24gb!). Selected 2,048-tok QSA read drops 20.0 MiB -> ~5.5 MiB/tok (3.6x faster KV read).",
+      "concrete_stage2_gpu_test_plan": "Run ~2.5 min on server1 GPU 0 (<=300 W): evaluate 128K-256K haystacks with 50 cold synthetic + semantic needles on Qwen4-35B-A3B-FP8, comparing SGEA-SURPRISE-VAULT (phi=4%) vs random-4% Vault negative control vs uniform 1.5-bit KV. PASS if blind prefill needle capture >=94%, NIAH within <=1.0 pp of BF16, continuation KLD_net <=0.02, and Vault beats random control >=2x on capture; KILL if <85% capture.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/cuda_attention.zig",
+        "TensorFold/zig/src/families/qwen4/state.zig",
+        "scripts/frontier_b3_stage2_sgea_vault.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-44",
+      "name": "LIFT-KV",
+      "source_wave_or_origin": "Wave 2 (W2-C2 Grok 4.7)",
+      "lineage_attribution": "Grok 4.7 xhigh (W2-C2 LIFT-KV, docs/hourly_frontier/wave_02_grok47.md) \u2014 lossless integer LeGall 5/3 lifting wavelet transform on per-channel int16-quantized QSA KV.",
+      "target_silicon": "3090_24gb",
+      "math_derivation": "Scale each QSA K, V channel along the context axis by a per-channel FP16 scale and round to int16. Apply L=floor(log2 n) levels of exact integer-to-integer LeGall 5/3 lifting: d_i = odd_i - floor((even_i + even_{i+1})/2), s_i = even_i + floor((d_{i-1} + d_i)/4). Store coarsest band s plus sparse nonzero (pos, val) detail tuples. Reconstructing a random window [t, t+W) inverts only its 5/3 dependency cone via integer arithmetic (max abs error vs int16 == 0).",
+      "roofline_byte_flop_vram_delta": "Raw 10L QSA KV: 10.0 GiB @ 512K (40.0 GiB @ 2M). At 8x detail sparsity: 512K shrinks to 1.25 GiB (fits 3090_24gb effortlessly!), 2M shrinks to 5.00 GiB (fits 24 GiB w/ 16 GiB EXL3 weights!). Trades integer ALU for KV memory BW (especially favorable on sm_121 273 GB/s and 3090_24gb).",
+      "concrete_stage2_gpu_test_plan": "Run ~1.5 min on server1 GPU 1 (<=300 W): dump L11 & L35 QSA K/V from a real 32K Qwen4 prefill, quantize to per-channel int16, lift+invert vs time-shuffled negative control, and plug reconstructed KV back for 40-chunk KLD_net + NeedleKL. PASS if inversion error vs int16 == 0, compressed bytes <= 1/8 int16 (and shuffled >=4x larger), random 128-tok window reads <= 1/20 store, and NeedleKL <=0.015; KILL if details >1/2 int16.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/cuda_attention.zig",
+        "TensorFold/zig/kernels/cuda/flashnext_attn.cu",
+        "scripts/frontier_b3_stage2_lift_kv.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-45",
+      "name": "CONE-SUPERPOS",
+      "source_wave_or_origin": "Wave 1 (W1-NEON-01)",
+      "lineage_attribution": "Gemini 4 Neon (W1-NEON-01 CONE-SUPERPOS, docs/hourly_frontier/wave_01_neon.md) \u2014 exploiting Batch-1 orthogonality of 256 MoE experts via Voronoi routing-cone nullspace superposition.",
+      "target_silicon": "3090_24gb",
+      "math_derivation": "Experts (a, b) receive inputs from distinct Voronoi routing cones H_a, H_b with low effective rank inside R^2048. Pair 192 colder experts into 96 pairs via min-weight matching on co-activation + Tr(H_a H_b). Rotate b's cone into a's nullspace using fast WHT key Q_b = P_b diag(s_b) H_WHT (384 B/pair) aligning heavy diagonal modes of Q_b H_b Q_b^T onto smallest modes of H_a. Solve exact parallel-impedance Wiener superposition M*_{ab} = (W_a H_a + W~_b H~_b)(H_a + H~_b + eps I)^{-1} and EXL3 quantize M*_{ab} at 3.0 bpw under H_{ab} = H_a + H~_b.",
+      "roofline_byte_flop_vram_delta": "Full 2:1 gate+up (21.47 B -> 10.74 B) + 192->96 down (10.74 B -> 6.71 B) cuts routed params 32.21 B -> 17.45 B (-45.8%). At 3.0 bpw EXL3: MoE = 6.09 GiB + dense/head/protected = 2.45 GiB -> 8.54 GiB TOTAL (+ 1.97 MiB keys) \u2014 fits 12-16 GiB GPUs at 3.0 bpw fidelity! Co-activated pair (3%) reads M*_{ab} once.",
+      "concrete_stage2_gpu_test_plan": "Run ~2.5 min on server1 GPU 1 (<=300 W): on Qwen4 layers {5, 19, 33} (4,096 mixed cal tokens), accumulate per-expert H_e, optimize (P_b, s_b), form M*_{ab} at 3.0 bpw EXL3 vs 256 raw experts at 1.625 bpw EXL3 (equal VRAM), and measure per-expert activation MSE + 40-chunk KLD_net + n_10. PASS if held-out rel MSE < 0.035 on >=192/256 experts and 3.0 bpw CONE-SUPERPOS beats raw 1.625 bpw by >=35% lower KLD_net; KILL if r_eff(H_e) > 900 or rel MSE > 0.08.",
+      "target_files": [
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "TensorFold/zig/src/families/qwen4/quant.zig",
+        "scripts/frontier_b3_stage2_cone_superpos.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-46",
+      "name": "DEPTH-SD",
+      "source_wave_or_origin": "Wave 1 (W1-NEON-03)",
+      "lineage_attribution": "Gemini 4 Neon (W1-NEON-03 DEPTH-SD, docs/hourly_frontier/wave_01_neon.md), specialized to Qwen4-35B-A3B 40-layer 4-stream (8192-wide) Hyper-Connection residual highway (distinct from killed lag-24 temporal NEON-06 and Batch-2 FR-B2-21 E23).",
+      "target_silicon": "all",
+      "math_derivation": "Treat Qwen4's 4-stream HC residual H_l in R^{8192 x N} as a depth-axis integrator. During sequential layer-by-layer quantization (l = 0..39), propagate actual quantized layers 0..l-1 to capture exact accumulated residual error E_l = H~_l - H*_l. Before quantizing layer l's output writers W_out^(l) (GDN out_proj, QSA o_proj, shared down_proj), apply Tikhonov-bounded anti-phase pre-compensation Delta W_out^(l) = -eta_l (E_l Z~_l^T)(Z~_l Z~_l^T + lam_l I)^{-1} (||Delta W||_F <= 0.08 ||W||_F, eta_l=0.75 interior, 1.0 final 4L), turning error propagation into damped high-pass (1 - (1-eta) z_l^{-1}) and capping drift at O(1) vs O(L).",
+      "roofline_byte_flop_vram_delta": "0 B extra VRAM, 0 B/tok traffic, 0 extra FLOPs, 0 kernel changes on all targets (sm_120, sm_121, 3090_24gb). Offline conversion adds 1 sequential cal pass + 40 small Cholesky solves (~20 s). Targets -20-35% KLD_net and -30-50% n_10 at 2.0-2.63 bpw.",
+      "concrete_stage2_gpu_test_plan": "Run ~2.5 min on server1 GPU 1 (<=300 W): on 2.5 bpw EXL3 Qwen4 (40L x 64/256E + 4b dense proxy), compare sequential EXL3 vs DEPTH-SD (eta=0.75/1.0, disjoint 4,096 cal vs 40-chunk eval + 120 McNemar). PASS if held-out ||E_39||_F^2 drops >=20%, KLD_net drops >=15%, n_10 drops strictly, and KLD_heldout/KLD_cal < 1.15; KILL if KLD_net improves <5% or overfits.",
+      "target_files": [
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "scripts/frontier_b3_stage2_depth_sd.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-47",
+      "name": "RICHARDSON-BKSC",
+      "source_wave_or_origin": "Wave 1 Synthesis (OPUS-W1-03 + W1-Z1 BKSC)",
+      "lineage_attribution": "Synthesis of Opus 5.5 (OPUS-W1-03 RICHARDSON-BITS, docs/hourly_frontier/wave_01_opus55.md) and Grok 4.7 xhigh (W1-Z1 BKSC, docs/hourly_frontier/wave_01_grok47.md).",
+      "target_silicon": "all",
+      "math_derivation": "Combine two orthogonal boundary-token anti-drift levers targeting tokens with 0.3 < p_FP8(y_t) < 0.7 (fork set B): (1) Fit rank-8 Sylvester hidden-state residual adapters A_l B_l (A in R^{2048x8}, B in R^{8x2048}) via 4 ALS sweeps on rho_t = h^{FP8}_t - h^q_t over B across the 4 worst-KLD layers (h <- h + A_l B_l h, 256 KiB total); (2) In tangent-mode nested bit-plane decode (b=4 hi, b-2=2 lo sharing 1 weight fetch and hi's KV/GDN state), apply logit Richardson extrapolation l^ = l_hi + lam*(l_hi - l_lo) with lam fit on B (theoretical 1/(4^2 - 1) = 1/15) to cancel O(sigma_b^2) RMSNorm/SiLU bias.",
+      "roofline_byte_flop_vram_delta": "Weights/adapters: 256 KiB (4 layers rank-8 FP16) + <1 MiB tangent hidden buffer. Weight reads: 1.00x (shared nested trellis read). Compute: 2x FMA on active decode (+5% lat sm_121, +5-15% sm_120); BKSC alone adds 131K FLOPs/tok (<0.01%).",
+      "concrete_stage2_gpu_test_plan": "Run ~2 min on server1 GPU 1 (<=300 W): evaluate BKSC alone vs RICHARDSON-BITS vs combined RICHARDSON-BKSC on 40-chunk KLD_net (eta_0=0.0071), boundary-only KLD, non-boundary KLD, and 120 McNemar n_10 on 2.5 bpw EXL3, plus random-token-fit negative control for BKSC. PASS if combined KLD_net drops >=30% and n_10 >=25%, non-boundary KLD rises <=5%, fitted lam in [1/30, 2/15], and boundary-fit beats random-fit >=2x on B; KILL otherwise.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/model.zig",
+        "TensorFold/zig/src/families/qwen4/quant.zig",
+        "scripts/frontier_b3_stage2_richardson_bksc.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-48",
+      "name": "ENTROPY-FORK-CERT",
+      "source_wave_or_origin": "Wave 1 Synthesis (OPUS-W1-11 + W1-12)",
+      "lineage_attribution": "Synthesis of Opus 5.5 (OPUS-W1-11 FORK-AT-ENTROPY, docs/hourly_frontier/wave_01_opus55.md) and Astra 6.2 (W1-12 Answer-Mass Certificate, docs/hourly_frontier/wave_01_astra62.md), leveraging Qwen4 O(1) GDN state snapshots.",
+      "target_silicon": "all",
+      "math_derivation": "Trigger B=3 parallel branching only at 98th-percentile entropy saddle tokens (H_t > h*, ~2% of steps) by copying 60 MiB FP32 (30 MiB BFP15) GDN state + CoW KV pointers. Unroll up to L=8 lookahead tokens in one shared-weight B=3 pass scored by self-certainty s_b = -(1/L)*sum H(p_{t+k}). When evaluating bounded discrete answers/enums/tool choices, maintain outward-rounded terminal mass bins L_a and unresolved frontier mass U in a 1,024 B priority table; certify winner a immediately whenever L_a > max_{b!=a} L_b + U, retaining the winning branch's 8 lookahead tokens.",
+      "roofline_byte_flop_vram_delta": "VRAM: 3 * 60 MiB FP32 GDN (90 MiB w/ BFP15) + 1 KiB mass frontier table. At f=2% fork rate and kept L=8 lookahead tokens, batched B=3 reads 1.00x dense + ~1.5x unique MoE -> net decode wall overhead ~8% on both sm_120 & sm_121 while lifting Pass@1 +3-5 pp (or cutting bounded-tree expansions >=2x).",
+      "concrete_stage2_gpu_test_plan": "Run ~2.5 min on server1 GPU 0 (<=300 W): evaluate 64 hard math/tool-enum tasks on Qwen4-35B-A3B-FP8 and 2.63 bpw EXL3-3090-v1 comparing greedy B=1 vs exhaustive frontier vs ENTROPY-FORK-CERT (queue overflow mass strictly kept in U). PASS if 0 false certificates, >=48/64 bounded prompts certify in <=50% expansions, hard pass@1 >= +3 pp, and wall overhead <=12%; KILL on any false certificate or <=+1 pp gain.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/state.zig",
+        "TensorFold/zig/src/families/qwen4/engine.zig",
+        "scripts/frontier_b3_stage2_entropy_fork_cert.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-49",
+      "name": "PLE-JACOBIAN-PART-VQ",
+      "source_wave_or_origin": "Original Wave-3 / In-House",
+      "lineage_attribution": "100% original in-house Wave-3 synthesis (Qwen4-35B-A3B-Blackwell), exploiting config.json split_ngram_parts=128 and layers.1.ple.{key_proj,value_proj} downstream Jacobian structure (extending FR-B2-37/40).",
+      "target_silicon": "3090_24gb",
+      "math_derivation": "In Qwen4, the 20.5B host PLE table E in R^{10M x 2048} (split_ngram_parts=128 -> 128 x 16D sub-vectors) exclusively feeds layers.1.ple.{key_proj, value_proj, conv1d} rather than the raw residual stream. Compute exact 16x16 per-part input-Jacobian Gram matrices G_p = W_{key,p}^T W_{key,p} + W_{val,p}^T W_{val,p} (weighted by 10M-token Zipf prior f_n). Whiten each 16D part p by G_p^{1/2} and fit 2-stage residual vector quantization (2x8-bit codebooks of 256 centroids per part = 1.0 bpw, or 2x10-bit = 1.25 bpw) + FR-B2-37 top-2% Lyapunov outlier FP8 table. Because G_p aligns distortion with exact downstream ple_proj singular modes, 1.25-2.25 bpw matches isotropic 4-bit IQ4.",
+      "roofline_byte_flop_vram_delta": "Host/Unified PLE table drops 20.48 GiB (FP8) / 11.52 GiB (IQ4) -> 5.79 GiB (at 2.25 bpw incl. 2% FP8 vault + <128 MiB codebooks). Combined with 17.49 GiB ZOMBIE-B2-6 GPU weights = 23.28 GiB TOTAL model+PLE \u2014 fits entire Qwen4 + PLE + 128K KV inside 24 GiB RAM/VRAM or saves 14.7 GiB on sm_121 UMA; cuts host PCIe read 3.5x.",
+      "concrete_stage2_gpu_test_plan": "Run ~2 min on server1 GPU 1 (<=300 W) hooking layers.1.ple + ngm.forward on real Qwen4-35B-A3B-FP8 weights: compare isotropic 2-bit PLE (BASE-2B-PLE KLD_net=0.0823) and 4-bit IQ4 (KLD_net=0.0135) vs 2.25 bpw PLE-JACOBIAN-PART-VQ vs unweighted (G_p=I) 2.25 bpw VQ negative control on 40-chunk KLD_net (eta_0=0.0071), McNemar n_10, and router Jaccard. PASS if KLD_net <= 0.012, J >= 0.90, and G_p-weighted beats G_p=I by >=25% KLD_net; KILL if KLD_net > 0.025.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/ple.zig",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "scripts/frontier_b3_stage2_ple_jacobian_vq.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    },
+    {
+      "id": "FR-B3-50",
+      "name": "WHT-CREST-SIGN-GAUGE-EXL3",
+      "source_wave_or_origin": "Original Wave-3 / In-House",
+      "lineage_attribution": "100% original in-house Wave-3 synthesis (Qwen4-35B-A3B-Blackwell) atop MiaAI-Lab/exl3-fast-quant v1.1.0 (ce20cf69) and FR-B1-Q12/Q13, preserving 100% TensorFold EXL3 mcg bitstream compatibility (avoiding Mia's 4 kills).",
+      "target_silicon": "all",
+      "math_derivation": "EXL3/QTIP uses fixed random Rademacher sign vectors su in {+-1}^{d_in}, sv in {+-1}^{d_out} bracketing the 16/256-pt Walsh-Hadamard transform (W_tilde = diag(sv) H_WHT W H_WHT diag(su)) before 256D mcg trellis LDLQ. Random sv pairs high-energy HC/lm_head-aligned output channels into the same 16-weight tile, inflating tile crest factor (L_inf/L_2) and g_scale clipping. Run 3 fast coordinate-descent sweeps over sv (and shared_gu_in su) minimizing sum_tiles ||(W_tilde)_tile||_4^4 weighted by downstream HC/lm_head Fisher diagonal F_out BEFORE quantize_tiles() and LDLQ. Zero format change: optimized su, sv overwrite existing EXL3 header sign bits.",
+      "roofline_byte_flop_vram_delta": "0 B extra VRAM, 0 B/tok traffic, 0 extra runtime FLOPs, 0 kernel changes on sm_120, sm_121, 3090_24gb \u2014 100% bit-compatible with existing TensorFold EXL3 mcg kernels! Offline convert adds ~4 ms/expert (<10 s for 40L).",
+      "concrete_stage2_gpu_test_plan": "Run ~1.5 min on server1 GPU 1 (<=300 W) atop exl3-fast-quant ce20cf69: quantize 40L x 64/256E Qwen4 routed experts at 2.0 bpw & 2.63 bpw EXL3 mcg (shared_gu_in=True, post_ldlq_sv=True) with random (su,sv) vs crest+Fisher-optimized (su*,sv*), evaluating Mia proxy_err/out_S, 40-chunk KLD_net (eta_0=0.0071), STT%, and McNemar n_10. PASS if KLD_net drops >=10% at 2.0 bpw (or >=5% at 2.63 bpw) with proxy_err < baseline and 0 runtime delta; KILL if KLD_net moves <2%.",
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "scripts/frontier_b3_stage2_wht_crest_gauge.py"
+      ],
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)"
+    }
+  ]
+}

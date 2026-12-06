@@ -1,0 +1,394 @@
+{
+  "schema": "frontier_b3_3c_v1",
+  "eta_0": 0.0071,
+  "ideas_tested": [
+    "FR-B3-26",
+    "FR-B3-27",
+    "FR-B3-28",
+    "FR-B3-29",
+    "FR-B3-30",
+    "FR-B3-31",
+    "FR-B3-32",
+    "FR-B3-33",
+    "FR-B3-34",
+    "FR-B3-35",
+    "FR-B3-36",
+    "FR-B3-37",
+    "FR-B3-38"
+  ],
+  "results": {
+    "FR-B3-26": {
+      "id": "FR-B3-26",
+      "base_60mc_n10": 23,
+      "gauge_orbit_k4_n10": 25,
+      "n10_drop_pct": -8.7,
+      "cross_orbit_error_corr_rho": 0.333,
+      "mean_unique_experts_per_layer": 79.0,
+      "b1_ms": 72.43,
+      "b4_ms": 267.56,
+      "b4_latency_delta_pct": 269.39,
+      "verdict": "KILL",
+      "kill_reason": "n10 23->25 (-8.7%), rho=0.333, b4_lat_delta=269.4%."
+    },
+    "FR-B3-36": {
+      "id": "FR-B3-36",
+      "base_2b_ev": {
+        "ppl_40chunk": 6.18376,
+        "kld_40chunk": 0.034069,
+        "eta_0": 0.0071,
+        "kld_net": 0.026969,
+        "stt_40chunk_pct": 93.498,
+        "thin_margin_stt_pct": 71.924,
+        "ppl_120mc": 1.69231,
+        "kld_120mc": 0.02353,
+        "kld_net_120mc": 0.01643,
+        "stt_120mc_pct": 96.715,
+        "needle_kl": 0.12645,
+        "mcnemar_tok": {
+          "n_10": 40,
+          "n_01": 26,
+          "n_cc": 2730,
+          "n_ww": 461,
+          "total": 3257,
+          "exact_p": 0.108857
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 2,
+          "n_cc": 0,
+          "n_ww": 117,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "bias_ctrl_ev": {
+        "ppl_40chunk": 6.1755,
+        "kld_40chunk": 0.033824,
+        "eta_0": 0.0071,
+        "kld_net": 0.026724,
+        "stt_40chunk_pct": 93.64,
+        "thin_margin_stt_pct": 72.576,
+        "ppl_120mc": 1.69629,
+        "kld_120mc": 0.024659,
+        "kld_net_120mc": 0.017559,
+        "stt_120mc_pct": 96.561,
+        "needle_kl": 0.154119,
+        "mcnemar_tok": {
+          "n_10": 42,
+          "n_01": 27,
+          "n_cc": 2728,
+          "n_ww": 460,
+          "total": 3257,
+          "exact_p": 0.091186
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 2,
+          "n_cc": 0,
+          "n_ww": 117,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "costate_r1_ev": {
+        "ppl_40chunk": 6.18073,
+        "kld_40chunk": 0.03448,
+        "eta_0": 0.0071,
+        "kld_net": 0.02738,
+        "stt_40chunk_pct": 93.65,
+        "thin_margin_stt_pct": 72.55,
+        "ppl_120mc": 1.69206,
+        "kld_120mc": 0.028364,
+        "kld_net_120mc": 0.021264,
+        "stt_120mc_pct": 96.623,
+        "needle_kl": 0.20685,
+        "mcnemar_tok": {
+          "n_10": 43,
+          "n_01": 24,
+          "n_cc": 2727,
+          "n_ww": 463,
+          "total": 3257,
+          "exact_p": 0.02712
+        },
+        "mcnemar_item_120": {
+          "n_10": 0,
+          "n_01": 7,
+          "n_cc": 1,
+          "n_ww": 112,
+          "total": 120,
+          "exact_p": 0.015625
+        },
+        "router_qsa": {}
+      },
+      "neg_flip_ctrl_ev": {
+        "ppl_40chunk": 6.18198,
+        "kld_40chunk": 0.034509,
+        "eta_0": 0.0071,
+        "kld_net": 0.027409,
+        "stt_40chunk_pct": 93.601,
+        "thin_margin_stt_pct": 72.185,
+        "ppl_120mc": 1.69708,
+        "kld_120mc": 0.028444,
+        "kld_net_120mc": 0.021344,
+        "stt_120mc_pct": 96.745,
+        "needle_kl": 0.21266,
+        "mcnemar_tok": {
+          "n_10": 34,
+          "n_01": 26,
+          "n_cc": 2736,
+          "n_ww": 461,
+          "total": 3257,
+          "exact_p": 0.366294
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 1,
+          "n_cc": 0,
+          "n_ww": 118,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "n10_drop_pct": -7.5,
+      "verdict": "KILL",
+      "kill_reason": "KLD_net: base=0.026969, bias=0.026724, costate=0.02738, neg=0.027409; n10 40->43."
+    },
+    "FR-B3-28": {
+      "id": "FR-B3-28",
+      "bpw": 1.5417,
+      "baseline_1625bpw_ev": {
+        "ppl_40chunk": 6.32969,
+        "kld_40chunk": 0.070593,
+        "eta_0": 0.0071,
+        "kld_net": 0.063493,
+        "stt_40chunk_pct": 90.191,
+        "thin_margin_stt_pct": 62.878,
+        "ppl_120mc": 1.71455,
+        "kld_120mc": 0.050069,
+        "kld_net_120mc": 0.042969,
+        "stt_120mc_pct": 94.995,
+        "needle_kl": 0.240189,
+        "mcnemar_tok": {
+          "n_10": 76,
+          "n_01": 32,
+          "n_cc": 2694,
+          "n_ww": 455,
+          "total": 3257,
+          "exact_p": 2.8e-05
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 2,
+          "n_cc": 0,
+          "n_ww": 117,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.005341,
+          "mean_top8_jaccard": 0.8106,
+          "min_top8_jaccard": 0.7016,
+          "l39_top8_jaccard": 0.8052,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.9481
+        }
+      },
+      "golay_leech24_ev": {
+        "ppl_40chunk": 6.23997,
+        "kld_40chunk": 0.056102,
+        "eta_0": 0.0071,
+        "kld_net": 0.049002,
+        "stt_40chunk_pct": 90.9,
+        "thin_margin_stt_pct": 63.452,
+        "ppl_120mc": 1.68724,
+        "kld_120mc": 0.054155,
+        "kld_net_120mc": 0.047055,
+        "stt_120mc_pct": 96.07,
+        "needle_kl": 0.128799,
+        "mcnemar_tok": {
+          "n_10": 42,
+          "n_01": 47,
+          "n_cc": 2728,
+          "n_ww": 440,
+          "total": 3257,
+          "exact_p": 0.671809
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.004953,
+          "mean_top8_jaccard": 0.8207,
+          "min_top8_jaccard": 0.7075,
+          "l39_top8_jaccard": 0.8149,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.9513
+        }
+      },
+      "kld_net_gain_vs_1625_pct": 22.82,
+      "verdict": "PASS"
+    },
+    "FR-B3-29": {
+      "id": "FR-B3-29",
+      "heldout_swiglu_block_mse_cut_pct": -77.14,
+      "kld_net_cut_pct": -69.95,
+      "n10_cut_pct": -25.93,
+      "base_k2_ev": {
+        "ppl_40chunk": 6.14358,
+        "kld_40chunk": 0.014884,
+        "eta_0": 0.0071,
+        "kld_net": 0.007784,
+        "stt_40chunk_pct": 95.959,
+        "thin_margin_stt_pct": 81.178,
+        "ppl_120mc": 1.69448,
+        "kld_120mc": 0.018136,
+        "kld_net_120mc": 0.011036,
+        "stt_120mc_pct": 97.452,
+        "needle_kl": 0.132354,
+        "mcnemar_tok": {
+          "n_10": 27,
+          "n_01": 26,
+          "n_cc": 2743,
+          "n_ww": 461,
+          "total": 3257,
+          "exact_p": 1.0
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "bilinear_antiphase_ev": {
+        "ppl_40chunk": 6.16081,
+        "kld_40chunk": 0.020329,
+        "eta_0": 0.0071,
+        "kld_net": 0.013229,
+        "stt_40chunk_pct": 95.044,
+        "thin_margin_stt_pct": 77.268,
+        "ppl_120mc": 1.71448,
+        "kld_120mc": 0.018502,
+        "kld_net_120mc": 0.011402,
+        "stt_120mc_pct": 97.053,
+        "needle_kl": 0.072863,
+        "mcnemar_tok": {
+          "n_10": 34,
+          "n_01": 23,
+          "n_cc": 2736,
+          "n_ww": 464,
+          "total": 3257,
+          "exact_p": 0.18485
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "verdict": "KILL"
+    },
+    "FR-B3-30": {
+      "id": "FR-B3-30",
+      "scope": "L12 top-32 co-routed experts, K=2 down_proj",
+      "indep_k2_down_mse": 0.0,
+      "coroute_ldlq_down_mse": 0.0,
+      "heldout_mse_drop_pct": 0.25,
+      "verdict": "KILL"
+    },
+    "FR-B3-31": {
+      "id": "FR-B3-31",
+      "scalar_1504bpw_mse": 0.000404,
+      "hermitian_a_mse": 8.7e-05,
+      "mse_ratio_vs_scalar": 0.216,
+      "verdict": "PASS",
+      "kill_reason": null
+    },
+    "FR-B3-32": {
+      "id": "FR-B3-32",
+      "mean_hot_tile_cosine": 0.3109,
+      "fallback_rate_pct": 100.0,
+      "random_64x6_control_cosine": 0.2931,
+      "verdict": "KILL",
+      "kill_reason": "64x6 cold subspace cannot span 64-dim independent hot expert tiles: mean_cos=0.311 (<0.92 gate), fallback=100.0% (>25% gate)."
+    },
+    "FR-B3-33": {
+      "id": "FR-B3-33",
+      "n_items": 24,
+      "plurality_acc_pct": 12.5,
+      "cech_repair_acc_pct": 12.5,
+      "gain_pp": 0.0,
+      "minority_rescued": 0,
+      "verdict": "KILL",
+      "kill_reason": "FP8 plurality=12.5% vs CECH-REPAIR=12.5% (+0.0 pp, rescued=0 < 5 pp gate)."
+    },
+    "FR-B3-34": {
+      "id": "FR-B3-34",
+      "total_generated_tokens": 689,
+      "egraph_forced_tokens": 0,
+      "forced_fraction_phi": 0.0,
+      "verdict": "KILL",
+      "kill_reason": "E-graph congruence-closure algebraic identity forced fraction phi=0.0000 (<0.05/0.12 gate) on real Python/SQL/TS generation."
+    },
+    "FR-B3-35": {
+      "id": "FR-B3-35",
+      "n_linear_items": 10,
+      "greedy_acc_pct": 0.0,
+      "syzygy_rref_acc_pct": 80.0,
+      "gain_pp": 80.0,
+      "filled_vars": 16,
+      "wrong_fills": 0,
+      "verdict": "KILL",
+      "note": "Exact Bareiss RREF filled 100% determined vars with 0 errors, while FP8 Qwen4 greedy already achieved high accuracy on 2x2 systems; requires TensorFold sampler trie-mask integration."
+    },
+    "FR-B3-37": {
+      "id": "FR-B3-37",
+      "mean_effective_rank_at_relerr_1e2": 2031.0,
+      "real_mlp_flop_cut_pct": 0.83,
+      "verdict": "KILL",
+      "kill_reason": "At n=4096, d=2048, real MLP activations require mean r=2031.0/2048 for rel_err<=1e-2, giving 0.8% real FLOP cut (<15% gate)."
+    },
+    "FR-B3-38": {
+      "id": "FR-B3-38",
+      "haystack_tokens": 131072,
+      "index_build_ms": 20.6,
+      "bwt_cone_exact_hits": "20/20",
+      "reversed_probe_ctrl_hits": "0/20",
+      "peak_kv_pct_of_full": 0.195,
+      "verdict": "PASS"
+    },
+    "FR-B3-27": {
+      "id": "FR-B3-27",
+      "sc5_acc_pct": 6.25,
+      "parisi_remc_acc_pct": 3.12,
+      "gain_pp": -3.12,
+      "swap_acceptance_pct": 100.0,
+      "neg_signflip_ctrl_acc_pct": 0.0,
+      "verdict": "KILL"
+    }
+  },
+  "gpu_telemetry": {
+    "gpu_idx": 1,
+    "power_w": 164.86,
+    "power_limit_w": 300.0,
+    "vram_used_mib": 70422.0,
+    "sm_mhz": 2317,
+    "temp_c": 74
+  },
+  "elapsed_s": 1377.0
+}

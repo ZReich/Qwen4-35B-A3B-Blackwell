@@ -1,0 +1,324 @@
+{
+  "name": "Qwen4-35B-A3B-EXL3-3090-v2",
+  "architecture": "Qwen4MoeForConditionalGeneration",
+  "model_type": "qwen4_moe",
+  "quant_method": "exl3",
+  "codebook": "mcg",
+  "codebook_marker": "0xcbac1fed",
+  "shared_gu_in": true,
+  "out_scales": "always",
+  "whole_bits_allowed": [
+    2,
+    3,
+    4
+  ],
+  "nominal_moe_bpw": 2.2833,
+  "dense_disk_format": "bf16",
+  "head_disk_format": "bf16",
+  "ple_disk_format": "f8_e4m3_with_bf16_scale_host_mmap",
+  "vision_omitted": true,
+  "control_tensor_policy": {
+    "references": [
+      "Shin 2026 arXiv:2611.38968 (C11)",
+      "llama.cpp PR #33685"
+    ],
+    "bf16_protected_patterns": [
+      "hc_* / *hyper_connection*",
+      "*in_proj_a*",
+      "*in_proj_b*",
+      "*conv1d*",
+      "*self_attn.indexer.*",
+      "*mlp.gate*",
+      "*shared_expert_gate*"
+    ],
+    "gdn_state_precision": "fp32",
+    "gdn_state_gib_note": "~0.0625 GiB (64 MiB); kept F32 to avoid 32k horizon drift"
+  },
+  "layer_bits": {
+    "0": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "1": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "2": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "3": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "4": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "5": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "6": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "7": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "8": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "9": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "10": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "11": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "12": {
+      "gate": 2,
+      "up": 2,
+      "down": 2
+    },
+    "13": {
+      "gate": 2,
+      "up": 2,
+      "down": 2
+    },
+    "14": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "15": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "16": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "17": {
+      "gate": 2,
+      "up": 2,
+      "down": 2
+    },
+    "18": {
+      "gate": 2,
+      "up": 2,
+      "down": 2
+    },
+    "19": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "20": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "21": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "22": {
+      "gate": 2,
+      "up": 2,
+      "down": 2
+    },
+    "23": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "24": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "25": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "26": {
+      "gate": 2,
+      "up": 2,
+      "down": 2
+    },
+    "27": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "28": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "29": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "30": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "31": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "32": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "33": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "34": {
+      "gate": 2,
+      "up": 2,
+      "down": 2
+    },
+    "35": {
+      "gate": 2,
+      "up": 2,
+      "down": 3
+    },
+    "36": {
+      "gate": 2,
+      "up": 2,
+      "down": 2
+    },
+    "37": {
+      "gate": 2,
+      "up": 2,
+      "down": 2
+    },
+    "38": {
+      "gate": 2,
+      "up": 2,
+      "down": 2
+    },
+    "39": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    }
+  },
+  "vram_budgets_gib": {
+    "p1_exp054_fp8_128k_sealkv3b": {
+      "nominal_moe_bpw": 2.2833,
+      "dense_mode": "fp8",
+      "head_mode": "fp8",
+      "ctx": 131072,
+      "kv_bpp": 3.0,
+      "gdn_state_mode": "exp061b_int8",
+      "components_gib": {
+        "moe_routed": 8.7091,
+        "dense_412": 1.6293,
+        "lm_head": 0.4746,
+        "embed_tokens_gpu": 0.0,
+        "protected_and_ple_proj": 0.1874,
+        "mtp": 0.0,
+        "qsa_kv_cache": 0.4688,
+        "qsa_indexer_cache": 0.0781,
+        "gdn_state": 0.0182,
+        "cuda_scratch": 2.0,
+        "vit_gpu": 0.0,
+        "ple_table_gpu": 0.0
+      },
+      "total_vram_gib": 13.5654,
+      "headroom_24gib": 10.4346,
+      "fits_24gib": true
+    },
+    "p2_bf16_dense_head_128k_anchor2": {
+      "nominal_moe_bpw": 2.2833,
+      "dense_mode": "bf16",
+      "head_mode": "bf16",
+      "ctx": 131072,
+      "kv_bpp": 2.25,
+      "gdn_state_mode": "exp061b_int8",
+      "components_gib": {
+        "moe_routed": 8.7091,
+        "dense_412": 3.2549,
+        "lm_head": 0.9473,
+        "embed_tokens_gpu": 0.0,
+        "protected_and_ple_proj": 0.1874,
+        "mtp": 0.0,
+        "qsa_kv_cache": 0.3516,
+        "qsa_indexer_cache": 0.0781,
+        "gdn_state": 0.0182,
+        "cuda_scratch": 2.0,
+        "vit_gpu": 0.0,
+        "ple_table_gpu": 0.0
+      },
+      "total_vram_gib": 15.5465,
+      "headroom_24gib": 8.4535,
+      "fits_24gib": true
+    },
+    "p4_exp072a_nvfp4_262k_anchor2": {
+      "nominal_moe_bpw": 2.2833,
+      "dense_mode": "exp072a_nvfp4",
+      "head_mode": "exl3_4b",
+      "ctx": 262144,
+      "kv_bpp": 2.25,
+      "gdn_state_mode": "exp061b_int8",
+      "components_gib": {
+        "moe_routed": 8.7091,
+        "dense_412": 1.2192,
+        "lm_head": 0.2373,
+        "embed_tokens_gpu": 0.0,
+        "protected_and_ple_proj": 0.1874,
+        "mtp": 0.0,
+        "qsa_kv_cache": 0.7031,
+        "qsa_indexer_cache": 0.1562,
+        "gdn_state": 0.0182,
+        "cuda_scratch": 2.0,
+        "vit_gpu": 0.0,
+        "ple_table_gpu": 0.0
+      },
+      "total_vram_gib": 13.2305,
+      "headroom_24gib": 10.7695,
+      "fits_24gib": true
+    }
+  },
+  "text_config_summary": {
+    "hidden_size": 2048,
+    "num_hidden_layers": 40,
+    "num_experts": 256,
+    "num_experts_per_tok": 8,
+    "moe_intermediate_size": 512,
+    "full_attention_interval": 4
+  }
+}

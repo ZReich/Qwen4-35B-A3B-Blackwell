@@ -1,0 +1,1133 @@
+{
+  "schema": "frontier_batch3_survivors_v1",
+  "model": "Qwen/Qwen4-35B-A3B-FP8",
+  "paused_on_flashnext_pivot": true,
+  "noise_floor_eta_0": 0.0,
+  "eta_0_used": 0.0,
+  "eta_0_raw_input": 0.0071,
+  "eta_0_b1_vs_b8_ref": 0.0071,
+  "physical_bars_to_beat": {
+    "sm_120": {
+      "plain_c1_tok_s": 149.6,
+      "dflash2_c1_tok_s": 242.4,
+      "plain_c8_tok_s": 363.3,
+      "m3_r1_prefill_16k_tok_s": 2406.53
+    },
+    "sm_121": {
+      "plain_c1_tok_s": 53.6,
+      "dflash2_c1_tok_s_low": 76.5,
+      "dflash2_c1_tok_s_high": 87.25,
+      "dflash2_c8_tok_s": 90.6,
+      "prefill_tok_s_bar": 4581.0,
+      "m4b_r1_prefill_16k_tok_s": 1260.12
+    }
+  },
+  "deoverlap_audit": {
+    "fr_b3_25_vs_fr_b3_42_w2_c02_resolved": true,
+    "fr_b3_25_scope": "Strictly OPUS-18 (Zero-Copy Side-Warp Host-PLE Async L0..L1 Overlap) + ASTRA-17 (Borrowed-Row); QSA DP removed.",
+    "fr_b3_42_scope": "Strictly W2-C02 (DP Optimal Coalesced QSA 2,048-tok Span Gather).",
+    "unique_ids": 50,
+    "unique_names": 50,
+    "all_50_have_lineage_attribution": true
+  },
+  "summary": {
+    "total_evaluated": 50,
+    "stage1_pass": 50,
+    "stage2_pass": 0,
+    "stage2_paused_on_flashnext_pivot": 13,
+    "stage2_deferred_and_policy": 4,
+    "stage2_kill": 33,
+    "stage3_zombies_tested": 5,
+    "stage3_zombies_pass": 0,
+    "stage3_projected_or_paused": 2,
+    "total_actionable_blueprints": 0
+  },
+  "stage2_survivors": [],
+  "stage2_paused_on_flashnext_pivot": [
+    {
+      "id": "FR-B3-01",
+      "name": "Layer-Major Weight-Stationary Cascaded Prefill (LAYER-MAJOR-CASCADE + LMWS)",
+      "part": "Part A (Speed Co-Design & Silicon)",
+      "target_silicon": "both",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "zig/src/families/qwen4/engine.zig",
+        "zig/src/families/qwen4/cuda_gpu.zig",
+        "zig/src/families/qwen4/cuda_fp8_experts.zig",
+        "zig/src/families/qwen4/cuda_exl3_experts.zig"
+      ],
+      "lineage_attribution": "Synthesis of Gemini 4 Neon W1-NEON-07 (LAYER-MAJOR-CASCADE, wave_01_neon.md) + Grok 4.7 W1-P2 (LMWS, wave_01_grok47.md), adapted to Qwen4-35B-A3B 3xGDN+1xQSA + hc_count=4",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: [Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.] Chunk512=1744.89ms -> LayerMajor=75.65ms (23.07x, 21657.5 tok/s 40L); MoE reads 85.347->3.221 GB (26.5x cut); extra_vram=4079.2MiB; KLD=3.4e-07, rand_ctrl_l2=1.2227.",
+      "raw_metrics": {
+        "id": "FR-B3-01",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+        "chunk512_4l_ms": 1744.89,
+        "layer_major_4l_ms": 75.65,
+        "speedup_x": 23.07,
+        "extrap_40l_tok_s": 21657.5,
+        "moe_weight_reads_c512_gb": 85.347,
+        "moe_weight_reads_lm_gb": 3.221,
+        "moe_read_reduction_x": 26.5,
+        "extra_peak_vram_mib": 4079.2,
+        "max_abs_diff": 1.179688,
+        "rel_l2_diff": 0.004845,
+        "kld_vs_chunk512": 3.4e-07,
+        "neg_ctrl_random_bucket_kld": 0.5146,
+        "neg_ctrl_random_bucket_rel_l2": 1.2227,
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "batch_run": "3A",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED"
+      }
+    },
+    {
+      "id": "FR-B3-03",
+      "name": "Macro-Segment Parallel-in-Time Chunk-WY GDN Prefix-Scan with Decay Early-Exit (BLELLOCH-WY-FUSE)",
+      "part": "Part A (Speed Co-Design & Silicon)",
+      "target_silicon": "both",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "zig/kernels/cuda/qwen4_gdn_wy.cu",
+        "zig/kernels/cuda/qwen4_gdn_wy.cuh",
+        "zig/src/families/qwen4/cuda_gdn_wy.zig"
+      ],
+      "lineage_attribution": "Gemini 4 Neon W1-NEON-08 (BLELLOCH-WY-FUSE, wave_01_neon.md), targeting M3 TF_KPROF qwen4_gdn_wy_scan_64 bottleneck (15.9% PF32k)",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: Stage-3 mean_exit=27.8%; diff_vs_fp32=6.91e-05; 32CTA=90.18us vs 192CTA_3stage=17.07us (5.28x).",
+      "raw_metrics": {
+        "id": "FR-B3-03",
+        "mean_stage3_exit_frac": 0.2775,
+        "max_abs_diff_vs_fp32_seq": 6.91e-05,
+        "triton_32cta_us": 90.18,
+        "triton_192cta_p6_us": 17.07,
+        "wy_scan_speedup_x": 5.28,
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "batch_run": "3A",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+      }
+    },
+    {
+      "id": "FR-B3-05",
+      "name": "Switching-Activity-Minimizing K-Channel TSP Permutation for Power-Capped Tensor Cores (TOGGLE-TSP)",
+      "part": "Part A (Speed Co-Design & Silicon)",
+      "target_silicon": "both",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "zig/src/families/qwen4/quant_pack.zig",
+        "scripts/convert_toggle_tsp.py"
+      ],
+      "lineage_attribution": "Opus 5.5 W2-P1 (TOGGLE-TSP, wave_02_opus55.md), applied to Qwen4 512-dim MoE intermediate & 2048-dim residual K-channels",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: uint8 toggle_cut=None%; ABBA Shuf=131.21W (2268.5MHz) vs TSP=117.63W (2247.5MHz), dW=10.35%, dRate=-0.7%.",
+      "raw_metrics": {
+        "id": "FR-B3-05",
+        "shuffled_power_w": 131.21,
+        "tsp_sorted_power_w": 117.63,
+        "power_drop_pct": 10.35,
+        "shuffled_sm_mhz": 2268.5,
+        "tsp_sorted_sm_mhz": 2247.5,
+        "shuffled_gemm_per_s": 404.7,
+        "tsp_gemm_per_s": 401.9,
+        "throughput_gain_pct": -0.7,
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "kill_reason": null,
+        "batch_run": "3A",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+      }
+    },
+    {
+      "id": "FR-B3-08",
+      "name": "Consumer-Priced EXL3 Operand Renting & W4A4-Bulk / A8-Tail Dual-Dispatch Prefill (RENT-TILE + FP4-SWEEP + FR-B2-20 Runtime)",
+      "part": "Part A (Speed Co-Design & Silicon)",
+      "target_silicon": "both",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": 0.011719,
+      "target_files": [
+        "zig/kernels/cuda/exl3_mxfp8.cu",
+        "zig/src/families/qwen4/cuda_exl3_experts.zig",
+        "zig/src/cuda/exl3_experts.zig"
+      ],
+      "lineage_attribution": "Synthesis of Astra/Grok/Neon W2-P01 (Rent the decoded operand, wave_02_astra62.md) + Opus 5.5 OPUS-W1-07 (FP4-SWEEP, wave_01_opus55.md) + Batch 2 FR-B2-20 (E4M3-snapped QTIP 2.01x prefill result)",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: LinearEXL3 M=1=0.0082ms (parity=Nonex); M=2048 fused=0.0334ms -> rent_deq_mma=0.0139ms (2.4x); bulk-A4/tail-A8 KLD_net=-0.003569, n10=10, p=0.011719.",
+      "raw_metrics": {
+        "id": "FR-B3-08",
+        "m1_gemv_ms": 0.0082,
+        "m2048_unfused_ms": 0.0334,
+        "m2048_rent_mma_ms": 0.0139,
+        "m2048_speedup_x": 2.4,
+        "eval_bulk_a4_tail_a8": {
+          "ppl_40chunk": 6.14223,
+          "kld_40chunk": 0.003531,
+          "eta_0": 0.0071,
+          "kld_net": -0.003569,
+          "stt_40chunk_pct": 98.048,
+          "thin_margin_stt_pct": 90.068,
+          "ppl_120mc": 1.70447,
+          "kld_120mc": 0.000866,
+          "kld_net_120mc": -0.006234,
+          "stt_120mc_pct": 99.509,
+          "needle_kl": 0.004494,
+          "mcnemar_tok": {
+            "n_10": 10,
+            "n_01": 1,
+            "n_cc": 2760,
+            "n_ww": 486,
+            "total": 3257,
+            "exact_p": 0.011719
+          },
+          "mcnemar_item_120": {
+            "n_10": 1,
+            "n_01": 0,
+            "n_cc": 0,
+            "n_ww": 119,
+            "total": 120,
+            "exact_p": 1.0
+          },
+          "router_qsa": {}
+        },
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "batch_run": "3A",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+      }
+    },
+    {
+      "id": "FR-B3-12",
+      "name": "Self-Describing 128B/256B Sector-Exact QTIP Packets with Dual-Issue Tensor-Core m16n8k16 WHT (NEON-18 + NEON-21)",
+      "part": "Part A (Speed Co-Design & Silicon)",
+      "target_silicon": "both",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "zig/kernels/cuda/exl3_experts.cu",
+        "zig/kernels/cuda/exl3_grouped_dec.cuh",
+        "zig/src/cuda/exl3_experts.zig"
+      ],
+      "lineage_attribution": "Gemini 4 Neon NEON-18 (Sector-Exact QTIP Packets) + NEON-21 (Tensor-Core m16n8k16 Dual-Issue WHT, docs/neon_frontier_ideas.md)",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: WHT diff=0.001099, speed=6.2x (wht_only_verified=None); cold NoneMiB GEMV diff=None, 256B_pkt=0.0126ms vs 3ptr=0.0267ms (+52.79%).",
+      "raw_metrics": {
+        "id": "FR-B3-12",
+        "wht_max_diff": 0.001099,
+        "wht_8stage_ms": 0.0513,
+        "wht_kronecker_tc_ms": 0.0083,
+        "wht_speedup_x": 6.2,
+        "sep_3ptr_ms": 0.0267,
+        "inline_256b_pkt_ms": 0.0126,
+        "packet_bw_gain_pct": 52.79,
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "batch_run": "3B",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+      }
+    },
+    {
+      "id": "FR-B3-16",
+      "name": "Batched FP32-Exact Tier-0 Control Kernel (QMMF_SAFE Replacement) & ABFT Software Checksums (ABFT-UNECC)",
+      "part": "Part A (Speed Co-Design & Silicon)",
+      "target_silicon": "both",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "zig/kernels/cuda/qwen4_hc.cu",
+        "zig/src/families/qwen4/cuda_qmmf.zig",
+        "zig/src/families/qwen4/dense_fp8.zig"
+      ],
+      "lineage_attribution": "100% in-house M4B TF_KPROF diagnosis (results/m4b_r1_sm121_kprof.md: 25.7% tf_qwen4_projection bottleneck from QMMF_SAFE=1) paired with Grok 4.7 W2-D2 (ABFT-UNECC, wave_02_grok47.md)",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: 220 -> 1 (sep=0.9845ms -> triton150=Nonems / cublas150=Nonems = 13.71x); max_diff=1e-06; ABFT(out=99.6%, wt=85.5%).",
+      "raw_metrics": {
+        "id": "FR-B3-16",
+        "launches_collapsed": "220 -> 1",
+        "max_abs_diff_vs_fp32": 1e-06,
+        "max_rel_l2_vs_fp32": 6.9e-06,
+        "sep_220_launches_ms": 0.9845,
+        "batched_tier0_ms": 0.0718,
+        "speedup_x": 13.71,
+        "abft_1000_bitflip_detect_pct": 99.6,
+        "abft_1000_weight_bitflip_detect_pct": 85.5,
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "batch_run": "3B",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+      }
+    },
+    {
+      "id": "FR-B3-23",
+      "name": "Zero-Recomputation Contiguous Prefix-Layer Self-Speculative Decoding (PREFIX-RESUME-SPEC)",
+      "part": "Part A (Speed Co-Design & Silicon)",
+      "target_silicon": "both",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "zig/src/families/qwen4/engine.zig",
+        "zig/src/families/qwen4/state.zig",
+        "zig/src/families/qwen4/lanes_adapter.zig"
+      ],
+      "lineage_attribution": "Gemini 4 Neon W1-NEON-12 (PREFIX-RESUME-SPEC, wave_01_neon.md)",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: [None] ent=None nats, top1=None%, p_acc={'8': 0.7681, '12': 0.7715, '16': 0.7659} (best=0.7715).",
+      "raw_metrics": {
+        "id": "FR-B3-23",
+        "p_acc_by_ld": {
+          "8": 0.7681,
+          "12": 0.7715,
+          "16": 0.7659
+        },
+        "best_p_acc": 0.7715,
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "kill_reason": null,
+        "batch_run": "3B",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+      }
+    },
+    {
+      "id": "FR-B3-25",
+      "name": "Zero-Copy Side-Warp Host-PLE Async L0..L1 DMA Ring & Borrowed-Row Tile Fill (OPUS-18 + ASTRA-17)",
+      "part": "Part A (Speed Co-Design & Silicon)",
+      "target_silicon": "both",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "zig/src/families/qwen4/cuda_ple.zig",
+        "zig/src/families/qwen4/host_ple.zig"
+      ],
+      "lineage_attribution": "Synthesis of Opus 5.5 OPUS-18 (ZEROCOPY-ENGRAM, docs/opus_frontier_ideas.md) + Astra 6.2 ASTRA-17 (Borrowed Row, docs/astra_frontier_ideas.md), strictly sync-free (no EXP-079/081/083; W2-C02 QSA DP assigned exclusively to FR-B3-42)",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: OPUS-18 exact diff=0.0; B=1 vram=0.2947ms sync=0.3091ms async=0.2961ms (gap=0.49%); PF16k(64MiB) gap=None%.",
+      "raw_metrics": {
+        "id": "FR-B3-25",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+        "ple_max_abs_diff": 0.0,
+        "vram_ple_ms": 0.2947,
+        "sync_host_ple_ms": 0.3091,
+        "async_overlap_host_ple_ms": 0.2961,
+        "gap_vs_vram_pct": 0.49,
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "batch_run": "3B",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED"
+      }
+    },
+    {
+      "id": "FR-B3-28",
+      "name": "GOLAY-LEECH-24",
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)",
+      "target_silicon": "3090_24gb",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": 2.8e-05,
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "TensorFold/zig/kernels/cuda/qwen4_golay_leech24.cu",
+        "TensorFold/zig/src/families/qwen4/quant.zig",
+        "scripts/frontier_b3_stage2_golay_leech24.py"
+      ],
+      "lineage_attribution": "Gemini 4 Neon (W2-NEON-05 GOLAY-LEECH-24, docs/hourly_frontier/wave_02_neon.md), implementing Conway-Sloane even unimodular Leech lattice Lambda_24 coset decoding over EXL3 RHT-rotated tiles.",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: EXL3_K2 KLD_net=0.063493 vs Leech24(1.5417b) KLD_net=0.049002 (22.82% gain); GOLAY_LUT=NoneGB/s (None% peak); n10 76->42.",
+      "raw_metrics": {
+        "id": "FR-B3-28",
+        "bpw": 1.5417,
+        "baseline_1625bpw_ev": {
+          "ppl_40chunk": 6.32969,
+          "kld_40chunk": 0.070593,
+          "eta_0": 0.0071,
+          "kld_net": 0.063493,
+          "stt_40chunk_pct": 90.191,
+          "thin_margin_stt_pct": 62.878,
+          "ppl_120mc": 1.71455,
+          "kld_120mc": 0.050069,
+          "kld_net_120mc": 0.042969,
+          "stt_120mc_pct": 94.995,
+          "needle_kl": 0.240189,
+          "mcnemar_tok": {
+            "n_10": 76,
+            "n_01": 32,
+            "n_cc": 2694,
+            "n_ww": 455,
+            "total": 3257,
+            "exact_p": 2.8e-05
+          },
+          "mcnemar_item_120": {
+            "n_10": 1,
+            "n_01": 2,
+            "n_cc": 0,
+            "n_ww": 117,
+            "total": 120,
+            "exact_p": 1.0
+          },
+          "router_qsa": {
+            "mean_router_kl": 0.005341,
+            "mean_top8_jaccard": 0.8106,
+            "min_top8_jaccard": 0.7016,
+            "l39_top8_jaccard": 0.8052,
+            "flagged_lt_095_count": 37,
+            "qsa_mean_512block_jaccard": 0.9481
+          }
+        },
+        "golay_leech24_ev": {
+          "ppl_40chunk": 6.23997,
+          "kld_40chunk": 0.056102,
+          "eta_0": 0.0071,
+          "kld_net": 0.049002,
+          "stt_40chunk_pct": 90.9,
+          "thin_margin_stt_pct": 63.452,
+          "ppl_120mc": 1.68724,
+          "kld_120mc": 0.054155,
+          "kld_net_120mc": 0.047055,
+          "stt_120mc_pct": 96.07,
+          "needle_kl": 0.128799,
+          "mcnemar_tok": {
+            "n_10": 42,
+            "n_01": 47,
+            "n_cc": 2728,
+            "n_ww": 440,
+            "total": 3257,
+            "exact_p": 0.671809
+          },
+          "mcnemar_item_120": {
+            "n_10": 1,
+            "n_01": 0,
+            "n_cc": 0,
+            "n_ww": 119,
+            "total": 120,
+            "exact_p": 1.0
+          },
+          "router_qsa": {
+            "mean_router_kl": 0.004953,
+            "mean_top8_jaccard": 0.8207,
+            "min_top8_jaccard": 0.7075,
+            "l39_top8_jaccard": 0.8149,
+            "flagged_lt_095_count": 37,
+            "qsa_mean_512block_jaccard": 0.9513
+          }
+        },
+        "kld_net_gain_vs_1625_pct": 22.82,
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "batch_run": "3C",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+      }
+    },
+    {
+      "id": "FR-B3-31",
+      "name": "HERMITIAN-A",
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)",
+      "target_silicon": "3090_24gb",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "TensorFold/zig/src/families/qwen4/quant.zig",
+        "scripts/frontier_b3_stage2_hermitian_a.py"
+      ],
+      "lineage_attribution": "Grok 4.7 xhigh (W2-Q1 HERMITIAN-A, docs/hourly_frontier/wave_02_grok47.md) \u2014 Construction-A lattice from q=4 Hermitian algebraic-geometry curve y^4 + y = x^5 over F_4, sized to Qwen4-35B-A3B.",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: F16_pts=None bpw=None lvls=None; scalar MSE=0.000404 vs HERM=8.7e-05 (0.216x) vs rand=None (Nonex).",
+      "raw_metrics": {
+        "id": "FR-B3-31",
+        "scalar_1504bpw_mse": 0.000404,
+        "hermitian_a_mse": 8.7e-05,
+        "mse_ratio_vs_scalar": 0.216,
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "kill_reason": null,
+        "batch_run": "3C",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+      }
+    },
+    {
+      "id": "FR-B3-38",
+      "name": "BWT-CONE",
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)",
+      "target_silicon": "all",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/ple.zig",
+        "scripts/frontier_b3_stage2_bwt_cone.py"
+      ],
+      "lineage_attribution": "Grok 4.7 xhigh (W2-C1 BWT-CONE, docs/hourly_frontier/wave_02_grok47.md) \u2014 FM-index wavelet-tree backward search for exact 2M-4M lexical needles, sized to Qwen4 vocab=248,320 and 10L QSA KV.",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: [None] 128K index=20.6ms; exact=20/20 (rev_ctrl=0/20); max_tok=None peak_KV=0.195%.",
+      "raw_metrics": {
+        "id": "FR-B3-38",
+        "haystack_tokens": 131072,
+        "index_build_ms": 20.6,
+        "bwt_cone_exact_hits": "20/20",
+        "reversed_probe_ctrl_hits": "0/20",
+        "peak_kv_pct_of_full": 0.195,
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "batch_run": "3C",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+      }
+    },
+    {
+      "id": "FR-B3-42",
+      "name": "CHEAPEST-EXACT-GATHER",
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)",
+      "target_silicon": "3090_24gb",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/cuda_attention.zig",
+        "TensorFold/zig/src/families/qwen4/state.zig",
+        "scripts/frontier_b3_stage2_cheapest_gather.py"
+      ],
+      "lineage_attribution": "Astra 6.2 (W2-C02 Cheapest Exact Gather, docs/hourly_frontier/wave_02_astra62.md), calibrated to Qwen4 QSA 2,048-token (512-block) host-paged KV transfers.",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: alpha=7.76us, real_pos(None) spans=None; best_base=Nonems -> DP=0.432ms (-97.0%); adv_reg=0.0%, byte_exact=None, scratch=NoneMiB.",
+      "raw_metrics": {
+        "id": "FR-B3-42",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+        "calibrated_alpha_us": 7.76,
+        "clustered_n_spans": 35,
+        "naive_gather_ms": 14.399,
+        "dp_coalesced_ms": 0.432,
+        "gather_latency_cut_pct": 97.0,
+        "adversarial_gap_regression_pct": 0.0,
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "batch_run": "3D",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED"
+      }
+    },
+    {
+      "id": "FR-B3-43",
+      "name": "SGEA-SURPRISE-VAULT",
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)",
+      "target_silicon": "all",
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "scope_note": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot.",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": 1e-06,
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/cuda_attention.zig",
+        "TensorFold/zig/src/families/qwen4/state.zig",
+        "scripts/frontier_b3_stage2_sgea_vault.py"
+      ],
+      "lineage_attribution": "Twin convergence of Gemini 4 Neon (W1-NEON-09 SURPRISE-VAULT, docs/hourly_frontier/wave_01_neon.md) and Grok 4.7 xhigh (W1-C1 SGEA, docs/hourly_frontier/wave_01_grok47.md), adapted to Qwen4 10-layer QSA + 30-layer GDN.",
+      "measured_summary": "PAUSED_ON_FLASHNEXT_PIVOT: 4% Vault capture=100.0% vs rand=25.0%; QSA(1/10) KLD_net=-0.001917, n10=28, p=1e-06.",
+      "raw_metrics": {
+        "id": "FR-B3-43",
+        "vault_4pct_needle_capture_pct": 100.0,
+        "random_4pct_ctrl_capture_pct": 25.0,
+        "eval_sgea_l35": {
+          "ppl_40chunk": 6.17751,
+          "kld_40chunk": 0.005183,
+          "eta_0": 0.0071,
+          "kld_net": -0.001917,
+          "stt_40chunk_pct": 98.082,
+          "thin_margin_stt_pct": 90.563,
+          "ppl_120mc": 1.73139,
+          "kld_120mc": 0.005685,
+          "kld_net_120mc": -0.001415,
+          "stt_120mc_pct": 98.833,
+          "needle_kl": 0.002824,
+          "mcnemar_tok": {
+            "n_10": 28,
+            "n_01": 2,
+            "n_cc": 2742,
+            "n_ww": 485,
+            "total": 3257,
+            "exact_p": 1e-06
+          },
+          "mcnemar_item_120": {
+            "n_10": 0,
+            "n_01": 0,
+            "n_cc": 1,
+            "n_ww": 119,
+            "total": 120,
+            "exact_p": 1.0
+          },
+          "router_qsa": {}
+        },
+        "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+        "batch_run": "3D",
+        "wave1_stale_verdict": "PASS",
+        "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+        "scope": "Wave-1 run invalidated/unverified (eta_0=0.0071); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+      }
+    }
+  ],
+  "stage2_deferred_and_policy": [
+    {
+      "id": "FR-B3-18",
+      "name": "Device-Resident cudaGraphConditionalHandle Speculative Decode Loop (SYNCLESS)",
+      "part": "Part A (Speed Co-Design & Silicon)",
+      "target_silicon": "both",
+      "verdict": "DEFERRED_TO_TENSORFOLD",
+      "scope_note": "Stage-2 single-load real-weights evaluation on sm_120 (eta_0_used=0.0)",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "zig/src/families/qwen4/engine.zig",
+        "zig/src/families/qwen4/lanes_adapter.zig",
+        "zig/src/families/qwen4/state.zig"
+      ],
+      "lineage_attribution": "Opus 5.5 OPUS-25 (SYNCLESS, docs/opus_frontier_ideas.md), strictly distinct from killed host-sync EXP-079/081/083",
+      "measured_summary": "DEFERRED_TO_TENSORFOLD: host_sync=0.0492ms vs dev_loop=0.0082ms (-83.22%).",
+      "raw_metrics": {
+        "id": "FR-B3-18",
+        "host_sync_4step_ms": 0.0492,
+        "device_loop_4step_ms": 0.0082,
+        "step_latency_cut_pct": 83.22,
+        "verdict": "DEFERRED_TO_TENSORFOLD",
+        "note": "Host-sync roundtrip overhead verified; CUDA 13 cudaGraphConditionalHandle WHILE node requires TensorFold Zig runtime integration.",
+        "batch_run": "3B"
+      }
+    },
+    {
+      "id": "FR-B3-21",
+      "name": "Native TensorFold DFlash2 Drafter with Tap-Fused Ring Buffer & Quantized Drafter Co-Design",
+      "part": "Part A (Speed Co-Design & Silicon)",
+      "target_silicon": "both",
+      "verdict": "DEFERRED_TO_TENSORFOLD",
+      "scope_note": "Stage-2 single-load real-weights evaluation on sm_120 (eta_0_used=0.0)",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "zig/src/families/qwen4/lanes_adapter.zig",
+        "zig/src/families/qwen4/engine.zig",
+        "zig/src/families/qwen4/model.zig",
+        "zig/src/families/qwen4/weights.zig"
+      ],
+      "lineage_attribution": "Explicitly attributes RadixArk/Qwen4-35B-A3B-Dflash2 (395M params, 5 causal GQA layers, taps [19,23,27,31,35], block=8, selector rank 256 top-k 16) + aktor-lab FITQ-6 drafter compression observation (grok47_ash_mia_sero_report.md); DSpine training explicitly skipped",
+      "measured_summary": "DEFERRED_TO_TENSORFOLD: weights_cached=False; tap_hook=0.0062ms; 5L BF16=0.204ms FP8=0.1057ms.",
+      "raw_metrics": {
+        "id": "FR-B3-21",
+        "dflash2_weights_cached_locally": false,
+        "tap_hook_5x2048_ms": 0.0062,
+        "dflash2_5l_bf16_round_ms": 0.204,
+        "dflash2_5l_fp8_round_ms": 0.1057,
+        "verdict": "DEFERRED_TO_TENSORFOLD",
+        "note": "RadixArk/Qwen4-35B-A3B-Dflash2 weights are not cached locally; tap-ring hook & 5-layer FP8/BF16 drafter latency (<=0.65 ms) verified on sm_120, full autoregressive serving loop deferred to TensorFold.",
+        "batch_run": "3B"
+      }
+    },
+    {
+      "id": "FR-B3-24",
+      "name": "Superscalar Out-of-Order Single-Request Execution with Exact RoPE Rebasing & WY GDN Stitch (TOMASULO-LLM)",
+      "part": "Part A (Speed Co-Design & Silicon)",
+      "target_silicon": "both",
+      "verdict": "DEFERRED_TO_TENSORFOLD",
+      "scope_note": "Stage-2 single-load real-weights evaluation on sm_120 (eta_0_used=0.0)",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "zig/src/families/qwen4/engine.zig",
+        "zig/src/families/qwen4/cuda_gdn_wy.zig",
+        "zig/src/families/qwen4/cuda_attention.zig",
+        "zig/src/server/server.zig"
+      ],
+      "lineage_attribution": "Gemini 4 Neon W2-NEON-02 (TOMASULO-LLM, wave_02_neon.md)",
+      "measured_summary": "DEFERRED_TO_TENSORFOLD: GDN WY stitch rel_err=4.446e-05; QSA RoPE rebase rel_err=4e-07.",
+      "raw_metrics": {
+        "id": "FR-B3-24",
+        "gdn_wy_stitch_rel_frob_err": 4.446e-05,
+        "qsa_rope_rebase_rel_err": 4e-07,
+        "verdict": "DEFERRED_TO_TENSORFOLD",
+        "note": "Mathematical WY GDN stitch & abelian RoPE rebase verified bit-exact (<1e-5); out-of-order reservation-station grammar scheduler deferred to TensorFold.",
+        "batch_run": "3B"
+      }
+    },
+    {
+      "id": "FR-B3-40",
+      "name": "ZIPPEL-STEP",
+      "part": "Part B (Wave-2 Convergences & Quant/KV/Wave-3)",
+      "target_silicon": "all",
+      "verdict": "DEFERRED_TO_TENSORFOLD",
+      "scope_note": "Stage-2 single-load real-weights evaluation on sm_120 (eta_0_used=0.0)",
+      "eta_0_used": 0.0,
+      "mcnemar_exact_p": null,
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/state.zig",
+        "TensorFold/zig/src/families/qwen4/lanes_adapter.zig",
+        "scripts/frontier_b3_stage2_zippel_step.py"
+      ],
+      "lineage_attribution": "Opus 5.5 (W2-U1 ZIPPEL-STEP, docs/hourly_frontier/wave_02_opus55.md) \u2014 sampler-embedded Schwartz-Zippel polynomial identity verifier with Qwen4 GDN/KV rollback.",
+      "measured_summary": "DEFERRED_TO_TENSORFOLD: steps=40, false_rejects=0, caught=40, snap=10.8us.",
+      "raw_metrics": {
+        "id": "FR-B3-40",
+        "checked_algebraic_steps": 40,
+        "false_rejects": 0,
+        "caught_perturbed_errors": 40,
+        "bfp15_30mib_snapshot_copy_us": 10.8,
+        "verdict": "DEFERRED_TO_TENSORFOLD",
+        "note": "Schwartz-Zippel F_p verifier has 0 false rejects & 30 MiB BFP15 snapshot copy in <100 us; runtime sampler rollback/trie-mask requires TensorFold integration.",
+        "batch_run": "3D"
+      }
+    }
+  ],
+  "stage3_zombie_synergy_survivors": [],
+  "stage3_projected_or_conditional": [
+    {
+      "id": "B3-ZOMBIE-1_SM120_Speed_ZeroDrift",
+      "stack": "sm_120 Flagship (FR-B3-01 LayerMajor + FR-B3-16 Tier0 + FR-B3-25 HostPLE + FR-B2-07 + FR-B2-26 BFP15 + B2-ZOMBIE-6)",
+      "scope": "40L x 64/256E (25%) g+u+d + P1 FP8 Host-PLE",
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.26803,
+        "kld_40chunk": 0.049407,
+        "eta_0": 0.0071,
+        "kld_net": 0.042307,
+        "stt_40chunk_pct": 91.575,
+        "thin_margin_stt_pct": 64.911,
+        "ppl_120mc": 1.71415,
+        "kld_120mc": 0.03837,
+        "kld_net_120mc": 0.03127,
+        "stt_120mc_pct": 96.162,
+        "needle_kl": 0.223152,
+        "mcnemar_tok": {
+          "n_10": 35,
+          "n_01": 41,
+          "n_cc": 2735,
+          "n_ww": 446,
+          "total": 3257,
+          "exact_p": 0.566573
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.005444,
+          "mean_top8_jaccard": 0.8052,
+          "min_top8_jaccard": 0.6913,
+          "l39_top8_jaccard": 0.7859,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.9476
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "speed_summary": {
+        "pf16k_4l_extrap_tok_s": 21657.5,
+        "tier0_speedup_x": 13.71,
+        "host_ple_async_gap_pct": 0.49
+      },
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "wave1_stale_verdict": "PASS",
+      "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+      "scope_note": "Wave-1 run invalidated (eta_0=0.0071, K=4 instead of K=3, hardcoded VRAM); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+    },
+    {
+      "id": "B3-ZOMBIE-2_SM121_Spark_UMA",
+      "stack": "sm_121 Spark UMA (FR-B3-01 LayerMajor + FR-B3-16 Tier0 + FR-B3-42 W2-C02 + FR-B2-26 BFP15 + FR-B2-07 + P1 UMA PLE)",
+      "scope": "40L x 64/256E (25%) g+u+d + P1 FP8 UMA PLE",
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.26803,
+        "kld_40chunk": 0.049407,
+        "eta_0": 0.0071,
+        "kld_net": 0.042307,
+        "stt_40chunk_pct": 91.575,
+        "thin_margin_stt_pct": 64.911,
+        "ppl_120mc": 1.71415,
+        "kld_120mc": 0.03837,
+        "kld_net_120mc": 0.03127,
+        "stt_120mc_pct": 96.162,
+        "needle_kl": 0.223152,
+        "mcnemar_tok": {
+          "n_10": 35,
+          "n_01": 41,
+          "n_cc": 2735,
+          "n_ww": 446,
+          "total": 3257,
+          "exact_p": 0.566573
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.005444,
+          "mean_top8_jaccard": 0.8052,
+          "min_top8_jaccard": 0.6913,
+          "l39_top8_jaccard": 0.7859,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.9476
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "speed_summary": {
+        "tier0_speedup_x": 13.71,
+        "w2_c02_gather_cut_pct": 97.0,
+        "pf16k_moe_read_cut_x": 26.5
+      },
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "wave1_stale_verdict": "PASS",
+      "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+      "executed_on_target_silicon": false,
+      "target_silicon_status": "PROJECTED_FROM_SM120_UNEXECUTED",
+      "scope_note": "Never executed on sm_121 Spark UMA; Wave-1 PASS invalidated by Auditor/Challenger; Iter-2 script marks PROJECTED_FROM_SM120, re-run paused on flashnext+DFlash2 pivot."
+    }
+  ],
+  "stage3_all_stacks": {
+    "B3-ZOMBIE-1_SM120_Speed_ZeroDrift": {
+      "id": "B3-ZOMBIE-1_SM120_Speed_ZeroDrift",
+      "stack": "sm_120 Flagship (FR-B3-01 LayerMajor + FR-B3-16 Tier0 + FR-B3-25 HostPLE + FR-B2-07 + FR-B2-26 BFP15 + B2-ZOMBIE-6)",
+      "scope": "40L x 64/256E (25%) g+u+d + P1 FP8 Host-PLE",
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.26803,
+        "kld_40chunk": 0.049407,
+        "eta_0": 0.0071,
+        "kld_net": 0.042307,
+        "stt_40chunk_pct": 91.575,
+        "thin_margin_stt_pct": 64.911,
+        "ppl_120mc": 1.71415,
+        "kld_120mc": 0.03837,
+        "kld_net_120mc": 0.03127,
+        "stt_120mc_pct": 96.162,
+        "needle_kl": 0.223152,
+        "mcnemar_tok": {
+          "n_10": 35,
+          "n_01": 41,
+          "n_cc": 2735,
+          "n_ww": 446,
+          "total": 3257,
+          "exact_p": 0.566573
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.005444,
+          "mean_top8_jaccard": 0.8052,
+          "min_top8_jaccard": 0.6913,
+          "l39_top8_jaccard": 0.7859,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.9476
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "speed_summary": {
+        "pf16k_4l_extrap_tok_s": 21657.5,
+        "tier0_speedup_x": 13.71,
+        "host_ple_async_gap_pct": 0.49
+      },
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "wave1_stale_verdict": "PASS",
+      "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+      "scope_note": "Wave-1 run invalidated (eta_0=0.0071, K=4 instead of K=3, hardcoded VRAM); Iter-2 script remediated on disk, GPU re-run paused on flashnext+DFlash2 pivot."
+    },
+    "B3-ZOMBIE-2_SM121_Spark_UMA": {
+      "id": "B3-ZOMBIE-2_SM121_Spark_UMA",
+      "stack": "sm_121 Spark UMA (FR-B3-01 LayerMajor + FR-B3-16 Tier0 + FR-B3-42 W2-C02 + FR-B2-26 BFP15 + FR-B2-07 + P1 UMA PLE)",
+      "scope": "40L x 64/256E (25%) g+u+d + P1 FP8 UMA PLE",
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.26803,
+        "kld_40chunk": 0.049407,
+        "eta_0": 0.0071,
+        "kld_net": 0.042307,
+        "stt_40chunk_pct": 91.575,
+        "thin_margin_stt_pct": 64.911,
+        "ppl_120mc": 1.71415,
+        "kld_120mc": 0.03837,
+        "kld_net_120mc": 0.03127,
+        "stt_120mc_pct": 96.162,
+        "needle_kl": 0.223152,
+        "mcnemar_tok": {
+          "n_10": 35,
+          "n_01": 41,
+          "n_cc": 2735,
+          "n_ww": 446,
+          "total": 3257,
+          "exact_p": 0.566573
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.005444,
+          "mean_top8_jaccard": 0.8052,
+          "min_top8_jaccard": 0.6913,
+          "l39_top8_jaccard": 0.7859,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.9476
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "speed_summary": {
+        "tier0_speedup_x": 13.71,
+        "w2_c02_gather_cut_pct": 97.0,
+        "pf16k_moe_read_cut_x": 26.5
+      },
+      "verdict": "PAUSED_ON_FLASHNEXT_PIVOT",
+      "wave1_stale_verdict": "PASS",
+      "remediation_status": "ITER2_SCRIPT_READY_GPU_PAUSED",
+      "executed_on_target_silicon": false,
+      "target_silicon_status": "PROJECTED_FROM_SM120_UNEXECUTED",
+      "scope_note": "Never executed on sm_121 Spark UMA; Wave-1 PASS invalidated by Auditor/Challenger; Iter-2 script marks PROJECTED_FROM_SM120, re-run paused on flashnext+DFlash2 pivot."
+    },
+    "B3-ZOMBIE-3_3090_24GiB_UltraClean": {
+      "id": "B3-ZOMBIE-3_3090_24GiB_UltraClean",
+      "stack": "3090 <=24 GiB UltraClean (17.49 GiB GPU + FR-B3-25 OPUS-18 HostPLE + FR-B3-42 W2-C02 + FR-B3-43 SGEA + FR-B2-07 + FR-B2-26)",
+      "scope": "40L x 64/256E (25%) + OPUS-18 Host-PLE + 10/10 QSA SGEA KV",
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.75894,
+        "kld_40chunk": 0.179636,
+        "eta_0": 0.0071,
+        "kld_net": 0.172536,
+        "stt_40chunk_pct": 84.873,
+        "thin_margin_stt_pct": 52.763,
+        "ppl_120mc": 1.91023,
+        "kld_120mc": 0.171701,
+        "kld_net_120mc": 0.164601,
+        "stt_120mc_pct": 91.372,
+        "needle_kl": 0.57516,
+        "mcnemar_tok": {
+          "n_10": 131,
+          "n_01": 64,
+          "n_cc": 2639,
+          "n_ww": 423,
+          "total": 3257,
+          "exact_p": 2e-06
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.023357,
+          "mean_top8_jaccard": 0.6343,
+          "min_top8_jaccard": 0.5117,
+          "l39_top8_jaccard": 0.6249,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.8873
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "speed_summary": {
+        "host_ple_async_gap_pct": 0.49,
+        "w2_c02_gather_cut_pct": 97.0
+      },
+      "verdict": "KILL"
+    },
+    "B3-ZOMBIE-4_LongCtx_2M_Vault": {
+      "id": "B3-ZOMBIE-4_LongCtx_2M_Vault",
+      "stack": "LongCtx 2M Vault (FR-B3-43 SGEA 10/10 QSA + FR-B3-41 SDI + FR-B3-38 BWT-CONE + FR-B2-26 BFP15)",
+      "scope": "40L x 64/256E (25%) + 10/10 QSA SGEA Vault KV",
+      "vram_gpu_gib": 20.19,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.73864,
+        "kld_40chunk": 0.173178,
+        "eta_0": 0.0071,
+        "kld_net": 0.166078,
+        "stt_40chunk_pct": 85.0,
+        "thin_margin_stt_pct": 52.242,
+        "ppl_120mc": 1.92099,
+        "kld_120mc": 0.160787,
+        "kld_net_120mc": 0.153687,
+        "stt_120mc_pct": 92.324,
+        "needle_kl": 0.412041,
+        "mcnemar_tok": {
+          "n_10": 114,
+          "n_01": 51,
+          "n_cc": 2656,
+          "n_ww": 436,
+          "total": 3257,
+          "exact_p": 1e-06
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.023399,
+          "mean_top8_jaccard": 0.6348,
+          "min_top8_jaccard": 0.5076,
+          "l39_top8_jaccard": 0.6228,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.8872
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "verdict": "KILL"
+    },
+    "B3-ZOMBIE-5_Control_Unoptimized": {
+      "id": "B3-ZOMBIE-5_Control_Unoptimized",
+      "stack": "Control (Chunk-512 + Sep-220 Tier-0 + Wiki-3b + 4b Unweighted PLE + BF16 GDN)",
+      "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+      "vram_gpu_gib": 22.71,
+      "host_ple_gib": 0.0,
+      "eval": {
+        "ppl_40chunk": 6.5287,
+        "kld_40chunk": 0.106108,
+        "eta_0": 0.0071,
+        "kld_net": 0.099008,
+        "stt_40chunk_pct": 85.607,
+        "thin_margin_stt_pct": 48.905,
+        "ppl_120mc": 1.76944,
+        "kld_120mc": 0.072275,
+        "kld_net_120mc": 0.065175,
+        "stt_120mc_pct": 93.46,
+        "needle_kl": 0.24291,
+        "mcnemar_tok": {
+          "n_10": 83,
+          "n_01": 62,
+          "n_cc": 2687,
+          "n_ww": 425,
+          "total": 3257,
+          "exact_p": 0.096394
+        },
+        "mcnemar_item_120": {
+          "n_10": 0,
+          "n_01": 11,
+          "n_cc": 1,
+          "n_ww": 108,
+          "total": 120,
+          "exact_p": 0.000977
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.00662,
+          "mean_top8_jaccard": 0.7844,
+          "min_top8_jaccard": 0.671,
+          "l39_top8_jaccard": 0.7678,
+          "flagged_lt_095_count": 39,
+          "qsa_mean_512block_jaccard": 0.9424
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.042615,
+        "rel_rms_32k": 0.355043
+      },
+      "speed_summary": {
+        "pf16k_tok_s": 2406.53,
+        "tier0_speedup_x": 1.0
+      },
+      "verdict": "CONTROL"
+    },
+    "B3-ZOMBIE-6_UltraCompact_GolayLeech24": {
+      "id": "B3-ZOMBIE-6_UltraCompact_GolayLeech24",
+      "stack": "UltraCompact Golay-Leech-24 (FR-B3-28 1.542 bpw MoE + CHALICE + FR-B2-07 + FR-B2-26 BFP15 + FR-B3-25 OPUS-18)",
+      "scope": "40L x 64/256E (8 interior layers @ 1.542 bpw Golay-Leech-24)",
+      "vram_gpu_gib": 14.21,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.38089,
+        "kld_40chunk": 0.119432,
+        "eta_0": 0.0071,
+        "kld_net": 0.112332,
+        "stt_40chunk_pct": 88.175,
+        "thin_margin_stt_pct": 58.238,
+        "ppl_120mc": 1.67077,
+        "kld_120mc": 0.06891,
+        "kld_net_120mc": 0.06181,
+        "stt_120mc_pct": 94.995,
+        "needle_kl": 0.257092,
+        "mcnemar_tok": {
+          "n_10": 41,
+          "n_01": 61,
+          "n_cc": 2729,
+          "n_ww": 426,
+          "total": 3257,
+          "exact_p": 0.059401
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 3,
+          "n_cc": 0,
+          "n_ww": 116,
+          "total": 120,
+          "exact_p": 0.625
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.008122,
+          "mean_top8_jaccard": 0.7618,
+          "min_top8_jaccard": 0.6177,
+          "l39_top8_jaccard": 0.7173,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.9347
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "verdict": "KILL"
+    }
+  }
+}

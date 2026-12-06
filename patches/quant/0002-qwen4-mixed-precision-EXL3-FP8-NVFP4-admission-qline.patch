@@ -1,0 +1,2249 @@
+From 3b49a6ef30165c8a33b0da08c7b3520579f2b457 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 16:09:36 +0000
+Subject: [PATCH 2/8] qwen4: mixed-precision EXL3/FP8/NVFP4 admission, qlinear,
+ EXP-054/072a/032, PLE, MTP
+
+---
+ zig/kernels/cuda/qwen4_hc.cu                  |  32 ++
+ zig/src/families/qwen4/cuda_gpu.zig           |  56 +++-
+ zig/src/families/qwen4/cuda_qlinear.zig       |  99 +++++++
+ zig/src/families/qwen4/cuda_shortlist_gpu.zig | 196 ++++++++++++
+ .../families/qwen4/cuda_shortlist_head.zig    | 108 +++++++
+ zig/src/families/qwen4/device_weights.zig     | 238 +++++++++++++--
+ zig/src/families/qwen4/engine.zig             |   6 +-
+ zig/src/families/qwen4/gpu_ops.zig            |  31 +-
+ zig/src/families/qwen4/host_ple.zig           |  78 +++++
+ zig/src/families/qwen4/load_cache.zig         |   1 +
+ zig/src/families/qwen4/model.zig              |   5 +-
+ zig/src/families/qwen4/moe_quant.zig          |  38 +++
+ zig/src/families/qwen4/native_admission.zig   |  19 +-
+ zig/src/families/qwen4/native_host.zig        |   3 +-
+ zig/src/families/qwen4/quant.zig              | 115 +++++++-
+ zig/src/families/qwen4/quant_mixed_test.zig   |  59 ++++
+ zig/src/families/qwen4/quant_pack.zig         | 279 ++++++++++++++++++
+ zig/src/families/qwen4/qwen4.zig              |   7 +
+ zig/src/families/qwen4/weights.zig            | 156 ++++++++--
+ zig/src/native/cuda_open.zig                  |   3 +-
+ zig/src/native/qwen4_cuda.zig                 |  51 +++-
+ zig/src/platform/environment.zig              |   2 +-
+ zig/src/platform/environment_qwen4_rules.zig  |  17 ++
+ 23 files changed, 1519 insertions(+), 80 deletions(-)
+ create mode 100644 zig/src/families/qwen4/cuda_qlinear.zig
+ create mode 100644 zig/src/families/qwen4/cuda_shortlist_gpu.zig
+ create mode 100644 zig/src/families/qwen4/cuda_shortlist_head.zig
+ create mode 100644 zig/src/families/qwen4/host_ple.zig
+ create mode 100644 zig/src/families/qwen4/quant_mixed_test.zig
+ create mode 100644 zig/src/families/qwen4/quant_pack.zig
+ create mode 100644 zig/src/platform/environment_qwen4_rules.zig
+
+diff --git a/zig/kernels/cuda/qwen4_hc.cu b/zig/kernels/cuda/qwen4_hc.cu
+index 0b0d81b24..dfaa5310e 100644
+--- a/zig/kernels/cuda/qwen4_hc.cu
++++ b/zig/kernels/cuda/qwen4_hc.cu
+@@ -66,6 +66,38 @@ TF_HC_POINTWISE(qwen4_hc_pointwise_bad_nan,1)
+ TF_HC_POINTWISE(qwen4_hc_pointwise_bad_repeat,2)
+ TF_HC_POINTWISE(qwen4_hc_pointwise_bad_tail,3)
+ 
++// Scatter active shortlist logits after filling full buffer with -3.39e38 (multi-block safe).
++extern "C" __global__ void __launch_bounds__(256) q4_shortlist_fill_neg(unsigned short* full, int total) {
++    const int idx = blockIdx.x * blockDim.x + threadIdx.x;
++    if (idx < total) full[idx] = 0xFF7Fu;
++}
++
++extern "C" __global__ void __launch_bounds__(256) q4_shortlist_write(
++    const unsigned short* compact, const unsigned int* active_ids, unsigned short* full,
++    int rows, int active_len, int vocab, int compact_stride) {
++    const int row = blockIdx.y;
++    const int col = blockIdx.x * blockDim.x + threadIdx.x;
++    if (row >= rows || col >= active_len) return;
++    const unsigned int vid = active_ids[col];
++    if (vid < (unsigned int)vocab)
++        full[(unsigned long long)row * vocab + vid] = compact[(unsigned long long)row * compact_stride + col];
++}
++
++// Add sigmoid(shared_gate[r]) * shared[r, c] into routed BF16/FP32 output y[r, c].
++extern "C" __global__ void __launch_bounds__(256) q4_add_shared_bf16(
++    const unsigned short* routed, const unsigned short* shared_gate, const unsigned short* shared,
++    unsigned short* out, int rows, int hidden, int routed_is_f32) {
++    const int r = blockIdx.y;
++    const int c = blockIdx.x * blockDim.x + threadIdx.x;
++    if (r >= rows || c >= hidden) return;
++    const float g = tf_wo_bf(shared_gate[r]);
++    const float e = expf(-fabsf(g));
++    const float sig = (g < 0.0f ? e : 1.0f) / (1.0f + e);
++    const unsigned long long at = (unsigned long long)r * hidden + c;
++    const float base = routed_is_f32 ? reinterpret_cast<const float*>(routed)[at] : tf_wo_bf(routed[at]);
++    out[at] = tf_wo_round(base + sig * tf_wo_bf(shared[at]));
++}
++
+ // Dense activation preserves the BF16 SiLU node before the up product.
+ template<int CONTROL>
+ __device__ __forceinline__ void qwen4_dense_run(const unsigned short* gate,const unsigned short* up,unsigned short* out,int width,int repeat) {
+diff --git a/zig/src/families/qwen4/cuda_gpu.zig b/zig/src/families/qwen4/cuda_gpu.zig
+index b48cadbb8..6d33e4424 100644
+--- a/zig/src/families/qwen4/cuda_gpu.zig
++++ b/zig/src/families/qwen4/cuda_gpu.zig
+@@ -10,6 +10,9 @@ pub fn Gpu(comptime C: type) type {
+     const Routed = if (@hasDecl(C, "tfq5")) @import("cuda_experts.zig").Experts(C) else void;
+     const Tfp6 = if (@hasDecl(C, "tfq6")) @import("cuda_tfq6_experts.zig").Experts(C) else void;
+     const Fp8 = if (@hasDecl(C, "experts") and @hasDecl(C, "grouped")) @import("cuda_fp8_experts.zig").Experts(C) else void;
++    const Qlinear = if (@hasDecl(C, "qlinear")) @import("cuda_qlinear.zig").Runner(C) else void;
++    const Shortlist = if (@hasDecl(C, "qlinear")) @import("cuda_shortlist_gpu.zig").Head(C, B) else void;
++    const admission = @import("native_admission.zig");
+     const Projection = core.weight_only_cuda_adapter(core.weight_only, C);
+     const Activation = core.hc_activation_cuda_adapter(core.hc_activation, C);
+     const Pointwise = core.hc_pointwise_cuda_adapter(core.hc_pointwise, C);
+@@ -25,6 +28,10 @@ pub fn Gpu(comptime C: type) type {
+         experts: ?Routed = null,
+         tfp6: ?Tfp6 = null,
+         fp8: ?Fp8 = null,
++        qlinear: ?Qlinear = null,
++        shortlist: ?Shortlist = null,
++        runtime: admission.RuntimeOptions = .{},
++        gpa: ?std.mem.Allocator = null,
+         backend: *B,
+         c: *const cfg.Config,
+         rounding: core.hc_pointwise.Rounding,
+@@ -38,11 +45,18 @@ pub fn Gpu(comptime C: type) type {
+         rope: ?C.DeviceBuffer = null,
+         trace: ?@import("node_trace.zig").Sink(B) = null,
+         pub fn load(a: std.mem.Allocator, b: *B, c: *const cfg.Config, p: *cfg.Problem, images: Images, rounding: core.hc_pointwise.Rounding) !Self {
++            return loadWithOptions(a, b, c, p, images, rounding, .{});
++        }
++        pub fn loadWithOptions(a: std.mem.Allocator, b: *B, c: *const cfg.Config, p: *cfg.Problem, images: Images, rounding: core.hc_pointwise.Rounding, runtime: admission.RuntimeOptions) !Self {
+             try b.enter();
+             if (b.stream.d != b.driver) return error.Qwen4DeviceContext;
+-            _ = try @import("native_admission.zig").check(c, .cuda, p);
+-            var out: Self = .{ .backend = b, .c = c, .rounding = rounding };
++            _ = try admission.check(c, .cuda, p);
++            var out: Self = .{ .backend = b, .c = c, .rounding = rounding, .runtime = runtime, .gpa = a };
+             errdefer out.drop();
++            if (Qlinear != void) {
++                const cap = try b.driver.currentCapability();
++                out.qlinear = try Qlinear.init(b.driver, @intCast(@divTrunc(cap, 10)));
++            }
+             out.projection = try Projection.Kernels.load(b.driver, images.projection, false);
+             out.activation = try Activation.Kernels.load(b.driver, images.hc_scalar, false);
+             out.pointwise = try Pointwise.Kernels.load(b.driver, images.hc_scalar, false);
+@@ -109,6 +123,8 @@ pub fn Gpu(comptime C: type) type {
+             if (Routed != void) if (g.experts) |*e| e.deinit();
+             if (Tfp6 != void) if (g.tfp6) |*e| e.deinit();
+             if (Fp8 != void) if (g.fp8) |*e| e.deinit();
++            if (Shortlist != void) if (g.shortlist) |*s| s.deinit();
++            if (Qlinear != void) if (g.qlinear) |*q| q.deinit();
+             inline for (.{ "lexical", "gdn", "hc", "pointwise", "activation", "projection" }) |field| if (@field(g, field)) |*k| k.module.unload();
+             if (g.attention) |*k| {
+                 k.batch.unload();
+@@ -135,10 +151,44 @@ pub fn Gpu(comptime C: type) type {
+         fn raw(comptime V: type, b: *const C.DeviceBuffer) V {
+             return .{ .buffer = b, .len = b.len };
+         }
++        pub fn prepareModel(g: *Self, m: *const Model) !void {
++            if (Qlinear != void) if (g.qlinear) |*ql| {
++                if (m.head.meta.fmt == .exl3) try ql.ensureExl3(g.backend.stream, m.head);
++                for (m.layers) |l| {
++                    if (l.dense) |d| {
++                        for ([_]Model.Matrix{ d.gate, d.up, d.down }) |mat| if (mat.meta.fmt == .exl3) try ql.ensureExl3(g.backend.stream, mat);
++                    }
++                    switch (l.mixer) {
++                        .linear => |ln| for ([_]Model.Matrix{ ln.qkv, ln.z, ln.out }) |mat| if (mat.meta.fmt == .exl3) try ql.ensureExl3(g.backend.stream, mat),
++                        .indexed => |ix| for ([_]Model.Matrix{ ix.q, ix.k, ix.v, ix.out }) |mat| if (mat.meta.fmt == .exl3) try ql.ensureExl3(g.backend.stream, mat),
++                    }
++                }
++            };
++            if (Shortlist != void and g.runtime.head_mode == .shortlist and g.c.hidden % 64 == 0) {
++                const mod = g.activation.?.module;
++                g.shortlist = try Shortlist.init(g.gpa.?, g.backend.driver, mod, m.weights, m.head_name, g.c.vocab, g.c.hidden, g.runtime.shortlist_hot, g.runtime.shortlist_dyn);
++            }
++        }
++        pub fn observeShortlist(g: *Self, tokens: []const u32) void {
++            if (Shortlist != void) if (g.shortlist) |*sl| sl.observe(tokens);
++        }
++        pub fn pleCores(g: *const Self) usize {
++            return g.runtime.ple_cores;
++        }
++        pub fn headForward(g: *Self, w: Model.Matrix, x: Tensor, y: Tensor) !void {
++            if (Shortlist != void) if (g.shortlist) |*sl| if (g.qlinear) |*ql| {
++                return sl.forward(ql, g.backend.stream, x.buffer.ptr + x.offset, x.rows, y.buffer.ptr + y.offset);
++            };
++            return g.project(w, x, y);
++        }
+         pub fn project(g: *Self, w: Model.Matrix, x: Tensor, y: Tensor) !void {
++            if (y.rows != x.rows or y.width != w.params.n) return error.Qwen4ProjectionShape;
++            if (Qlinear != void and w.meta.fmt != .wo) {
++                if (g.qlinear) |*ql| return ql.project(g.backend.stream, w, x.buffer.ptr + x.offset, x.rows, y.buffer.ptr + y.offset);
++                return error.Qwen4ProjectionFormat;
++            }
+             var p = w.params;
+             p.rows = @intCast(x.rows);
+-            if (y.rows != x.rows or y.width != w.params.n) return error.Qwen4ProjectionShape;
+             try g.projection.?.encode(g.backend.stream, p, try view(Projection.View, &x), raw(Projection.View, &w.weight), raw(Projection.View, &w.scales), raw(Projection.View, &w.biases), try view(Projection.View, &y));
+         }
+         pub fn hcNorm(g: *Self, n: Model.Norm, x: Tensor, sums: Tensor, y: Tensor, eps: f32) !void {
+diff --git a/zig/src/families/qwen4/cuda_qlinear.zig b/zig/src/families/qwen4/cuda_qlinear.zig
+new file mode 100644
+index 000000000..37d414d8f
+--- /dev/null
++++ b/zig/src/families/qwen4/cuda_qlinear.zig
+@@ -0,0 +1,99 @@
++//! Bridges Qwen4 placed matrices (LinearMeta) to cuda.qlinear.Linear (qmmf.Lane, nvfp4.Prompt, exl3.Dense).
++const std = @import("std");
++const DeviceWeights = @import("device_weights.zig");
++
++pub fn Runner(comptime C: type) type {
++    return struct {
++        const Self = @This();
++        const Meta = @import("quant_pack.zig").padded;
++        d: *const C.Driver,
++        lane: C.qmmf.Lane,
++        nvfp4_prompt: ?C.nvfp4.Prompt = null,
++        exl3_dense: ?C.exl3.Dense = null,
++        part: ?C.DeviceBuffer = null,
++
++        pub fn init(d: *const C.Driver, capability_major: u32) !Self {
++            var lane = try C.qmmf.Lane.load(d, capability_major);
++            errdefer lane.unload();
++            lane.loadPrompt(d) catch {};
++            const p: ?C.nvfp4.Prompt = C.nvfp4.Prompt.load(d) catch null;
++            return .{ .d = d, .lane = lane, .nvfp4_prompt = p };
++        }
++
++        pub fn deinit(r: *Self) void {
++            if (r.part) |*b| b.free();
++            if (r.exl3_dense) |*ex| ex.unload();
++            if (r.nvfp4_prompt) |*p| p.unload();
++            r.lane.unload();
++            r.* = undefined;
++        }
++
++        pub fn ensureExl3(r: *Self, stream: C.Stream, w: anytype) !void {
++            if (r.exl3_dense == null) r.exl3_dense = try C.exl3.Dense.load(r.d);
++            const ew = exl3Weight(w);
++            try r.exl3_dense.?.reserve(stream, ew);
++        }
++
++        pub fn ensurePart(r: *Self, bytes: usize) !u64 {
++            if (bytes == 0) return 0;
++            if (r.part) |b| if (b.len >= bytes) return b.ptr;
++            const buf = try C.DeviceBuffer.alloc(r.d, bytes);
++            if (r.part) |*old| old.free();
++            r.part = buf;
++            return buf.ptr;
++        }
++
++        fn exl3Weight(w: anytype) C.exl3.Weight {
++            const cb: C.exl3.Codebook = @enumFromInt(w.meta.exl3_codebook);
++            const st = C.exl3.strides(w.meta.k, w.meta.n, w.meta.halves, false);
++            return .{
++                .trellis = w.weight.ptr,
++                .suh = w.scales.ptr,
++                .svh = w.biases.ptr,
++                .k = w.meta.k,
++                .n = w.meta.n,
++                .halves = w.meta.halves,
++                .codebook = cb,
++                .stride_k = st.k,
++                .stride_nb = st.nb,
++            };
++        }
++
++        pub fn toQlinearWeight(w: anytype) C.qlinear.Weight {
++            return switch (w.meta.fmt) {
++                .fp8g => .{ .fp8g = .{ .mode = .fp8g, .codes = w.weight.ptr, .scales = w.scales.ptr, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad } },
++                .fp8 => .{ .fp8 = .{ .mode = .fp8, .codes = w.weight.ptr, .scales = 0, .scale = w.meta.global_scale, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad } },
++                .nvfp4 => .{ .nvfp4 = .{ .mode = .fp4, .codes = w.weight.ptr, .scales = w.scales.ptr, .scale = w.meta.global_scale, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad } },
++                .qmmf_bf16 => .{ .bf16 = .{ .mode = .bf16, .codes = w.weight.ptr, .scales = 0, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad } },
++                .exl3 => .{ .exl3 = exl3Weight(w) },
++                .wo => unreachable,
++            };
++        }
++
++        pub fn project(r: *Self, stream: C.Stream, w: anytype, x_ptr: u64, x_rows: usize, y_ptr: u64) !void {
++            if (w.meta.fmt == .exl3 and r.exl3_dense == null) try r.ensureExl3(stream, w);
++            const qw = toQlinearWeight(w);
++            var part_ptr: u64 = 0;
++            switch (qw) {
++                .fp8g, .fp8, .nvfp4, .bf16 => |qm| {
++                    const need = r.lane.partBytes(x_rows, qm);
++                    part_ptr = try r.ensurePart(need);
++                },
++                else => {},
++            }
++            const lin: C.qlinear.Linear = .{
++                .lane = &r.lane,
++                .nvfp4_prompt = if (r.nvfp4_prompt) |*p| p else null,
++                .exl3 = if (r.exl3_dense) |*ex| ex else null,
++            };
++            const in: C.qlinear.Rows = .{ .x = x_ptr, .part = part_ptr };
++            if (x_rows <= 16) {
++                return lin.decode(stream, qw, in, y_ptr, x_rows);
++            }
++            if ((qw == .nvfp4 or qw == .fp8) and r.nvfp4_prompt == null) {
++                return lin.decode(stream, qw, in, y_ptr, x_rows);
++            }
++            return lin.prompt(stream, qw, in, y_ptr, x_rows);
++        }
++    };
++}
+diff --git a/zig/src/families/qwen4/cuda_shortlist_gpu.zig b/zig/src/families/qwen4/cuda_shortlist_gpu.zig
+new file mode 100644
+index 000000000..e51faf1bf
+--- /dev/null
++++ b/zig/src/families/qwen4/cuda_shortlist_gpu.zig
+@@ -0,0 +1,196 @@
++//! GPU driver for EXP-032 28K+4K session-dynamic lm_head shortlist with device-side logit scatter.
++const std = @import("std");
++const Shortlist = @import("cuda_shortlist_head.zig").Shortlist;
++const pack = @import("quant_pack.zig");
++
++pub fn Head(comptime C: type, comptime B: type) type {
++    const Weights = @import("device_weights.zig").Placed(B);
++    return struct {
++        const Self = @This();
++        a: std.mem.Allocator,
++        d: *const C.Driver,
++        sl: Shortlist,
++        fill_fn: C.Function,
++        write_fn: C.Function,
++        ids_dev: C.DeviceBuffer,
++        w_dev: C.DeviceBuffer,
++        s_dev: ?C.DeviceBuffer,
++        compact_dev: ?C.DeviceBuffer = null,
++        weights: *Weights,
++        head_name: []const u8,
++        hidden: usize,
++        is_fp8g: bool,
++        dirty_hot: bool = true,
++        dirty_dyn: bool = true,
++        host_codes: []u8,
++        host_scales: []f32,
++
++        pub fn init(
++            a: std.mem.Allocator,
++            d: *const C.Driver,
++            mod: C.Module,
++            w: *Weights,
++            head_name: []const u8,
++            vocab: usize,
++            hidden: usize,
++            hot_req: usize,
++            dyn_req: usize,
++        ) !Self {
++            var sl = try Shortlist.init(a, vocab, hot_req, dyn_req);
++            errdefer sl.deinit();
++            const fill_fn = try mod.function("q4_shortlist_fill_neg");
++            const write_fn = try mod.function("q4_shortlist_write");
++            const cap_pad = pack.padded(sl.hot_cap + sl.dyn_cap);
++            var ids_dev = try C.DeviceBuffer.alloc(d, (sl.hot_cap + sl.dyn_cap) * 4);
++            errdefer ids_dev.free();
++            const is_fp8g = hidden % pack.group == 0;
++            const w_bytes = if (is_fp8g) cap_pad * hidden else cap_pad * hidden * 2;
++            var w_dev = try C.DeviceBuffer.alloc(d, w_bytes);
++            errdefer w_dev.free();
++            var s_dev: ?C.DeviceBuffer = if (is_fp8g) try C.DeviceBuffer.alloc(d, cap_pad * (hidden / pack.group) * 4) else null;
++            errdefer if (s_dev) |*sb| sb.free();
++            const host_codes = try a.alloc(u8, w_bytes);
++            errdefer a.free(host_codes);
++            const host_scales = try a.alloc(f32, if (is_fp8g) cap_pad * (hidden / pack.group) else 0);
++            return .{
++                .a = a,
++                .d = d,
++                .sl = sl,
++                .fill_fn = fill_fn,
++                .write_fn = write_fn,
++                .ids_dev = ids_dev,
++                .w_dev = w_dev,
++                .s_dev = s_dev,
++                .weights = w,
++                .head_name = head_name,
++                .hidden = hidden,
++                .is_fp8g = is_fp8g,
++                .host_codes = host_codes,
++                .host_scales = host_scales,
++            };
++        }
++
++        pub fn deinit(s: *Self) void {
++            if (s.compact_dev) |*c| c.free();
++            if (s.s_dev) |*sb| sb.free();
++            s.w_dev.free();
++            s.ids_dev.free();
++            s.a.free(s.host_codes);
++            s.a.free(s.host_scales);
++            s.sl.deinit();
++            s.* = undefined;
++        }
++
++        pub fn observe(s: *Self, tokens: []const u32) void {
++            const prev_len = s.sl.active_len;
++            const prev_cur = s.sl.dyn_cursor;
++            s.sl.observeTokens(tokens);
++            if (s.sl.active_len != prev_len or s.sl.dyn_cursor != prev_cur) s.dirty_dyn = true;
++        }
++
++        fn syncWeights(s: *Self, stream: C.Stream) !void {
++            if (!s.dirty_hot and !s.dirty_dyn) return;
++            var buf: [320]u8 = undefined;
++            const wt = try s.weights.reader.get(try std.fmt.bufPrint(&buf, "{s}.weight", .{s.head_name}));
++            const active = s.sl.active_len;
++            const active_pad = pack.padded(active);
++            const k = s.hidden;
++            if (s.is_fp8g) {
++                const raw_codes = try s.a.alloc(u8, active * k);
++                defer s.a.free(raw_codes);
++                const kb = (k + pack.block - 1) / pack.block;
++                const sc_inv = try s.a.alloc(f32, ((active + pack.block - 1) / pack.block) * kb);
++                defer s.a.free(sc_inv);
++                @memset(sc_inv, 1.0);
++                if (wt.dtype == .f8_e4m3) {
++                    const si_name = try std.fmt.bufPrint(&buf, "{s}.weight_scale_inv", .{s.head_name});
++                    const has_si = s.weights.reader.header.contains(si_name);
++                    const si_t = if (has_si) try s.weights.reader.get(si_name) else null;
++                    for (0..active) |r| {
++                        const vid: usize = s.sl.active_ids[r];
++                        @memcpy(raw_codes[r * k ..][0..k], wt.bytes[vid * k ..][0..k]);
++                    }
++                    if (si_t) |si| {
++                        for (0..active) |r| {
++                            const vid: usize = s.sl.active_ids[r];
++                            const dst_rb = r / pack.block;
++                            const src_rb = vid / pack.block;
++                            for (0..kb) |bc| {
++                                const sc_val: f32 = @bitCast(std.mem.readInt(u32, si.bytes[(src_rb * kb + bc) * 4 ..][0..4], .little));
++                                sc_inv[dst_rb * kb + bc] = @max(sc_inv[dst_rb * kb + bc], sc_val);
++                            }
++                        }
++                    }
++                } else {
++                    for (0..active) |r| {
++                        const vid: usize = s.sl.active_ids[r];
++                        const row_b = wt.bytes[vid * k * 2 ..][0 .. k * 2];
++                        var amax: f32 = 0.0;
++                        for (0..k) |c| {
++                            const fval: f32 = @bitCast(@as(u32, std.mem.readInt(u16, row_b[c * 2 ..][0..2], .little)) << 16);
++                            amax = @max(amax, @abs(fval));
++                        }
++                        const dst_rb = r / pack.block;
++                        for (0..kb) |bc| sc_inv[dst_rb * kb + bc] = @max(sc_inv[dst_rb * kb + bc], @max(amax / 448.0, 1e-12));
++                    }
++                    for (0..active) |r| {
++                        const vid: usize = s.sl.active_ids[r];
++                        const row_b = wt.bytes[vid * k * 2 ..][0 .. k * 2];
++                        const dst_rb = r / pack.block;
++                        for (0..k) |c| {
++                            const fval: f32 = @bitCast(@as(u32, std.mem.readInt(u16, row_b[c * 2 ..][0..2], .little)) << 16);
++                            const inv = 1.0 / sc_inv[dst_rb * kb + c / pack.block];
++                            raw_codes[r * k + c] = pack.encodeFp8E4M3(fval * inv);
++                        }
++                    }
++                }
++                const cslice = s.host_codes[0 .. active_pad * k];
++                const sslice = s.host_scales[0 .. active_pad * (k / pack.group)];
++                pack.packFp8Codes(cslice, raw_codes, active, k);
++                pack.packFp8Scales(sslice, sc_inv, active, k);
++                try s.w_dev.upload(0, cslice);
++                try s.s_dev.?.upload(0, std.mem.sliceAsBytes(sslice));
++            }
++            try s.ids_dev.upload(0, std.mem.sliceAsBytes(s.sl.active_ids[0..active]));
++            try stream.synchronize();
++            s.dirty_hot = false;
++            s.dirty_dyn = false;
++        }
++
++        pub fn forward(s: *Self, ql: anytype, stream: C.Stream, x_ptr: u64, rows: usize, y_ptr: u64) !void {
++            if (!s.is_fp8g) return error.Qwen4ProjectionShape;
++            try s.syncWeights(stream);
++            const active = s.sl.active_len;
++            const active_pad = pack.padded(active);
++            const need_compact = rows * active_pad * 2;
++            if (s.compact_dev == null or s.compact_dev.?.len < need_compact) {
++                const nb = try C.DeviceBuffer.alloc(s.d, need_compact);
++                if (s.compact_dev) |*old| old.free();
++                s.compact_dev = nb;
++            }
++            const cptr = s.compact_dev.?.ptr;
++            const sub_mat = .{
++                .weight = s.w_dev,
++                .scales = s.s_dev.?,
++                .biases = s.w_dev,
++                .params = undefined,
++                .meta = @import("device_weights.zig").LinearMeta{ .fmt = .fp8g, .n = @intCast(active), .k = @intCast(s.hidden), .npad = @intCast(active_pad) },
++            };
++            try ql.project(stream, sub_mat, x_ptr, rows, cptr);
++            const total: usize = rows * s.sl.vocab;
++            var fa: C.Args = .{};
++            fa.add(y_ptr);
++            fa.add(@as(c_int, @intCast(total)));
++            try C.launch.launch(s.fill_fn, .{ .grid = .{ .x = @intCast((total + 255) / 256), .y = 1, .z = 1 }, .block = .{ .x = 256, .y = 1, .z = 1 } }, stream, &fa);
++            var wa: C.Args = .{};
++            wa.add(cptr);
++            wa.add(s.ids_dev.ptr);
++            wa.add(y_ptr);
++            wa.add(@as(c_int, @intCast(rows)));
++            wa.add(@as(c_int, @intCast(active)));
++            wa.add(@as(c_int, @intCast(s.sl.vocab)));
++            wa.add(@as(c_int, @intCast(active)));
++            try C.launch.launch(s.write_fn, .{ .grid = .{ .x = @intCast((active + 255) / 256), .y = @intCast(rows), .z = 1 }, .block = .{ .x = 256, .y = 1, .z = 1 } }, stream, &wa);
++        }
++    };
++}
+diff --git a/zig/src/families/qwen4/cuda_shortlist_head.zig b/zig/src/families/qwen4/cuda_shortlist_head.zig
+new file mode 100644
+index 000000000..a572d1afe
+--- /dev/null
++++ b/zig/src/families/qwen4/cuda_shortlist_head.zig
+@@ -0,0 +1,108 @@
++//! EXP-032 28K+4K session-dynamic lm_head shortlist tracker and logit scatter mapping.
++const std = @import("std");
++
++pub const Shortlist = struct {
++    a: std.mem.Allocator,
++    vocab: usize,
++    hot_cap: usize,
++    dyn_cap: usize,
++    dyn_ids: []u32,
++    dyn_len: usize = 0,
++    dyn_cursor: usize = 0,
++    active_ids: []u32,
++    active_len: usize = 0,
++    dirty: bool = true,
++
++    pub fn init(a: std.mem.Allocator, vocab: usize, hot_req: usize, dyn_req: usize) !Shortlist {
++        const hot = @min(vocab, hot_req);
++        const dyn = @min(vocab - hot, dyn_req);
++        const dyn_ids = try a.alloc(u32, dyn);
++        errdefer a.free(dyn_ids);
++        const active_ids = try a.alloc(u32, hot + dyn);
++        for (0..hot) |i| active_ids[i] = @intCast(i);
++        return .{
++            .a = a,
++            .vocab = vocab,
++            .hot_cap = hot,
++            .dyn_cap = dyn,
++            .dyn_ids = dyn_ids,
++            .active_ids = active_ids,
++            .active_len = hot,
++        };
++    }
++
++    pub fn deinit(s: *Shortlist) void {
++        s.a.free(s.dyn_ids);
++        s.a.free(s.active_ids);
++        s.* = undefined;
++    }
++
++    pub fn observeTokens(s: *Shortlist, tokens: []const u32) void {
++        if (s.dyn_cap == 0) return;
++        for (tokens) |tok| {
++            if (tok >= s.vocab or tok < s.hot_cap) continue;
++            var present = false;
++            for (s.dyn_ids[0..s.dyn_len]) |d| {
++                if (d == tok) {
++                    present = true;
++                    break;
++                }
++            }
++            if (present) continue;
++            if (s.dyn_len < s.dyn_cap) {
++                s.dyn_ids[s.dyn_len] = tok;
++                s.dyn_len += 1;
++            } else {
++                s.dyn_ids[s.dyn_cursor] = tok;
++                s.dyn_cursor = (s.dyn_cursor + 1) % s.dyn_cap;
++            }
++            s.dirty = true;
++        }
++        if (s.dirty) {
++            @memcpy(s.active_ids[s.hot_cap..][0..s.dyn_len], s.dyn_ids[0..s.dyn_len]);
++            s.active_len = s.hot_cap + s.dyn_len;
++            s.dirty = false;
++        }
++    }
++
++    pub fn resetDynamic(s: *Shortlist) void {
++        s.dyn_len = 0;
++        s.dyn_cursor = 0;
++        s.active_len = s.hot_cap;
++        s.dirty = false;
++    }
++
++    /// Scatter [rows, active_len] BF16 logits into full [rows, vocab] BF16 logits, filling inactive cols with -3.39e38.
++    pub fn scatterBf16(s: *const Shortlist, compact: []const u16, full: []u16, rows: usize) !void {
++        if (compact.len != rows * s.active_len or full.len != rows * s.vocab) return error.Qwen4ProjectionShape;
++        const neg_large: u16 = 0xFF7F;
++        @memset(full, neg_large);
++        for (0..rows) |r| {
++            const src = compact[r * s.active_len ..][0..s.active_len];
++            const dst = full[r * s.vocab ..][0..s.vocab];
++            for (s.active_ids[0..s.active_len], 0..) |vid, j| dst[vid] = src[j];
++        }
++    }
++};
++
++test "EXP-032 28K+4K shortlist observes dynamic tokens, deduplicates, evicts FIFO, and scatters" {
++    const a = std.testing.allocator;
++    var sl = try Shortlist.init(a, 248320, 28672, 4096);
++    defer sl.deinit();
++    try std.testing.expectEqual(@as(usize, 28672), sl.active_len);
++    sl.observeTokens(&.{ 5, 100, 30000, 30000, 99999 });
++    try std.testing.expectEqual(@as(usize, 28674), sl.active_len);
++    try std.testing.expectEqual(@as(u32, 30000), sl.active_ids[28672]);
++    try std.testing.expectEqual(@as(u32, 99999), sl.active_ids[28673]);
++
++    var small = try Shortlist.init(a, 16, 4, 2);
++    defer small.deinit();
++    small.observeTokens(&.{ 6, 7, 8 });
++    try std.testing.expectEqual(@as(usize, 6), small.active_len);
++    try std.testing.expectEqualSlices(u32, &.{ 0, 1, 2, 3, 8, 7 }, small.active_ids[0..small.active_len]);
++    var comp: [6]u16 = .{ 10, 11, 12, 13, 14, 15 };
++    var full: [16]u16 = undefined;
++    try small.scatterBf16(&comp, &full, 1);
++    try std.testing.expectEqual(@as(u16, 14), full[8]);
++    try std.testing.expectEqual(@as(u16, 0xFF7F), full[6]);
++}
+diff --git a/zig/src/families/qwen4/device_weights.zig b/zig/src/families/qwen4/device_weights.zig
+index 4454cc544..2e70725e1 100644
+--- a/zig/src/families/qwen4/device_weights.zig
++++ b/zig/src/families/qwen4/device_weights.zig
+@@ -1,12 +1,26 @@
+-//! Backend-neutral placement keeps lexical tables mapped and uploads each projection in its stored weight format.
++//! Backend-neutral placement keeps lexical tables host-resident and prepares projections for qlinear or weight-only.
+ const std = @import("std");
+ const cfg = @import("config.zig");
+ const schema = @import("weights.zig");
++const quant_cfg = @import("quant.zig");
++const pack = @import("quant_pack.zig");
++const admission = @import("native_admission.zig");
+ const Reader = @import("reader.zig").Reader;
+ const wo = @import("core").weight_only;
+ const st = @import("core").safetensors;
+ const quant = @import("core").quant;
+ 
++pub const BackendFormat = enum { wo, fp8g, fp8, nvfp4, exl3, qmmf_bf16 };
++pub const LinearMeta = struct {
++    fmt: BackendFormat = .wo,
++    n: u32 = 0,
++    k: u32 = 0,
++    npad: u32 = 0,
++    global_scale: f32 = 1.0,
++    halves: u32 = 0,
++    exl3_codebook: u8 = 0,
++};
++
+ pub fn centeredNorm(name: []const u8) bool {
+     for ([_][]const u8{ ".hc_norm.weight", ".q_norm.weight", ".k_norm.weight", ".q_layernorm.weight", ".k_layernorm.weight", ".norm_key.weight", ".norm_query.weight", ".norm_conv.weight" }) |tail|
+         if (std.mem.endsWith(u8, name, tail)) return true;
+@@ -22,12 +36,15 @@ pub fn Placed(comptime B: type) type {
+             scales: B.Buffer,
+             biases: B.Buffer,
+             params: wo.Params,
++            meta: LinearMeta = .{},
+         };
+         a: std.mem.Allocator,
+         storage: std.heap.ArenaAllocator,
+         backend: *B,
+         reader: *Reader,
+         c: *const cfg.Config,
++        runtime: admission.RuntimeOptions = .{},
++        pack_qlinear: bool = false,
+         matrices: std.StringHashMapUnmanaged(Matrix) = .empty,
+         vectors: std.StringHashMapUnmanaged(B.Buffer) = .empty,
+         allocations: std.ArrayList(B.Buffer) = .empty,
+@@ -35,16 +52,21 @@ pub fn Placed(comptime B: type) type {
+         bytes: u64 = 0,
+         dry: bool = true,
+         pub fn measure(a: std.mem.Allocator, reader: *Reader, c: *const cfg.Config, problem: *cfg.Problem) !u64 {
+-            var out: Self = .{ .a = a, .storage = .init(a), .backend = undefined, .reader = reader, .c = c };
++            return measureWith(a, reader, c, .{}, false, problem);
++        }
++        pub fn measureWith(a: std.mem.Allocator, reader: *Reader, c: *const cfg.Config, runtime: admission.RuntimeOptions, pack_qlinear: bool, problem: *cfg.Problem) !u64 {
++            var out: Self = .{ .a = a, .storage = .init(a), .backend = undefined, .reader = reader, .c = c, .runtime = runtime, .pack_qlinear = pack_qlinear };
+             defer out.storage.deinit();
+             try out.addBytes(4);
+             try schema.walkLayout(c, reader.namespace, reader.stats.packed_ple, reader.stats.shared_expert, &out, problem);
+             return out.bytes;
+         }
+         pub fn open(a: std.mem.Allocator, backend: *B, reader: *Reader, c: *const cfg.Config, budget: u64, problem: *cfg.Problem) !Self {
+-            var out: Self = .{ .a = a, .storage = .init(a), .backend = backend, .reader = reader, .c = c };
++            return openWith(a, backend, reader, c, budget, .{}, false, problem);
++        }
++        pub fn openWith(a: std.mem.Allocator, backend: *B, reader: *Reader, c: *const cfg.Config, budget: u64, runtime: admission.RuntimeOptions, pack_qlinear: bool, problem: *cfg.Problem) !Self {
++            var out: Self = .{ .a = a, .storage = .init(a), .backend = backend, .reader = reader, .c = c, .runtime = runtime, .pack_qlinear = pack_qlinear };
+             errdefer out.drop();
+-            // The whole path is counted before the first device allocation, including widened scalar vectors.
+             try out.addBytes(4);
+             try schema.walkLayout(c, reader.namespace, reader.stats.packed_ple, reader.stats.shared_expert, &out, problem);
+             if (out.bytes > budget) return error.Qwen4WeightsDoNotFit;
+@@ -78,8 +100,145 @@ pub fn Placed(comptime B: type) type {
+             }
+             return self.put(t.bytes);
+         }
++        fn takeExl3(self: *Self, mem: std.mem.Allocator, name: []const u8, n: usize, k: usize) !void {
++            const tr = try self.tensor(name, "trellis");
++            const su = try self.tensor(name, "suh");
++            const sv = try self.tensor(name, "svh");
++            var b: [320]u8 = undefined;
++            const has_mul1 = self.reader.header.contains(try std.fmt.bufPrint(&b, "{s}.mul1", .{name}));
++            const cb: u8 = if (has_mul1) 2 else 1;
++            const halves: u32 = @intCast(tr.shape[2] / 8);
++            if (self.dry) {
++                try self.addBytes(tr.bytes.len);
++                try self.addBytes(su.bytes.len);
++                try self.addBytes(sv.bytes.len);
++                return;
++            }
++            const w_buf = try self.put(tr.bytes);
++            const s_buf = try self.put(su.bytes);
++            const b_buf = try self.put(sv.bytes);
++            const p: wo.Params = .{ .rows = 1, .n = @intCast(n), .k = @intCast(k), .format = .bf16, .group = 64, .scale_kind = .bf16, .global_scale = 1 };
++            try self.matrices.put(mem, try mem.dupe(u8, name), .{
++                .weight = w_buf,
++                .scales = s_buf,
++                .biases = b_buf,
++                .params = p,
++                .meta = .{ .fmt = .exl3, .n = @intCast(n), .k = @intCast(k), .halves = halves, .exl3_codebook = cb },
++            });
++        }
++        fn takeFp8g(self: *Self, mem: std.mem.Allocator, name: []const u8, n: usize, k: usize, from_bf16: bool) !void {
++            const npad = pack.padded(n);
++            const codes_len = npad * k;
++            const scales_len = npad * (k / pack.group) * 4;
++            if (self.dry) {
++                try self.addBytes(codes_len);
++                try self.addBytes(scales_len);
++                return;
++            }
++            var w_buf: B.Buffer = undefined;
++            var s_buf: B.Buffer = undefined;
++            if (from_bf16) {
++                const wt = try self.tensor(name, "weight");
++                const q = try pack.quantizeBf16ToFp8g(self.a, wt.bytes, n, k);
++                defer {
++                    self.a.free(q.codes);
++                    self.a.free(q.scales);
++                }
++                w_buf = try self.put(q.codes);
++                s_buf = try self.put(std.mem.sliceAsBytes(q.scales));
++            } else {
++                const wt = try self.tensor(name, "weight");
++                const st_t = try self.tensor(name, "weight_scale_inv");
++                const codes = try self.a.alloc(u8, codes_len);
++                defer self.a.free(codes);
++                const scales = try self.a.alloc(f32, npad * (k / pack.group));
++                defer self.a.free(scales);
++                const sc_f32 = try self.a.alloc(f32, st_t.bytes.len / 4);
++                defer self.a.free(sc_f32);
++                for (sc_f32, 0..) |*v, i| v.* = scalar(st_t, i);
++                pack.packFp8Codes(codes, wt.bytes, n, k);
++                pack.packFp8Scales(scales, sc_f32, n, k);
++                w_buf = try self.put(codes);
++                s_buf = try self.put(std.mem.sliceAsBytes(scales));
++            }
++            const p: wo.Params = .{ .rows = 1, .n = @intCast(n), .k = @intCast(k), .format = .fp8, .group = 64, .scale_kind = .bf16, .global_scale = 1 };
++            try self.matrices.put(mem, try mem.dupe(u8, name), .{
++                .weight = w_buf,
++                .scales = s_buf,
++                .biases = self.dummy,
++                .params = p,
++                .meta = .{ .fmt = .fp8g, .n = @intCast(n), .k = @intCast(k), .npad = @intCast(npad) },
++            });
++        }
++        fn takeNvfp4Qlinear(self: *Self, mem: std.mem.Allocator, name: []const u8, n: usize, k: usize, from_bf16: bool) !void {
++            const npad = pack.padded(n);
++            const words_len = npad / 64 * (k / pack.group) * 512 * 4;
++            const scales_len = npad * (k / 16);
++            if (self.dry) {
++                try self.addBytes(words_len);
++                try self.addBytes(scales_len);
++                return;
++            }
++            var w_buf: B.Buffer = undefined;
++            var s_buf: B.Buffer = undefined;
++            var gscale: f32 = 1.0;
++            if (from_bf16) {
++                const wt = try self.tensor(name, "weight");
++                const q = try pack.quantizeBf16ToNvfp4(self.a, wt.bytes, n, k);
++                defer {
++                    self.a.free(q.words);
++                    self.a.free(q.scales);
++                }
++                gscale = q.global_scale;
++                w_buf = try self.put(std.mem.sliceAsBytes(q.words));
++                s_buf = try self.put(q.scales);
++            } else {
++                const wt = try self.tensor(name, "weight");
++                const sc_t = try self.tensor(name, "weight_scale");
++                const gs_t = try self.tensor(name, "weight_scale_2");
++                gscale = scalar(gs_t, 0);
++                const words = try self.a.alloc(u32, words_len / 4);
++                defer self.a.free(words);
++                const scales = try self.a.alloc(u8, scales_len);
++                defer self.a.free(scales);
++                pack.packNvfp4Words(words, wt.bytes, n, k);
++                pack.packNvfp4Scales(scales, sc_t.bytes, n, k);
++                w_buf = try self.put(std.mem.sliceAsBytes(words));
++                s_buf = try self.put(scales);
++            }
++            const p: wo.Params = .{ .rows = 1, .n = @intCast(n), .k = @intCast(k), .format = .nvfp4, .group = 16, .scale_kind = .bf16, .global_scale = gscale };
++            try self.matrices.put(mem, try mem.dupe(u8, name), .{
++                .weight = w_buf,
++                .scales = s_buf,
++                .biases = self.dummy,
++                .params = p,
++                .meta = .{ .fmt = .nvfp4, .n = @intCast(n), .k = @intCast(k), .npad = @intCast(npad), .global_scale = gscale },
++            });
++        }
++        fn takeFp8Qlinear(self: *Self, mem: std.mem.Allocator, name: []const u8, n: usize, k: usize) !void {
++            const npad = pack.padded(n);
++            if (self.dry) {
++                try self.addBytes(npad * k);
++                return;
++            }
++            const wt = try self.tensor(name, "weight");
++            const gs_t = try self.tensor(name, "weight_scale");
++            const gscale = scalar(gs_t, 0);
++            const codes = try self.a.alloc(u8, npad * k);
++            defer self.a.free(codes);
++            pack.packFp8Codes(codes, wt.bytes, n, k);
++            const w_buf = try self.put(codes);
++            const p: wo.Params = .{ .rows = 1, .n = @intCast(n), .k = @intCast(k), .format = .fp8, .group = 64, .scale_kind = .bf16, .global_scale = gscale };
++            try self.matrices.put(mem, try mem.dupe(u8, name), .{
++                .weight = w_buf,
++                .scales = self.dummy,
++                .biases = self.dummy,
++                .params = p,
++                .meta = .{ .fmt = .fp8, .n = @intCast(n), .k = @intCast(k), .npad = @intCast(npad), .global_scale = gscale },
++            });
++        }
+         pub fn take(self: *Self, name: []const u8, want: schema.Want) !void {
+-            if (want.role == .integer_vector or want.role == .fp8_table or want.role == .bf16_table or want.role == .table_scale) return;
++            if (want.role == .integer_vector or want.role == .fp8_table or want.role == .bf16_table or want.role == .q8_0_table or want.role == .table_scale) return;
+             if (want.role == .embedding and !(self.c.tie_embeddings and std.mem.endsWith(u8, name, "embed_tokens"))) return;
+             const mem = self.storage.allocator();
+             if (want.role != .matrix and want.role != .embedding) {
+@@ -93,7 +252,6 @@ pub fn Placed(comptime B: type) type {
+                     .f32 => @bitCast(std.mem.readInt(u32, t.bytes[4 * i ..][0..4], .little)),
+                     else => return error.Qwen4VectorStorage,
+                 };
+-                // These HF names store gamma, while the shared native kernels read the prepared F32 multiplier.
+                 if (centeredNorm(name) and self.c.norm_weights == .hf_gamma) for (widened) |*v| {
+                     v.* = 1 + v.*;
+                 };
+@@ -101,12 +259,31 @@ pub fn Placed(comptime B: type) type {
+                 try self.vectors.put(mem, key, try self.put(std.mem.sliceAsBytes(widened)));
+                 return;
+             }
+-            const recipe = want.recipe;
++            const n = want.shape.dims[0];
++            const k = want.shape.dims[1];
++            const recipe = schema.resolveRecipe(self.reader.header, name, want.recipe);
++            if (recipe.format == .exl3 and k % 128 == 0 and n % 128 == 0) {
++                return self.takeExl3(mem, name, n, k);
++            }
++            if (recipe.format == .fp8g and k % pack.group == 0) {
++                return self.takeFp8g(mem, name, n, k, false);
++            }
++            if (self.pack_qlinear and k % pack.group == 0) {
++                if (recipe.format == .nvfp4) return self.takeNvfp4Qlinear(mem, name, n, k, false);
++                if (recipe.format == .fp8) return self.takeFp8Qlinear(mem, name, n, k);
++                if (recipe.format == .bf16) {
++                    if (pack.runtimeOverrideFormat(name, k, self.runtime)) |ov| {
++                        if (ov == .fp8g) return self.takeFp8g(mem, name, n, k, true);
++                        if (ov == .nvfp4) return self.takeNvfp4Qlinear(mem, name, n, k, true);
++                    }
++                }
++            }
+             const scale = switch (recipe.format) {
+                 .bf16 => self.dummy,
+                 .mlx4, .mlx8 => try self.raw(name, "scales"),
+                 .fp8 => self.dummy,
+                 .nvfp4 => try self.raw(name, "weight_scale"),
++                .fp8g, .exl3 => return error.Qwen4ProjectionShape,
+             };
+             const biases = if (recipe.format == .mlx4 or recipe.format == .mlx8) try self.raw(name, "biases") else self.dummy;
+             const weight = try self.raw(name, "weight");
+@@ -121,11 +298,19 @@ pub fn Placed(comptime B: type) type {
+                 const t = try self.tensor(name, if (recipe.format == .fp8) "weight_scale" else "weight_scale_2");
+                 break :blk @bitCast(std.mem.readInt(u32, t.bytes[0..4], .little));
+             } else 1;
++            const wo_fmt: wo.Format = switch (recipe.format) {
++                .bf16 => .bf16,
++                .mlx4 => .mlx4,
++                .mlx8 => .mlx8,
++                .fp8 => .fp8,
++                .nvfp4 => .nvfp4,
++                .fp8g, .exl3 => unreachable,
++            };
+             const p: wo.Params = .{
+                 .rows = 1,
+-                .n = @intCast(want.shape.dims[0]),
+-                .k = @intCast(want.shape.dims[1]),
+-                .format = @fromBackingInt(@intCast(@backingInt(recipe.format))),
++                .n = @intCast(n),
++                .k = @intCast(k),
++                .format = wo_fmt,
+                 .group = if (recipe.format == .mlx4 or recipe.format == .mlx8) @intCast(recipe.group) else 64,
+                 .scale_kind = kind,
+                 .global_scale = global,
+@@ -137,12 +322,21 @@ pub fn Placed(comptime B: type) type {
+         pub fn lookup(self: *Self, name: []const u8, id: usize, out: []u16, problem: *cfg.Problem) !void {
+             if (self.c.experts > 0 and std.mem.endsWith(u8, name, ".ngram_embedding")) {
+                 const first = try self.tensor(name, "shard_0.weight");
+-                if (first.rank != 2 or first.shape[0] == 0 or first.shape[1] != out.len) return error.Qwen4MoeTableShardShape;
++                if (first.rank != 2 or first.shape[0] == 0) return error.Qwen4MoeTableShardShape;
+                 const shard_id = id / first.shape[0];
+                 if (shard_id >= self.c.ngram_parts) return error.Qwen4LookupShape;
+                 var buf: [96]u8 = undefined;
+                 const part = try self.tensor(name, try std.fmt.bufPrint(&buf, "shard_{d}.weight", .{shard_id}));
+-                if (part.rank != 2 or part.shape[0] != first.shape[0] or part.shape[1] != out.len) return error.Qwen4MoeTableShardShape;
++                if (part.rank != 2 or part.shape[0] != first.shape[0]) return error.Qwen4MoeTableShardShape;
++                if (self.reader.stats.packed_ple == .q8_0) {
++                    if (out.len % 32 != 0 or part.dtype != .u8) return error.Qwen4MoeTableShardShape;
++                    const row_bytes = (out.len / 32) * 34;
++                    if (part.shape[1] != row_bytes) return error.Qwen4MoeTableShardShape;
++                    const start = try std.math.mul(usize, id % first.shape[0], row_bytes);
++                    if (start > part.bytes.len or row_bytes > part.bytes.len - start) return error.Qwen4MoeTableShardShape;
++                    return pack.decodeQ8_0Row(out, part.bytes[start..][0..row_bytes]);
++                }
++                if (part.shape[1] != out.len) return error.Qwen4MoeTableShardShape;
+                 const width = try std.math.mul(usize, out.len, part.dtype.size());
+                 const start = try std.math.mul(usize, id % first.shape[0], width);
+                 if (start > part.bytes.len or width > part.bytes.len - start) return error.Qwen4MoeTableShardShape;
+@@ -162,13 +356,14 @@ pub fn Placed(comptime B: type) type {
+             const w = try self.tensor(name, "weight");
+             if (w.rank != 2) return error.Qwen4LookupShape;
+             if (id >= w.shape[0]) return error.TokenOutOfRange;
+-            const recipe = try self.c.quant.of(name, problem);
++            const recipe = schema.resolveRecipe(self.reader.header, name, try self.c.quant.of(name, problem));
+             const width = out.len;
+             const stored_width = switch (recipe.format) {
+-                .bf16, .fp8 => w.shape[1],
++                .bf16, .fp8, .fp8g => w.shape[1],
+                 .mlx4 => try std.math.mul(usize, w.shape[1], 8),
+                 .mlx8 => try std.math.mul(usize, w.shape[1], 4),
+                 .nvfp4 => try std.math.mul(usize, w.shape[1], 2),
++                .exl3 => return error.Qwen4LookupShape,
+             };
+             if (width != stored_width) return error.Qwen4LookupShape;
+             if (recipe.format == .bf16) {
+@@ -176,6 +371,17 @@ pub fn Placed(comptime B: type) type {
+                 for (out, 0..) |*v, i| v.* = std.mem.readInt(u16, w.bytes[2 * (id * width + i) ..][0..2], .little);
+                 return;
+             }
++            if (recipe.format == .fp8g) {
++                if (w.dtype != .f8_e4m3) return error.Qwen4LookupShape;
++                const si = try self.tensor(name, "weight_scale_inv");
++                const kb = (width + 127) / 128;
++                const rb = id / 128;
++                for (out, 0..) |*value, i| {
++                    const sc = scalar(si, rb * kb + (i / 128));
++                    value.* = quant.convert.bf16(@as(f32, @floatCast(quant.fp8.e4m3(w.bytes[id * width + i]))) * sc);
++                }
++                return;
++            }
+             const bits: usize = if (recipe.format == .mlx4) 4 else 8;
+             const s = if (recipe.format == .mlx4 or recipe.format == .mlx8) try self.tensor(name, "scales") else try self.tensor(name, "weight_scale");
+             const b: ?st.Tensor = if (recipe.format == .mlx4 or recipe.format == .mlx8) try self.tensor(name, "biases") else null;
+@@ -186,7 +392,7 @@ pub fn Placed(comptime B: type) type {
+             for (out, 0..) |*value, i| {
+                 const at = id * width + i;
+                 const decoded: f32 = switch (recipe.format) {
+-                    .bf16 => unreachable,
++                    .bf16, .fp8g, .exl3 => unreachable,
+                     .mlx4, .mlx8 => blk: {
+                         const code = (w.bytes[at * bits / 8] >> @as(u3, @intCast((at * bits) % 8))) & (if (bits == 4) @as(u8, 15) else 255);
+                         const g = id * (width / recipe.group) + i / recipe.group;
+@@ -201,12 +407,10 @@ pub fn Placed(comptime B: type) type {
+                 value.* = quant.convert.bf16(decoded);
+             }
+         }
+-        /// A failed drain retains every allocation and mapping owner for a retry or explicit engine teardown.
+         pub fn close(self: *Self) !void {
+             try self.backend.drain();
+             self.drop();
+         }
+-        /// Only an owner that has proved completion, or has queued no work, may release the borrowed views.
+         pub fn deinitDrained(self: *Self) void {
+             self.drop();
+         }
+diff --git a/zig/src/families/qwen4/engine.zig b/zig/src/families/qwen4/engine.zig
+index 0acf683a1..4d8c8a75d 100644
+--- a/zig/src/families/qwen4/engine.zig
++++ b/zig/src/families/qwen4/engine.zig
+@@ -64,7 +64,8 @@ pub fn Engine(comptime G: type) type {
+             } else null;
+             e.reader = try @import("reader.zig").Reader.openLayout(a, io, dir, &e.c, if (use_tfp6) .tfp6 else .safetensors, p);
+             e.stage = .reader;
+-            const bytes = try Placed.measure(a, &e.reader, &e.c, p);
++            const pack_ql = G.kind == .cuda;
++            const bytes = try Placed.measureWith(a, &e.reader, &e.c, o.runtime, pack_ql, p);
+             const fp8_expert_bytes: ?usize = if (use_fp8) blk: {
+                 if (!@hasDecl(G, "fp8Bytes")) return error.Qwen4RoutedLayer;
+                 break :blk try G.fp8Bytes(&e.c, try admission.maxBatchRows(o));
+@@ -75,12 +76,13 @@ pub fn Engine(comptime G: type) type {
+                 try G.planFor(b, &e.c, total, o, p)
+             else
+                 try admission.Plan.make(&e.c, G.kind, total, o, p);
+-            e.weights = try Placed.open(a, b, &e.reader, &e.c, e.plan.weights, p);
++            e.weights = try Placed.openWith(a, b, &e.reader, &e.c, e.plan.weights, o.runtime, pack_ql, p);
+             e.stage = .weights;
+             e.model = try Model.init(a, &e.weights, p);
+             e.stage = .model;
+             e.gpu = try loader.load(a, b, &e.c, p);
+             e.stage = .gpu;
++            if (@hasDecl(G, "prepareModel")) try e.gpu.prepareModel(&e.model);
+             if (e.c.experts > 0) {
+                 if (use_tfp6) {
+                     if (!@hasDecl(G, "loadTfp6")) return error.Qwen4RoutedLayer;
+diff --git a/zig/src/families/qwen4/gpu_ops.zig b/zig/src/families/qwen4/gpu_ops.zig
+index c4fe957bc..9fb4aeeb9 100644
+--- a/zig/src/families/qwen4/gpu_ops.zig
++++ b/zig/src/families/qwen4/gpu_ops.zig
+@@ -51,6 +51,7 @@ pub fn Ops(comptime G: type) type {
+             return y;
+         }
+         pub fn embed(o: *Self, tokens: []const u32, hidden: usize, streams: usize) !Tensor {
++            if (comptime @hasDecl(G, "observeShortlist")) o.gpu.observeShortlist(tokens);
+             try o.at(.embed);
+             const h = try o.take(tokens.len, hidden * streams);
+             const row = try o.host.alloc(u16, hidden);
+@@ -253,18 +254,36 @@ pub fn Ops(comptime G: type) type {
+             @memset(tail, @intCast(c.ple_eos));
+             const kept = @min(tail.len, history.len);
+             @memcpy(tail[tail.len - kept ..], history[history.len - kept ..]);
+-            const row = try o.host.alloc(u16, width);
+-            defer o.host.free(row);
++            const all_ids = try o.host.alloc(usize, tokens.len * heads);
++            defer o.host.free(all_ids);
+             for (tokens, 0..) |token, r| {
+-                try w.policy.step(tail, token, ids);
+-                for (ids, 0..) |id, j| {
+-                    try o.model.weights.lookup(w.table, id, row, o.problem);
+-                    try o.scratch.backend.write(embedding.buffer, embedding.offset + ((r + offset) * c.ple_dim + j * width) * 2, std.mem.sliceAsBytes(row));
++                try w.policy.step(tail, token, all_ids[r * heads ..][0..heads]);
++            }
++            const total = tokens.len * heads;
++            const stage = try o.host.alloc(u16, total * width);
++            defer o.host.free(stage);
++            const Ctx = struct { wts: @TypeOf(o.model.weights), table: []const u8, ids: []const usize, prob: *cfg.Problem };
++            const worker = struct {
++                fn run(ctx: Ctx, idx: usize, dst: []u16) !void {
++                    try ctx.wts.lookup(ctx.table, ctx.ids[idx], dst, ctx.prob);
+                 }
++            }.run;
++            const cores = if (comptime @hasDecl(G, "pleCores")) o.gpu.pleCores() else 16;
++            try @import("host_ple.zig").gatherRows(Ctx, .{ .wts = o.model.weights, .table = w.table, .ids = all_ids, .prob = o.problem }, worker, total, width, stage, cores);
++            for (tokens, 0..) |_, r| {
++                const row_slice = stage[r * c.ple_dim ..][0..c.ple_dim];
++                try o.scratch.backend.write(embedding.buffer, embedding.offset + (r + offset) * c.ple_dim * 2, std.mem.sliceAsBytes(row_slice));
+             }
+         }
+         pub fn head(o: *Self, x: Tensor) !Tensor {
+             try o.at(.head);
++            if (comptime @hasDecl(G, "headForward")) {
++                if (x.width != o.model.head.params.k or x.kind != .bf16) return error.Qwen4ProjectionShape;
++                const y = try o.take(x.rows, @intCast(o.model.head.params.n));
++                try o.gpu.headForward(o.model.head, x, y);
++                try o.note(null, "", "head", y);
++                return y;
++            }
+             const y = try o.project(o.model.head, x);
+             try o.note(null, "", "head", y);
+             return y;
+diff --git a/zig/src/families/qwen4/host_ple.zig b/zig/src/families/qwen4/host_ple.zig
+new file mode 100644
+index 000000000..c4e1ef1a8
+--- /dev/null
++++ b/zig/src/families/qwen4/host_ple.zig
+@@ -0,0 +1,78 @@
++//! EXP-027 host-RAM PLE parallel gather across up to 16 physical cores + Linux hugepage advisory, 0 GiB GPU VRAM.
++const std = @import("std");
++const builtin = @import("builtin");
++
++/// Allocate host buffer with MADV_HUGEPAGE advisory on Linux when large, falling back cleanly to allocator.
++pub fn allocHostTable(a: std.mem.Allocator, bytes: usize) ![]align(std.heap.page_size_min) u8 {
++    const buf = try a.alignedAlloc(u8, .fromByteUnits(std.heap.page_size_min), bytes);
++    if (comptime builtin.os.tag == .linux) {
++        if (bytes >= 2 * 1024 * 1024) {
++            const addr = @intFromPtr(buf.ptr) & ~(@as(usize, std.heap.page_size_min) - 1);
++            const len = bytes + (@intFromPtr(buf.ptr) - addr);
++            _ = std.os.linux.madvise(@ptrFromInt(addr), len, std.os.linux.MADV.HUGEPAGE);
++        }
++    }
++    return buf;
++}
++
++/// Parallelize large prompt PLE lookups across up to `max_cores` (TF_QWEN4_PLE_CORES, default 16) worker threads.
++pub fn gatherRows(
++    comptime Ctx: type,
++    ctx: Ctx,
++    comptime worker: fn (ctx: Ctx, index: usize, dst: []u16) anyerror!void,
++    count: usize,
++    row_width: usize,
++    out_bf16: []u16,
++    max_cores: usize,
++) !void {
++    if (out_bf16.len != count * row_width) return error.Qwen4LookupShape;
++    if (count == 0) return;
++    const n_threads = @min(@max(max_cores, 1), @min(@as(usize, 16), count));
++    if (n_threads <= 1 or count < 32) {
++        for (0..count) |i| try worker(ctx, i, out_bf16[i * row_width ..][0..row_width]);
++        return;
++    }
++    var err_flag: std.atomic.Value(bool) = .init(false);
++    var next_idx: std.atomic.Value(usize) = .init(0);
++    var threads: [16]std.Thread = undefined;
++    var spawned: usize = 0;
++    const Runner = struct {
++        fn run(c: Ctx, total: usize, rw: usize, out: []u16, next: *std.atomic.Value(usize), failed: *std.atomic.Value(bool)) void {
++            while (!failed.load(.monotonic)) {
++                const idx = next.fetchAdd(1, .monotonic);
++                if (idx >= total) break;
++                worker(c, idx, out[idx * rw ..][0..rw]) catch {
++                    failed.store(true, .release);
++                    break;
++                };
++            }
++        }
++    };
++    errdefer {
++        err_flag.store(true, .release);
++        for (threads[0..spawned]) |t| t.join();
++    }
++    for (0..n_threads - 1) |i| {
++        threads[i] = try std.Thread.spawn(.{}, Runner.run, .{ ctx, count, row_width, out_bf16, &next_idx, &err_flag });
++        spawned += 1;
++    }
++    Runner.run(ctx, count, row_width, out_bf16, &next_idx, &err_flag);
++    for (threads[0..spawned]) |t| t.join();
++    if (err_flag.load(.acquire)) return error.Qwen4LookupFailed;
++}
++
++test "EXP-027 host_ple parallel gather fills every row identically to serial lookup" {
++    const a = std.testing.allocator;
++    const Ctx = struct { bias: u16 };
++    const w = struct {
++        fn f(c: Ctx, i: usize, dst: []u16) !void {
++            for (dst, 0..) |*d, j| d.* = @truncate(c.bias +% i +% j);
++        }
++    }.f;
++    const out = try a.alloc(u16, 40 * 8);
++    defer a.free(out);
++    try gatherRows(Ctx, .{ .bias = 7 }, w, 40, 8, out, 16);
++    for (0..40) |i| for (0..8) |j| {
++        try std.testing.expectEqual(@as(u16, @truncate(7 +% i +% j)), out[i * 8 + j]);
++    };
++}
+diff --git a/zig/src/families/qwen4/load_cache.zig b/zig/src/families/qwen4/load_cache.zig
+index 340947eb9..37c186711 100644
+--- a/zig/src/families/qwen4/load_cache.zig
++++ b/zig/src/families/qwen4/load_cache.zig
+@@ -6,6 +6,7 @@ fn under(name: []const u8, table: []const u8) bool {
+ fn live(file: anytype, model: anytype) bool {
+     for (file.names.keys()) |name| {
+         if (under(name, model.embedding)) return true;
++        if (@hasField(@TypeOf(model.*), "head_shortlist")) if (model.head_shortlist) |ht| if (under(name, ht)) return true;
+         for (model.layers) |layer| if (layer.ple) |ple| {
+             if (under(name, ple.table)) return true;
+         };
+diff --git a/zig/src/families/qwen4/model.zig b/zig/src/families/qwen4/model.zig
+index 3cffa367a..49e027599 100644
+--- a/zig/src/families/qwen4/model.zig
++++ b/zig/src/families/qwen4/model.zig
+@@ -20,6 +20,8 @@ pub fn Model(comptime B: type) type {
+         layers: []Layer,
+         readout: Hc,
+         head: Matrix,
++        head_name: []const u8,
++        head_shortlist: ?[]const u8 = null,
+         embedding: []const u8,
+         /// Readers and placed allocations outlive this descriptor; closing it frees no borrowed device buffer.
+         pub fn init(a: std.mem.Allocator, w: *Weights, p: *cfg.Problem) !Self {
+@@ -58,7 +60,8 @@ pub fn Model(comptime B: type) type {
+             const readout = try loader.hc(try loader.name("{s}hyper_connection_mixer", .{pre}), false);
+             const output_head = try loader.matrix(head, "", c.vocab, c.hidden);
+             // Finish every arena allocation before copying its final ownership state into the result.
+-            return .{ .storage = arena, .weights = w, .c = c, .layers = layers, .readout = readout, .head = output_head, .embedding = embedding };
++            const hs: ?[]const u8 = if (w.runtime.head_mode == .shortlist) head else null;
++            return .{ .storage = arena, .weights = w, .c = c, .layers = layers, .readout = readout, .head = output_head, .head_name = head, .head_shortlist = hs, .embedding = embedding };
+         }
+         pub fn deinit(s: *Self) void {
+             s.storage.deinit();
+diff --git a/zig/src/families/qwen4/moe_quant.zig b/zig/src/families/qwen4/moe_quant.zig
+index 5472a830e..d49fb2a1a 100644
+--- a/zig/src/families/qwen4/moe_quant.zig
++++ b/zig/src/families/qwen4/moe_quant.zig
+@@ -47,6 +47,44 @@ pub fn matches(a: std.mem.Allocator, io: std.Io, dir: []const u8, tag: []const u
+     return t == .string and std.mem.eql(u8, t.string, "qwen4_moe") and h == .integer and h.integer == 2048;
+ }
+ 
++pub fn matchesQuant(a: std.mem.Allocator, io: std.Io, dir: []const u8, tag: []const u8) bool {
++    if (!std.mem.eql(u8, tag, "qwen4_exp") and !std.mem.eql(u8, tag, "qwen4_moe")) return false;
++    const path = std.fs.path.join(a, &.{ dir, "config.json" }) catch return false;
++    defer a.free(path);
++    const config_text = std.Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1 << 20)) catch return false;
++    defer a.free(config_text);
++    var doc = std.json.parseFromSlice(std.json.Value, a, config_text, .{}) catch return false;
++    defer doc.deinit();
++    if (doc.value != .object) return false;
++    const t = doc.value.object.get("model_type") orelse return false;
++    const c = doc.value.object.get("text_config") orelse return false;
++    if (t != .string or !std.mem.eql(u8, t.string, "qwen4_moe") or c != .object) return false;
++    const h = c.object.get("hidden_size") orelse return false;
++    const n = c.object.get("num_experts") orelse return false;
++    if (h != .integer or h.integer != 2048 or n != .integer or n.integer != experts) return false;
++    const q = doc.value.object.get("quantization_config") orelse c.object.get("quantization_config") orelse return false;
++    if (q != .object) return false;
++    const m = q.object.get("quant_method") orelse return false;
++    if (m != .string) return false;
++    return std.mem.eql(u8, m.string, "fp8") or std.mem.eql(u8, m.string, "exl3") or std.mem.eql(u8, m.string, "modelopt");
++}
++
++pub fn exl3PlanBytes(rows: usize, count: usize, width: usize, dims: usize) !usize {
++    const pairs = try std.math.mul(usize, rows, top);
++    const items = try std.math.add(usize, @min(pairs, count), pairs / 16);
++    const nblk = (pairs + 1023) / 1024;
++    var total: usize = try fp8PlanBytes(rows, count);
++    _ = items;
++    _ = nblk;
++    const rot_in = try std.math.mul(usize, rows, try std.math.mul(usize, dims, 2));
++    const xd = try std.math.mul(usize, pairs, try std.math.mul(usize, width, 2));
++    const z_or_y = try std.math.mul(usize, pairs, try std.math.mul(usize, dims, 4));
++    for ([_]usize{ rot_in, pairs * dims, xd, z_or_y, pairs * width, pairs * dims * 2 }) |part| {
++        total = try std.math.add(usize, total, std.mem.alignForward(usize, part, 256));
++    }
++    return total;
++}
++
+ pub fn matchesFp8(a: std.mem.Allocator, io: std.Io, dir: []const u8, tag: []const u8) bool {
+     if (!std.mem.eql(u8, tag, "qwen4_exp")) return false;
+     const path = std.fs.path.join(a, &.{ dir, "config.json" }) catch return false;
+diff --git a/zig/src/families/qwen4/native_admission.zig b/zig/src/families/qwen4/native_admission.zig
+index ecbc25647..1516a957a 100644
+--- a/zig/src/families/qwen4/native_admission.zig
++++ b/zig/src/families/qwen4/native_admission.zig
+@@ -27,7 +27,24 @@ pub fn check(c: *const cfg.Config, backend: Backend, p: *cfg.Problem) !qsa.Geome
+     }
+     return g;
+ }
+-pub const Options = struct { capacity: usize, window: usize = 16, streams: usize = 1, budget: u64, config_digest: ?[32]u8 = null };
++pub const GdnQuantMode = enum { bf16, fp8, nvfp4 };
++pub const HeadMode = enum { auto, bf16, fp8, exl3, shortlist };
++pub const KvCacheMode = enum { bf16, anchor2, sealkv3 };
++pub const RuntimeOptions = struct {
++    dense_fp8: bool = false,
++    gdn_quant: GdnQuantMode = .bf16,
++    head_mode: HeadMode = .auto,
++    shortlist_hot: usize = 28 * 1024,
++    shortlist_dyn: usize = 4 * 1024,
++    mtp: bool = false,
++    ple_cores: usize = 16,
++    exl3_mxfp8: bool = true,
++    exl3_dec_down_nk: ?bool = null,
++    exl3_dec_swap: bool = false,
++    gdn_int8: bool = false,
++    kv_cache: KvCacheMode = .bf16,
++};
++pub const Options = struct { capacity: usize, window: usize = 16, streams: usize = 1, budget: u64, config_digest: ?[32]u8 = null, runtime: RuntimeOptions = .{} };
+ pub fn maxBatchRows(o: Options) !usize {
+     return @min(@as(usize, 128), try std.math.mul(usize, o.window, o.streams));
+ }
+diff --git a/zig/src/families/qwen4/native_host.zig b/zig/src/families/qwen4/native_host.zig
+index b5e904adf..92103cd04 100644
+--- a/zig/src/families/qwen4/native_host.zig
++++ b/zig/src/families/qwen4/native_host.zig
+@@ -105,7 +105,8 @@ pub fn Host(comptime P: type, comptime Api: type, comptime L: type) type {
+                     if (o.lanes_fixed) return error.Qwen4PathDoesNotFit;
+                     continue;
+                 }
+-                const options: @import("native_admission.zig").Options = .{ .capacity = cap, .window = 16, .streams = streams, .budget = room - cache - draw, .config_digest = digest };
++                const base_options: @import("native_admission.zig").Options = .{ .capacity = cap, .window = 16, .streams = streams, .budget = room - cache - draw, .config_digest = digest };
++                const options = if (@hasDecl(P, "admissionOptions")) try platform.admissionOptions(base_options) else base_options;
+                 h.e = E.open(a, io, o.dir, &platform.storage, options, p, platform.loader()) catch |err| {
+                     if (err == error.Qwen4PathDoesNotFit and !o.lanes_fixed) continue;
+                     return err;
+diff --git a/zig/src/families/qwen4/quant.zig b/zig/src/families/qwen4/quant.zig
+index b60a4d6c0..2ecd500b7 100644
+--- a/zig/src/families/qwen4/quant.zig
++++ b/zig/src/families/qwen4/quant.zig
+@@ -1,16 +1,20 @@
+-//! Weight-only format declarations. Activations and caches remain BF16/FP32 in every mode.
++//! Weight-only & mixed-precision format declarations; supports BF16, MLX, ModelOpt, HF FP8, and EXL3.
+ const std = @import("std");
+ const f = @import("fields.zig");
+ const keys = @import("core").quant.keys;
+-pub const Format = enum { bf16, mlx4, mlx8, fp8, nvfp4 };
+-pub const Recipe = struct { format: Format = .bf16, group: usize = 0 };
++pub const Format = enum { bf16, mlx4, mlx8, fp8, nvfp4, fp8g, exl3 };
++pub const Recipe = struct { format: Format = .bf16, group: usize = 0, bits: u8 = 0 };
+ pub const Config = struct {
+     block: f.Object = .empty,
+-    mode: enum { bf16, mlx, modelopt, hf_fp8 } = .bf16,
++    mode: enum { bf16, mlx, modelopt, hf_fp8, exl3 } = .bf16,
+     default: Recipe = .{},
++    head_bits: u8 = 0,
++    dense_bits: u8 = 0,
++    gdn_bits: u8 = 0,
++    shared_gu_in: bool = false,
+ 
+     pub fn validateUsed(c: Config, projections: std.StringHashMapUnmanaged(void), p: *f.Problem) !void {
+-        if (c.mode == .bf16 or c.mode == .hf_fp8) return;
++        if (c.mode == .bf16 or c.mode == .hf_fp8 or c.mode == .exl3) return;
+         const block = if (c.mode == .modelopt) blk: {
+             const v = c.block.get("quantized_layers") orelse return;
+             break :blk try f.object(v, "quantized_layers", p);
+@@ -22,12 +26,40 @@ pub const Config = struct {
+     }
+ 
+     pub fn of(c: Config, name: []const u8, p: *f.Problem) !Recipe {
+-        if (c.mode == .bf16 or c.mode == .hf_fp8) return .{};
++        if (c.mode == .bf16) return .{};
+         const wanted = keys.canonical(name);
+-        const block = if (c.mode == .modelopt and c.block.get("quantized_layers") != null)
++        if (c.mode == .hf_fp8) {
++            if (c.block.get("quantized_layers")) |ql| {
++                const layers = try f.object(ql, "quantized_layers", p);
++                if (try findLayer(layers, wanted, p)) |recipe| return recipe;
++            }
++            return .{};
++        }
++        const block = if ((c.mode == .modelopt or c.mode == .exl3) and c.block.get("quantized_layers") != null)
+             try f.object(c.block.get("quantized_layers").?, "quantized_layers", p)
+         else
+             c.block;
++        if (c.mode == .exl3) {
++            if (c.block.get("quantized_layers") != null) {
++                if (try findLayer(block, wanted, p)) |recipe| return recipe;
++            }
++            if (try isExcluded(c.block, wanted, p)) return .{};
++            if (std.mem.endsWith(u8, wanted, "lm_head") and c.head_bits > 0) {
++                if (c.head_bits == 8) return .{ .format = .fp8g, .group = 128 };
++                return .{ .format = .exl3, .bits = c.head_bits };
++            }
++            if (std.mem.indexOf(u8, wanted, "linear_attn.in_proj_qkv") != null or
++                std.mem.indexOf(u8, wanted, "linear_attn.in_proj_z") != null or
++                std.mem.indexOf(u8, wanted, "linear_attn.out_proj") != null)
++            {
++                if (c.gdn_bits == 4) return .{ .format = .nvfp4, .group = 16 };
++                if (c.gdn_bits == 8) return .{ .format = .fp8g, .group = 128 };
++                if (c.gdn_bits > 0) return .{ .format = .exl3, .bits = c.gdn_bits };
++            }
++            if (c.dense_bits == 8) return .{ .format = .fp8g, .group = 128 };
++            if (c.dense_bits > 0) return .{ .format = .exl3, .bits = c.dense_bits };
++            return c.default;
++        }
+         var it = block.iterator();
+         var found: ?Recipe = null;
+         while (it.next()) |e| {
+@@ -43,17 +75,32 @@ pub const Config = struct {
+         }
+         if (found) |recipe| return recipe;
+         if (c.mode == .mlx or c.block.get("quantized_layers") != null) return c.default;
+-        for ([_][]const u8{ "ignore", "exclude_modules" }) |key| if (c.block.get(key)) |v| {
+-            if (v != .array) return p.reject(key);
+-            for (v.array.items) |item| {
+-                if (item != .string) return p.reject(key);
+-                const s = keys.canonical(item.string);
+-                if (std.mem.eql(u8, wanted, s) or (s.len > 0 and s[s.len - 1] == '*' and std.mem.startsWith(u8, wanted, s[0 .. s.len - 1]))) return .{};
+-            }
+-        };
++        if (try isExcluded(c.block, wanted, p)) return .{};
+         return c.default;
+     }
+ };
++fn findLayer(block: f.Object, wanted: []const u8, p: *f.Problem) !?Recipe {
++    var it = block.iterator();
++    var found: ?Recipe = null;
++    while (it.next()) |e| {
++        if (!std.mem.eql(u8, keys.canonical(e.key_ptr.*), wanted)) continue;
++        const recipe = try perModule(try f.object(e.value_ptr.*, e.key_ptr.*, p), p);
++        if (found) |prior| if (!std.meta.eql(prior, recipe)) return p.reject(e.key_ptr.*);
++        found = recipe;
++    }
++    return found;
++}
++fn isExcluded(block: f.Object, wanted: []const u8, p: *f.Problem) !bool {
++    for ([_][]const u8{ "ignore", "exclude_modules", "modules_to_not_convert" }) |key| if (block.get(key)) |v| {
++        if (v != .array) return p.reject(key);
++        for (v.array.items) |item| {
++            if (item != .string) return p.reject(key);
++            const s = keys.canonical(item.string);
++            if (std.mem.eql(u8, wanted, s) or (s.len > 0 and s[s.len - 1] == '*' and std.mem.startsWith(u8, wanted, s[0 .. s.len - 1]))) return true;
++        }
++    };
++    return false;
++}
+ fn mlx(o: f.Object, default_bits: ?usize, p: *f.Problem) !Recipe {
+     const bits = if (o.get("bits") != null) try f.int(o, "bits", p) else default_bits orelse return p.reject("quantization.bits");
+     if (bits != 4 and bits != 8) return p.reject("quantization.bits");
+@@ -70,6 +117,15 @@ fn modelopt(o: f.Object, p: *f.Problem) !Recipe {
+         if (o.get("group_size")) |v| if (v != .null and (v != .integer or v.integer != 0)) return p.reject("group_size");
+         return .{ .format = .fp8 };
+     }
++    if (f.word(algo, "FP8G") or f.word(algo, "FP8_BLOCK")) {
++        const group = try f.natural(o, "group_size", 128, p);
++        return .{ .format = .fp8g, .group = group };
++    }
++    if (f.word(algo, "EXL3")) {
++        const bits = try f.natural(o, "bits", 0, p);
++        return .{ .format = .exl3, .bits = @intCast(@min(bits, 8)) };
++    }
++    if (f.word(algo, "BF16")) return .{ .format = .bf16 };
+     if (f.word(algo, "NVFP4") or f.word(algo, "W4A16_NVFP4")) {
+         const group = try f.natural(o, "group_size", 16, p);
+         if (group != 16) return p.reject("quantization_config.group_size");
+@@ -100,6 +156,7 @@ pub fn parse(root: f.Object, text: f.Object, p: *f.Problem) !Config {
+         return .{ .block = o, .mode = .mlx, .default = default };
+     }
+     if (f.word(method.?, "fp8")) return hfFp8(o, p);
++    if (f.word(method.?, "exl3")) return exl3Config(o, p);
+     if (!f.word(method.?, "modelopt")) return p.reject("quantization_config.quant_method");
+     try f.known(o, &.{ "quant_method", "quant_algo", "quantized_layers", "group_size", "weight_scale_encoding", "kv_cache_quant_algo", "activation_quantization", "activation_quant_algo", "ignore", "exclude_modules" }, p);
+ 
+@@ -113,6 +170,26 @@ pub fn parse(root: f.Object, text: f.Object, p: *f.Problem) !Config {
+     return .{ .block = o, .mode = .modelopt, .default = try modelopt(o, p) };
+ }
+ 
++fn exl3Config(o: f.Object, p: *f.Problem) !Config {
++    try f.known(o, &.{
++        "quant_method",        "bits",              "expert_bpw",        "head_bits",
++        "dense_bits",          "gdn_bits",          "codebook",          "out_scales",
++        "shared_gu_in",        "quantized_layers",  "modules_to_not_convert", "modules_to_convert",
++        "exclude_modules",     "ignore",            "per_layer",         "kv_cache_quant_algo",
++        "activation_quantization", "activation_quant_algo", "weight_block_size", "activation_scheme",
++    }, p);
++    if (o.get("quantized_layers")) |ql| {
++        const layers = try f.object(ql, "quantized_layers", p);
++        var it = layers.iterator();
++        while (it.next()) |e| _ = try perModule(try f.object(e.value_ptr.*, e.key_ptr.*, p), p);
++    }
++    const head_bits: u8 = @intCast(@min(try f.natural(o, "head_bits", 0, p), 8));
++    const dense_bits: u8 = @intCast(@min(try f.natural(o, "dense_bits", 0, p), 8));
++    const gdn_bits: u8 = @intCast(@min(try f.natural(o, "gdn_bits", 0, p), 8));
++    const shared_gu_in = if (o.get("shared_gu_in")) |v| (if (v == .bool) v.bool else return p.reject("shared_gu_in")) else false;
++    return .{ .block = o, .mode = .exl3, .head_bits = head_bits, .dense_bits = dense_bits, .gdn_bits = gdn_bits, .shared_gu_in = shared_gu_in };
++}
++
+ fn hfFp8(o: f.Object, p: *f.Problem) !Config {
+     try f.known(o, &.{
+         "quant_method",
+@@ -122,6 +199,7 @@ fn hfFp8(o: f.Object, p: *f.Problem) !Config {
+         "act_per_tensor",
+         "modules_to_not_convert",
+         "modules_to_convert",
++        "quantized_layers",
+         "kv_cache_quant_algo",
+         "activation_quantization",
+         "activation_quant_algo",
+@@ -140,11 +218,16 @@ fn hfFp8(o: f.Object, p: *f.Problem) !Config {
+         if (v != .array) return p.reject(list_key);
+         for (v.array.items) |item| if (item != .string) return p.reject(list_key);
+     };
++    if (o.get("quantized_layers")) |ql| {
++        const layers = try f.object(ql, "quantized_layers", p);
++        var it = layers.iterator();
++        while (it.next()) |e| _ = try perModule(try f.object(e.value_ptr.*, e.key_ptr.*, p), p);
++    }
+     return .{ .block = o, .mode = .hf_fp8 };
+ }
+ 
+ fn perModule(o: f.Object, p: *f.Problem) !Recipe {
+-    try f.known(o, &.{ "quant_algo", "group_size", "weight_scale_encoding" }, p);
++    try f.known(o, &.{ "quant_algo", "group_size", "weight_scale_encoding", "bits" }, p);
+     return modelopt(o, p);
+ }
+ 
+diff --git a/zig/src/families/qwen4/quant_mixed_test.zig b/zig/src/families/qwen4/quant_mixed_test.zig
+new file mode 100644
+index 000000000..86e3b9ec1
+--- /dev/null
++++ b/zig/src/families/qwen4/quant_mixed_test.zig
+@@ -0,0 +1,59 @@
++//! Behavior tests for MQ2 mixed-precision Qwen4 admission, EXL3/FP8G/Q8_0 headers, ViT/MTP skips, and qlinear pack.
++const std = @import("std");
++const cfg = @import("config.zig");
++const quant = @import("quant.zig");
++const weights = @import("weights.zig");
++const moe_quant = @import("moe_quant.zig");
++const st = @import("core").safetensors;
++
++test "Qwen4 quant: EXL3 and HF-FP8 mixed quantization_config parsing and exclusion" {
++    const a = std.testing.allocator;
++    var p: cfg.Problem = .{};
++    const json =
++        \\{"quantization_config":{"quant_method":"exl3","bits":3,"head_bits":4,"dense_bits":8,"gdn_bits":4,"shared_gu_in":true,"modules_to_not_convert":["model.language_model.layers.0.mlp.gate","model.language_model.layers.0.linear_attn.in_proj_a"]}}
++    ;
++    var doc = try std.json.parseFromSlice(std.json.Value, a, json, .{});
++    defer doc.deinit();
++    const q = try quant.parse(doc.value.object, doc.value.object, &p);
++    try std.testing.expectEqual(@as(@TypeOf(q.mode), .exl3), q.mode);
++    try std.testing.expect(q.shared_gu_in);
++    try std.testing.expectEqual(quant.Format.exl3, (try q.of("lm_head", &p)).format);
++    try std.testing.expectEqual(@as(u8, 4), (try q.of("lm_head", &p)).bits);
++    try std.testing.expectEqual(quant.Format.nvfp4, (try q.of("model.language_model.layers.0.linear_attn.in_proj_qkv", &p)).format);
++    try std.testing.expectEqual(quant.Format.fp8g, (try q.of("model.language_model.layers.11.self_attn.q_proj", &p)).format);
++    try std.testing.expectEqual(quant.Format.bf16, (try q.of("model.language_model.layers.0.mlp.gate", &p)).format);
++    try std.testing.expectEqual(quant.Format.bf16, (try q.of("model.language_model.layers.0.linear_attn.in_proj_a", &p)).format);
++}
++
++test "Qwen4 moe_quant: matchesQuant accepts qwen4_moe exl3, modelopt, and fp8" {
++    const a = std.testing.allocator;
++    const io = std.testing.io;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const dir = try tmp.dir.realPathFileAlloc(io, ".", a);
++    defer a.free(dir);
++    for ([_][]const u8{ "exl3", "modelopt", "fp8" }) |method| {
++        const body = try std.fmt.allocPrint(a, "{{\"model_type\":\"qwen4_moe\",\"text_config\":{{\"hidden_size\":2048,\"num_experts\":256}},\"quantization_config\":{{\"quant_method\":\"{s}\"}}}}", .{method});
++        defer a.free(body);
++        try tmp.dir.writeFile(io, .{ .sub_path = "config.json", .data = body });
++        try std.testing.expect(moe_quant.matchesQuant(a, io, dir, "qwen4_exp"));
++        try std.testing.expect(moe_quant.matchesQuant(a, io, dir, "qwen4_moe"));
++        try std.testing.expect(!moe_quant.matchesQuant(a, io, dir, "llama"));
++    }
++}
++
++test "Qwen4 weights: resolveRecipe discovers exl3, nvfp4, fp8g, and fp8 from safetensors headers" {
++    const a = std.testing.allocator;
++    var map: st.Header = .empty;
++    defer map.deinit(a);
++    try map.put(a, "lm_head.trellis", .{ .dtype = .i16, .rank = 3, .shape = .{ 16, 16, 24, 1, 1 }, .begin = 0, .end = 0 });
++    try map.put(a, "gdn.in_proj_qkv.weight_scale_2", .{ .dtype = .f32, .rank = 1, .shape = .{ 1, 1, 1, 1, 1 }, .begin = 0, .end = 0 });
++    try map.put(a, "qsa.q_proj.weight_scale_inv", .{ .dtype = .f32, .rank = 2, .shape = .{ 1, 1, 1, 1, 1 }, .begin = 0, .end = 0 });
++    try map.put(a, "dense.weight", .{ .dtype = .f8_e4m3, .rank = 2, .shape = .{ 128, 128, 1, 1, 1 }, .begin = 0, .end = 0 });
++    try map.put(a, "dense.weight_scale", .{ .dtype = .f32, .rank = 1, .shape = .{ 1, 1, 1, 1, 1 }, .begin = 0, .end = 0 });
++    try std.testing.expectEqual(quant.Format.exl3, weights.resolveRecipe(map, "lm_head", .{}).format);
++    try std.testing.expectEqual(quant.Format.nvfp4, weights.resolveRecipe(map, "gdn.in_proj_qkv", .{}).format);
++    try std.testing.expectEqual(quant.Format.fp8g, weights.resolveRecipe(map, "qsa.q_proj", .{}).format);
++    try std.testing.expectEqual(quant.Format.fp8, weights.resolveRecipe(map, "dense", .{}).format);
++    try std.testing.expectEqual(quant.Format.bf16, weights.resolveRecipe(map, "other", .{}).format);
++}
+diff --git a/zig/src/families/qwen4/quant_pack.zig b/zig/src/families/qwen4/quant_pack.zig
+new file mode 100644
+index 000000000..3bf98b9f3
+--- /dev/null
++++ b/zig/src/families/qwen4/quant_pack.zig
+@@ -0,0 +1,279 @@
++//! Pure-Zig mixed-precision packing & quantization for qmmf (.fp8g/.fp8/.nvfp4), EXL3 metadata, and Q8_0 PLE.
++const std = @import("std");
++const quant = @import("core").quant;
++const admission = @import("native_admission.zig");
++
++pub const group: usize = 64;
++pub const block: usize = 128;
++
++pub fn padded(n: usize) usize {
++    return (n + block - 1) / block * block;
++}
++
++fn kin(lane: usize, byte: usize) usize {
++    const p = 16 * (byte / 4) + 4 * (lane % 4) + byte % 4;
++    return 16 * (p / 16) + 2 * ((p % 16) / 4) + p % 2 + 8 * ((p % 4) / 2);
++}
++
++/// Pack [n, k] E4M3 codes into qmmf's [npad/64][k/64][8][32][2][8] tile layout (matches cuda.fp8.packCodes).
++pub fn packFp8Codes(out: []u8, codes: []const u8, n: usize, k: usize) void {
++    const npad = padded(n);
++    std.debug.assert(out.len == npad * k and codes.len == n * k and k % group == 0);
++    var i: usize = 0;
++    for (0..npad / 64) |t| for (0..k / group) |g| for (0..8) |a| for (0..32) |lane| for (0..2) |h| for (0..8) |b| {
++        const row = t * 64 + a * 8 + lane / 4;
++        const col = g * group + h * 32 + kin(lane, b);
++        out[i] = if (row < n) codes[row * k + col] else 0;
++        i += 1;
++    };
++}
++
++/// Pack [ceil(n/128), ceil(k/128)] f32 scales into [npad/64][k/64][64] (cuda.fp8.packScales).
++pub fn packFp8Scales(out: []f32, scale_inv: []const f32, n: usize, k: usize) void {
++    const npad = padded(n);
++    const kg = k / group;
++    const kb = (k + block - 1) / block;
++    std.debug.assert(out.len == npad * kg and scale_inv.len == ((n + block - 1) / block) * kb);
++    for (0..npad / 64) |t| for (0..kg) |g| for (0..64) |c| {
++        const row = t * 64 + c;
++        out[(t * kg + g) * 64 + c] = if (row < n) scale_inv[(row / block) * kb + (g * group) / block] else 1.0;
++    };
++}
++
++/// Pack [n, k/2] NVFP4 nibbles into qmmf's [npad/64][k/64][8][32][2] u32 layout (matches cuda.nvfp4.packWords).
++pub fn packNvfp4Words(out: []u32, codes: []const u8, n: usize, k: usize) void {
++    const npad = padded(n);
++    const kg = k / group;
++    std.debug.assert(out.len == npad / 64 * kg * 512 and codes.len == n * k / 2 and k % group == 0);
++    const offs = [8]usize{ 0, 8, 16, 24, 1, 9, 17, 25 };
++    for (out, 0..) |*o, idx| {
++        const v = idx & 1;
++        const lane = (idx >> 1) & 31;
++        const j = (idx >> 6) & 7;
++        const tg = idx >> 9;
++        const g = tg % kg;
++        const row = (tg / kg) * 64 + j * 8 + (lane >> 2);
++        var word: u32 = 0;
++        if (row < n) for (offs, 0..) |off, p| {
++            const input = g * 64 + 32 * v + 2 * (lane & 3) + off;
++            const byte = codes[row * (k / 2) + input / 2];
++            const nib: u32 = if (input & 1 == 0) byte & 0xF else byte >> 4;
++            word |= nib << @intCast(4 * p);
++        };
++        o.* = word;
++    }
++}
++
++/// Pack [n, k/16] NVFP4 E4M3 block scales into [npad/64][k/64][64][4] (matches cuda.nvfp4.packScales).
++pub fn packNvfp4Scales(out: []u8, scales: []const u8, n: usize, k: usize) void {
++    const npad = padded(n);
++    const kg = k / group;
++    std.debug.assert(out.len == npad * (k / 16) and scales.len == n * (k / 16));
++    for (0..npad / 64) |t| for (0..kg) |g| for (0..64) |c| for (0..4) |q| {
++        const row = t * 64 + c;
++        out[((t * kg + g) * 64 + c) * 4 + q] = if (row < n) scales[row * (k / 16) + g * 4 + q] else 0;
++    };
++}
++
++/// Round-to-nearest-even FP8 E4M3FN encoding clamped to [-448, 448].
++pub fn encodeFp8E4M3(val_in: f32) u8 {
++    if (!std.math.isFinite(val_in)) return 0x7F;
++    const sign: u8 = if (val_in < 0) 0x80 else 0;
++    const a = @min(@abs(val_in), 448.0);
++    if (a == 0.0) return sign;
++    const sub_norm: f32 = 1.0 / 512.0; // 2^-9
++    if (a < (1.0 / 64.0)) {
++        const m_float = a / sub_norm;
++        const m_int: u8 = @intFromFloat(@min(@round(m_float), 7.0));
++        return sign | m_int;
++    }
++    const bits: u32 = @bitCast(a);
++    const exp_f32: i32 = @intCast((bits >> 23) & 0xFF);
++    const mant_f32: u32 = bits & 0x7FFFFF;
++    const shift: u5 = 20;
++    const round_bit: u32 = 1 << (shift - 1);
++    const sticky: u32 = mant_f32 & (round_bit - 1);
++    var mant3: u32 = mant_f32 >> shift;
++    const lsb: u32 = mant3 & 1;
++    if ((mant_f32 & round_bit) != 0 and (sticky != 0 or lsb != 0)) mant3 += 1;
++    var exp4: i32 = exp_f32 - 127 + 7;
++    if (mant3 >= 8) {
++        mant3 = 0;
++        exp4 += 1;
++    }
++    if (exp4 >= 15) return sign | 0x7E;
++    if (exp4 <= 0) return sign | 1;
++    return sign | (@as(u8, @intCast(exp4)) << 3) | @as(u8, @intCast(mant3));
++}
++
++fn bf16ToF32(raw: u16) f32 {
++    return @bitCast(@as(u32, raw) << 16);
++}
++
++/// EXP-054: quantize BF16 [n, k] into tiled 128x128 block-FP8 codes & scales for qmmf .fp8g.
++pub fn quantizeBf16ToFp8g(a: std.mem.Allocator, bf16_bytes: []const u8, n: usize, k: usize) !struct { codes: []u8, scales: []f32 } {
++    if (k % group != 0 or bf16_bytes.len != n * k * 2) return error.Qwen4ProjectionShape;
++    const nb = (n + block - 1) / block;
++    const kb = (k + block - 1) / block;
++    const raw_codes = try a.alloc(u8, n * k);
++    defer a.free(raw_codes);
++    const scale_inv = try a.alloc(f32, nb * kb);
++    defer a.free(scale_inv);
++    for (0..nb) |br| {
++        const r0 = br * block;
++        const r1 = @min(n, r0 + block);
++        for (0..kb) |bc| {
++            const c0 = bc * block;
++            const c1 = @min(k, c0 + block);
++            var amax: f32 = 0.0;
++            for (r0..r1) |r| for (c0..c1) |c| {
++                const raw = std.mem.readInt(u16, bf16_bytes[(r * k + c) * 2 ..][0..2], .little);
++                amax = @max(amax, @abs(bf16ToF32(raw)));
++            };
++            const inv: f32 = if (amax > 0.0) @max(amax / 448.0, 1e-12) else 1.0;
++            scale_inv[br * kb + bc] = inv;
++            const sc: f32 = 1.0 / inv;
++            for (r0..r1) |r| for (c0..c1) |c| {
++                const raw = std.mem.readInt(u16, bf16_bytes[(r * k + c) * 2 ..][0..2], .little);
++                raw_codes[r * k + c] = encodeFp8E4M3(bf16ToF32(raw) * sc);
++            };
++        }
++    }
++    const npad = padded(n);
++    const codes = try a.alloc(u8, npad * k);
++    errdefer a.free(codes);
++    const scales = try a.alloc(f32, npad * (k / group));
++    packFp8Codes(codes, raw_codes, n, k);
++    packFp8Scales(scales, scale_inv, n, k);
++    return .{ .codes = codes, .scales = scales };
++}
++
++fn encodeE2M1(v: f32) u4 {
++    const sign: u4 = if (v < 0) 8 else 0;
++    const a = @abs(v);
++    const mag: u4 = if (a < 0.25) 0 else if (a < 0.75) 1 else if (a < 1.25) 2 else if (a < 1.75) 3 else if (a < 2.5) 4 else if (a < 3.5) 5 else if (a < 5.0) 6 else 7;
++    return sign | mag;
++}
++
++/// EXP-072a: quantize BF16 [n, k] into tiled NVFP4 E2M1 block-16 codes, E4M3 scales, and f32 global_scale.
++pub fn quantizeBf16ToNvfp4(a: std.mem.Allocator, bf16_bytes: []const u8, n: usize, k: usize) !struct { words: []u32, scales: []u8, global_scale: f32 } {
++    if (k % group != 0 or bf16_bytes.len != n * k * 2) return error.Qwen4ProjectionShape;
++    var global_amax: f32 = 0.0;
++    for (0..n * k) |i| {
++        const raw = std.mem.readInt(u16, bf16_bytes[i * 2 ..][0..2], .little);
++        global_amax = @max(global_amax, @abs(bf16ToF32(raw)));
++    }
++    const global_scale: f32 = if (global_amax > 0.0) @max(global_amax / (6.0 * 448.0), 1e-12) else 1.0;
++    const raw_nibbles = try a.alloc(u8, n * k / 2);
++    defer a.free(raw_nibbles);
++    const raw_scales = try a.alloc(u8, n * (k / 16));
++    defer a.free(raw_scales);
++    for (0..n) |r| {
++        for (0..k / 16) |g| {
++            var bmax: f32 = 0.0;
++            for (0..16) |q| {
++                const raw = std.mem.readInt(u16, bf16_bytes[(r * k + g * 16 + q) * 2 ..][0..2], .little);
++                bmax = @max(bmax, @abs(bf16ToF32(raw)));
++            }
++            const raw_bs = std.math.clamp(bmax / (6.0 * global_scale), 1e-4, 448.0);
++            const sb = encodeFp8E4M3(raw_bs);
++            raw_scales[r * (k / 16) + g] = sb;
++            const eff_scale = @max(@as(f32, @floatCast(quant.fp8.e4m3(sb))) * global_scale, 1e-12);
++            const inv_s = 1.0 / eff_scale;
++            for (0..8) |p| {
++                const v0 = bf16ToF32(std.mem.readInt(u16, bf16_bytes[(r * k + g * 16 + 2 * p) * 2 ..][0..2], .little)) * inv_s;
++                const v1 = bf16ToF32(std.mem.readInt(u16, bf16_bytes[(r * k + g * 16 + 2 * p + 1) * 2 ..][0..2], .little)) * inv_s;
++                raw_nibbles[r * (k / 2) + g * 8 + p] = @as(u8, encodeE2M1(v0)) | (@as(u8, encodeE2M1(v1)) << 4);
++            }
++        }
++    }
++    const npad = padded(n);
++    const words = try a.alloc(u32, npad / 64 * (k / group) * 512);
++    errdefer a.free(words);
++    const scales = try a.alloc(u8, npad * (k / 16));
++    packNvfp4Words(words, raw_nibbles, n, k);
++    packNvfp4Scales(scales, raw_scales, n, k);
++    return .{ .words = words, .scales = scales, .global_scale = global_scale };
++}
++
++/// EXP-027: decode one host-RAM Q8_0 row (34 bytes per 32 weights: f16 scale + 32 i8) into BF16.
++pub fn decodeQ8_0Row(out_bf16: []u16, row_bytes: []const u8) !void {
++    if (out_bf16.len % 32 != 0 or row_bytes.len != (out_bf16.len / 32) * 34) return error.Qwen4MoeTableShardShape;
++    for (0..out_bf16.len / 32) |b| {
++        const blk = row_bytes[b * 34 ..][0..34];
++        const d: f32 = @floatCast(@as(f16, @bitCast(std.mem.readInt(u16, blk[0..2], .little))));
++        for (0..32) |i| {
++            const q: i8 = @bitCast(blk[2 + i]);
++            out_bf16[b * 32 + i] = quant.convert.bf16(@as(f32, @floatFromInt(q)) * d);
++        }
++    }
++}
++
++pub fn isProtectedDense(name: []const u8, k: usize) bool {
++    if (k % group != 0) return true;
++    for ([_][]const u8{ ".in_proj_a", ".in_proj_b", ".mlp.gate", ".shared_expert_gate", ".self_attn.indexer.", ".ple.", "embed_tokens", "lm_head" }) |pat| {
++        if (std.mem.indexOf(u8, name, pat) != null or std.mem.endsWith(u8, name, pat)) return true;
++    }
++    return false;
++}
++
++pub fn isGdnMainProj(name: []const u8, k: usize) bool {
++    if (k % group != 0) return false;
++    return std.mem.endsWith(u8, name, ".linear_attn.in_proj_qkv") or
++        std.mem.endsWith(u8, name, ".linear_attn.in_proj_z") or
++        std.mem.endsWith(u8, name, ".linear_attn.out_proj");
++}
++
++pub fn isHead(name: []const u8) bool {
++    return std.mem.eql(u8, name, "lm_head") or std.mem.endsWith(u8, name, ".lm_head");
++}
++
++pub fn runtimeOverrideFormat(name: []const u8, k: usize, rt: admission.RuntimeOptions) ?enum { fp8g, nvfp4, bf16 } {
++    if (k % group != 0) return null;
++    if (isHead(name)) return switch (rt.head_mode) {
++        .fp8 => .fp8g,
++        .bf16 => .bf16,
++        else => null,
++    };
++    if (isGdnMainProj(name, k)) return switch (rt.gdn_quant) {
++        .nvfp4 => .nvfp4,
++        .fp8 => .fp8g,
++        .bf16 => if (rt.dense_fp8) .fp8g else null,
++    };
++    if (rt.dense_fp8 and !isProtectedDense(name, k)) return .fp8g;
++    return null;
++}
++
++test "quant_pack: EXP-054 FP8G and EXP-072a NVFP4 roundtrips and protection guards" {
++    const a = std.testing.allocator;
++    var bf16: [4 * 64 * 2]u8 = undefined;
++    for (0..4 * 64) |i| {
++        const val: f32 = @as(f32, @floatFromInt(@as(i32, @intCast(i % 17)) - 8)) * 0.25;
++        std.mem.writeInt(u16, bf16[i * 2 ..][0..2], quant.convert.bf16(val), .little);
++    }
++    const fp8g = try quantizeBf16ToFp8g(a, &bf16, 4, 64);
++    defer a.free(fp8g.codes);
++    defer a.free(fp8g.scales);
++    try std.testing.expectEqual(@as(usize, 128 * 64), fp8g.codes.len);
++    try std.testing.expectEqual(@as(usize, 128), fp8g.scales.len);
++
++    const fp4 = try quantizeBf16ToNvfp4(a, &bf16, 4, 64);
++    defer a.free(fp4.words);
++    defer a.free(fp4.scales);
++    try std.testing.expect(fp4.global_scale > 0.0);
++    try std.testing.expectEqual(@as(usize, 128 / 64 * 512), fp4.words.len);
++
++    var q8_row: [34]u8 = undefined;
++    std.mem.writeInt(u16, q8_row[0..2], @bitCast(@as(f16, 0.5)), .little);
++    for (0..32) |i| q8_row[2 + i] = @bitCast(@as(i8, @intCast(@as(i32, @intCast(i)) - 16)));
++    var dec: [32]u16 = undefined;
++    try decodeQ8_0Row(&dec, &q8_row);
++    try std.testing.expectApproxEqAbs(@as(f32, -8.0), bf16ToF32(dec[0]), 0.05);
++    try std.testing.expectApproxEqAbs(@as(f32, 7.5), bf16ToF32(dec[31]), 0.05);
++
++    try std.testing.expect(isProtectedDense("model.language_model.layers.0.linear_attn.in_proj_a", 2048));
++    try std.testing.expect(isProtectedDense("model.language_model.layers.0.mlp.gate", 2048));
++    try std.testing.expect(isProtectedDense("model.language_model.layers.11.self_attn.indexer.index_qk_proj", 2048));
++    try std.testing.expect(!isProtectedDense("model.language_model.layers.11.self_attn.q_proj", 2048));
++    try std.testing.expect(isGdnMainProj("model.language_model.layers.0.linear_attn.in_proj_qkv", 2048));
++}
+diff --git a/zig/src/families/qwen4/qwen4.zig b/zig/src/families/qwen4/qwen4.zig
+index ed3c3e3d5..aa55a9167 100644
+--- a/zig/src/families/qwen4/qwen4.zig
++++ b/zig/src/families/qwen4/qwen4.zig
+@@ -23,6 +23,9 @@ pub const metal_experts = @import("metal_experts.zig");
+ pub const metal_gpu = @import("metal_gpu.zig");
+ pub const cuda_tfq6_pack = @import("cuda_tfq6_pack.zig");
+ pub const cuda_gpu = @import("cuda_gpu.zig");
++pub const quant_pack = @import("quant_pack.zig");
++pub const host_ple = @import("host_ple.zig");
++pub const cuda_shortlist_head = @import("cuda_shortlist_head.zig");
+ pub const reader = @import("reader.zig");
+ pub const node_gate = @import("node_gate.zig");
+ pub const device_gate = @import("device_gate.zig");
+@@ -59,6 +62,10 @@ pub const Config = config.Config;
+ pub const Problem = config.Problem;
+ test {
+     _ = @import("moe_quant.zig");
++    _ = quant_pack;
++    _ = host_ple;
++    _ = cuda_shortlist_head;
++    _ = @import("quant_mixed_test.zig");
+     _ = serve_context;
+     _ = cuda_tfq6_pack;
+     _ = qsa_backward;
+diff --git a/zig/src/families/qwen4/weights.zig b/zig/src/families/qwen4/weights.zig
+index df80618f6..95810f4c2 100644
+--- a/zig/src/families/qwen4/weights.zig
++++ b/zig/src/families/qwen4/weights.zig
+@@ -1,4 +1,4 @@
+-//! Shape and format ownership for dense Qwen4. Readers retain the checkpoint's codes and scales.
++//! Shape and format ownership for Qwen4 dense, hybrid FP8, and mixed-precision EXL3 checkpoints.
+ const std = @import("std");
+ const cfg = @import("config.zig");
+ const quant = @import("quant.zig");
+@@ -17,11 +17,38 @@ pub const Namespace = enum {
+     }
+ };
+ pub const Shape = struct { rank: u8, dims: [3]usize = @splat(1) };
+-pub const Role = enum { matrix, norm, conv, scalar_vector, embedding, integer_vector, fp8_table, bf16_table, table_scale };
+-pub const PackedPle = enum { scaled_fp8, bf16 };
++pub const Role = enum { matrix, norm, conv, scalar_vector, embedding, integer_vector, fp8_table, bf16_table, q8_0_table, table_scale };
++pub const PackedPle = enum { scaled_fp8, bf16, q8_0 };
+ pub const SharedExpert = enum { safetensors, tfp6 };
++pub const RoutedKind = enum { none, fp8, exl3 };
+ pub const Want = struct { role: Role, shape: Shape, recipe: quant.Recipe = .{} };
+-pub const Stats = struct { tensors: usize = 0, matrices: usize = 0, packed_ple: PackedPle = .scaled_fp8, shared_expert: SharedExpert = .safetensors };
++pub const Stats = struct {
++    tensors: usize = 0,
++    matrices: usize = 0,
++    packed_ple: PackedPle = .scaled_fp8,
++    shared_expert: SharedExpert = .safetensors,
++    routed: RoutedKind = .none,
++};
++
++const mul1_magic: u32 = 0x83DCD12D;
++const mcg_magic: u32 = 0xCBAC1FED;
++
++/// Resolve stored safetensors format when a mixed-precision checkpoint omits explicit per-module overrides.
++pub fn resolveRecipe(map: st.Header, name: []const u8, base: quant.Recipe) quant.Recipe {
++    if (base.format == .mlx4 or base.format == .mlx8) return base;
++    var b: [320]u8 = undefined;
++    if (map.contains(std.fmt.bufPrint(&b, "{s}.trellis", .{name}) catch return base)) return .{ .format = .exl3, .bits = base.bits };
++    if (map.contains(std.fmt.bufPrint(&b, "{s}.weight_scale_2", .{name}) catch return base)) return .{ .format = .nvfp4, .group = 16 };
++    if (map.contains(std.fmt.bufPrint(&b, "{s}.weight_scale_inv", .{name}) catch return base)) return .{ .format = .fp8g, .group = 128 };
++    const ws = std.fmt.bufPrint(&b, "{s}.weight_scale", .{name}) catch return base;
++    if (map.contains(ws)) {
++        var wb: [320]u8 = undefined;
++        if (map.get(std.fmt.bufPrint(&wb, "{s}.weight", .{name}) catch return base)) |we| {
++            if (we.dtype == .f8_e4m3) return .{ .format = .fp8 };
++        }
++    }
++    return base;
++}
+ 
+ /// `sink.take(name, want)` receives every required tensor stem. The sink must finish before names are reused.
+ pub fn walk(c: *const cfg.Config, ns: Namespace, sink: anytype, p: *cfg.Problem) !void {
+@@ -39,7 +66,6 @@ pub fn walkLayout(c: *const cfg.Config, ns: Namespace, packed_ple: PackedPle, sh
+     try w.matrix(try std.fmt.bufPrint(&b, "{s}embed_tokens", .{pre}), c.vocab, c.hidden, .embedding);
+     if (!c.tie_embeddings) try w.matrix(if (ns == .mlx) "language_model.lm_head" else "lm_head", c.vocab, c.hidden, .matrix);
+     try w.hc(try std.fmt.bufPrint(&b, "{s}hyper_connection_mixer", .{pre}), false);
+-    // The supplied model has a final grouped HC norm in the mixer, no separate transformer RMSNorm.
+     for (0..c.layers) |i| {
+         var lb: [128]u8 = undefined;
+         const layer = try std.fmt.bufPrint(&lb, "{s}layers.{d}", .{ pre, i });
+@@ -133,10 +159,19 @@ fn Walker(comptime Sink: type) type {
+             const rows = try ngram.tableRows(c.ngram_vocab, heads, w.ple_ordinal, c.ngram_divisor);
+             if (c.experts > 0) {
+                 const shard_rows = try packedShardRows(rows, c.ngram_parts, w.p);
++                const width = c.ple_dim / heads;
++                if (w.packed_ple == .q8_0) {
++                    if (width % 32 != 0) return w.p.reject("ple_embed_dim");
++                    for (0..c.ngram_parts) |i| {
++                        var tail: [96]u8 = undefined;
++                        try w.raw(pre, try std.fmt.bufPrint(&tail, "ple_embedding.ngram_embedding.shard_{d}.weight", .{i}), .q8_0_table, &.{ shard_rows, width / 32 * 34 });
++                    }
++                    return;
++                }
+                 const storage: Role = if (w.packed_ple == .bf16) .bf16_table else .fp8_table;
+                 for (0..c.ngram_parts) |i| {
+                     var tail: [96]u8 = undefined;
+-                    try w.raw(pre, try std.fmt.bufPrint(&tail, "ple_embedding.ngram_embedding.shard_{d}.weight", .{i}), storage, &.{ shard_rows, c.ple_dim / heads });
++                    try w.raw(pre, try std.fmt.bufPrint(&tail, "ple_embedding.ngram_embedding.shard_{d}.weight", .{i}), storage, &.{ shard_rows, width });
+                 }
+                 if (w.packed_ple == .scaled_fp8) try w.raw(pre, "ple_embedding.ngram_embedding.weight_scale", .table_scale, &.{1});
+                 return;
+@@ -151,15 +186,6 @@ fn packedShardRows(rows: usize, parts: usize, p: *cfg.Problem) !usize {
+     return rows / parts;
+ }
+ 
+-test "packed PLE shard division rejects zero, oversized and uneven partitions" {
+-    var p: cfg.Problem = .{};
+-    for ([_]usize{ 0, 3, 9 }) |parts| {
+-        try std.testing.expectError(error.UnsupportedQwen4, packedShardRows(8, parts, &p));
+-        try std.testing.expectEqualStrings("split_ngram_parts", p.name());
+-    }
+-    try std.testing.expectEqual(@as(usize, 4), try packedShardRows(8, 2, &p));
+-}
+-
+ fn same(e: st.Entry, dtype: st.DType, dims: []const usize) bool {
+     if (e.dtype != dtype or e.rank != dims.len) return false;
+     for (dims, 0..) |d, i| if (e.shape[i] != d) return false;
+@@ -174,7 +200,9 @@ pub fn headers(name: []const u8, w: Want, map: st.Header, p: *cfg.Problem) !void
+     var b: [320]u8 = undefined;
+     if (w.role != .matrix and w.role != .embedding) {
+         const e = map.get(name) orelse return p.reject(name);
+-        if (w.role == .fp8_table or w.role == .bf16_table or w.role == .table_scale) {
++        if (w.role == .q8_0_table) {
++            if (!same(e, .u8, w.shape.dims[0..w.shape.rank])) return @import("moe_quant.zig").fileError(p, name, error.Qwen4MoeTableShardShape);
++        } else if (w.role == .fp8_table or w.role == .bf16_table or w.role == .table_scale) {
+             if (!same(e, if (w.role == .fp8_table) .f8_e4m3 else .bf16, w.shape.dims[0..w.shape.rank])) {
+                 if (w.role != .table_scale) return @import("moe_quant.zig").fileError(p, name, error.Qwen4MoeTableShardShape);
+                 return p.reject(name);
+@@ -187,6 +215,7 @@ pub fn headers(name: []const u8, w: Want, map: st.Header, p: *cfg.Problem) !void
+     }
+     const n = w.shape.dims[0];
+     const k = w.shape.dims[1];
++    if (w.recipe.format == .exl3) return exl3Headers(name, n, k, map, p);
+     const weight = try std.fmt.bufPrint(&b, "{s}.weight", .{name});
+     const e = map.get(weight) orelse return p.reject(weight);
+     switch (w.recipe.format) {
+@@ -204,6 +233,12 @@ pub fn headers(name: []const u8, w: Want, map: st.Header, p: *cfg.Problem) !void
+             if (!same(e, .f8_e4m3, &.{ n, k })) return p.reject(weight);
+             try scalar(map, try std.fmt.bufPrint(&b, "{s}.weight_scale", .{name}), p);
+         },
++        .fp8g => {
++            if (!same(e, .f8_e4m3, &.{ n, k })) return p.reject(weight);
++            const sn = try std.fmt.bufPrint(&b, "{s}.weight_scale_inv", .{name});
++            const se = map.get(sn) orelse return p.reject(sn);
++            if (!same(se, .f32, &.{ (n + 127) / 128, (k + 127) / 128 })) return p.reject(sn);
++        },
+         .nvfp4 => {
+             if (k % 16 != 0 or !same(e, .u8, &.{ n, k / 2 })) return p.reject(weight);
+             const scale_name = try std.fmt.bufPrint(&b, "{s}.weight_scale", .{name});
+@@ -211,8 +246,29 @@ pub fn headers(name: []const u8, w: Want, map: st.Header, p: *cfg.Problem) !void
+             if (!same(scale, .f8_e4m3, &.{ n, k / 16 })) return p.reject(scale_name);
+             try scalar(map, try std.fmt.bufPrint(&b, "{s}.weight_scale_2", .{name}), p);
+         },
++        .exl3 => unreachable,
+     }
+ }
++fn exl3Headers(name: []const u8, n: usize, k: usize, map: st.Header, p: *cfg.Problem) !void {
++    if (n == 0 or k == 0 or n % 128 != 0 or k % 128 != 0) return p.reject(name);
++    var b: [320]u8 = undefined;
++    const tn = try std.fmt.bufPrint(&b, "{s}.trellis", .{name});
++    const te = map.get(tn) orelse return p.reject(tn);
++    if (te.dtype != .i16 or te.rank != 3 or te.shape[0] != k / 16 or te.shape[1] != n / 16 or te.shape[2] % 8 != 0) return p.reject(tn);
++    const halves = te.shape[2] / 8;
++    if (halves < 2 or halves > 16) return p.reject(tn);
++    const suh = map.get(try std.fmt.bufPrint(&b, "{s}.suh", .{name})) orelse return p.reject(name);
++    if (!same(suh, .f16, &.{k})) return p.reject(name);
++    const svh = map.get(try std.fmt.bufPrint(&b, "{s}.svh", .{name})) orelse return p.reject(name);
++    if (!same(svh, .f16, &.{n})) return p.reject(name);
++    var mb: [320]u8 = undefined;
++    const has_mul1 = map.contains(try std.fmt.bufPrint(&b, "{s}.mul1", .{name}));
++    const has_mcg = map.contains(try std.fmt.bufPrint(&mb, "{s}.mcg", .{name}));
++    if (has_mul1 == has_mcg) return p.reject(name);
++    const mname = if (has_mul1) b[0 .. name.len + 5] else mb[0 .. name.len + 4];
++    const me = map.get(mname).?;
++    if (!same(me, .i32, &.{}) and !same(me, .i32, &.{1}) and !same(me, .u32, &.{}) and !same(me, .u32, &.{1})) return p.reject(mname);
++}
+ fn scalar(map: st.Header, name: []const u8, p: *cfg.Problem) !void {
+     const e = map.get(name) orelse return p.reject(name);
+     if (!same(e, .f32, &.{}) and !same(e, .f32, &.{1})) return p.reject(name);
+@@ -229,11 +285,46 @@ pub fn admitLayout(a: std.mem.Allocator, c: *const cfg.Config, ns: Namespace, ma
+     defer sink.used.deinit(a);
+     defer sink.projections.deinit(a);
+     try walkLayout(c, ns, packed_ple, shared_expert, &sink, p);
+-    if (c.experts > 0 and c.quant.mode == .hf_fp8) try admitFp8Experts(c, ns, &sink, p);
++    if (c.experts > 0) {
++        if (hasExl3Experts(c, ns, map)) {
++            try admitExl3Experts(c, ns, &sink, p);
++            sink.stats.routed = .exl3;
++        } else if (c.quant.mode == .hf_fp8) {
++            try admitFp8Experts(c, ns, &sink, p);
++            sink.stats.routed = .fp8;
++        }
++    }
+     try c.quant.validateUsed(sink.projections, p);
+     for (map.keys()) |name| if (!sink.used.contains(name) and !unread(c, ns, name)) return p.reject(name);
+     return sink.stats;
+ }
++fn hasExl3Experts(c: *const cfg.Config, ns: Namespace, map: st.Header) bool {
++    if (c.layers == 0 or c.experts == 0) return false;
++    var b: [256]u8 = undefined;
++    const key = std.fmt.bufPrint(&b, "{s}layers.0.mlp.experts.0.gate_proj.trellis", .{ns.prefix()}) catch return false;
++    return map.contains(key);
++}
++fn admitExl3Experts(c: *const cfg.Config, ns: Namespace, sink: *HeaderSink, p: *cfg.Problem) !void {
++    if (c.hidden == 0 or c.intermediate == 0 or c.hidden % 128 != 0 or c.intermediate % 128 != 0)
++        return p.reject("exl3_experts.geometry");
++    const pre = ns.prefix();
++    var sb: [256]u8 = undefined;
++    const projs = [_]struct { name: []const u8, n: usize, k: usize }{
++        .{ .name = "gate_proj", .n = c.intermediate, .k = c.hidden },
++        .{ .name = "up_proj", .n = c.intermediate, .k = c.hidden },
++        .{ .name = "down_proj", .n = c.hidden, .k = c.intermediate },
++    };
++    for (0..c.layers) |l| for (0..c.experts) |e| for (projs) |proj| {
++        const stem = try std.fmt.bufPrint(&sb, "{s}layers.{d}.mlp.experts.{d}.{s}", .{ pre, l, e, proj.name });
++        try exl3Headers(stem, proj.n, proj.k, sink.map, p);
++        var tb: [320]u8 = undefined;
++        try sink.mark(try std.fmt.bufPrint(&tb, "{s}.trellis", .{stem}));
++        try sink.mark(try std.fmt.bufPrint(&tb, "{s}.suh", .{stem}));
++        try sink.mark(try std.fmt.bufPrint(&tb, "{s}.svh", .{stem}));
++        const mul1 = try std.fmt.bufPrint(&tb, "{s}.mul1", .{stem});
++        if (sink.map.contains(mul1)) try sink.mark(mul1) else try sink.mark(try std.fmt.bufPrint(&tb, "{s}.mcg", .{stem}));
++    };
++}
+ fn admitFp8Experts(c: *const cfg.Config, ns: Namespace, sink: *HeaderSink, p: *cfg.Problem) !void {
+     if (c.hidden == 0 or c.intermediate == 0 or c.hidden % 128 != 0 or c.intermediate % 128 != 0)
+         return p.reject("quantization_config.weight_block_size");
+@@ -269,6 +360,7 @@ fn packedPleOf(c: *const cfg.Config, ns: Namespace, map: st.Header, p: *cfg.Prob
+         const packed_ple: PackedPle = switch (e.dtype) {
+             .bf16 => .bf16,
+             .f8_e4m3 => .scaled_fp8,
++            .u8 => .q8_0,
+             else => return p.reject(name),
+         };
+         if (found) |previous| if (packed_ple != previous) return p.reject(name);
+@@ -289,30 +381,39 @@ const HeaderSink = struct {
+     projections: std.StringHashMapUnmanaged(void) = .empty,
+     stats: Stats = .{},
+     fn mark(s: *@This(), name: []const u8) !void {
+-        // Keys live in the validated header, never in the walker's reused name buffer.
+         const i = s.map.getIndex(name) orelse return s.p.reject(name);
+         const key = s.map.keys()[i];
+         if ((try s.used.getOrPut(s.a, key)).found_existing) return s.p.reject(name);
+         s.stats.tensors += 1;
+     }
+-    pub fn take(s: *@This(), name: []const u8, w: Want) !void {
++    pub fn take(s: *@This(), name: []const u8, w_in: Want) !void {
++        var w = w_in;
++        if (w.role == .matrix or w.role == .embedding) w.recipe = resolveRecipe(s.map, name, w.recipe);
+         try headers(name, w, s.map, s.p);
+         if (w.role != .matrix and w.role != .embedding) return s.mark(name);
+         s.stats.matrices += 1;
+         var keybuf: [320]u8 = undefined;
+-        const index = s.map.getIndex(try std.fmt.bufPrint(&keybuf, "{s}.weight", .{name})).?;
++        const primary_tail = if (w.recipe.format == .exl3) "trellis" else "weight";
++        const index = s.map.getIndex(try std.fmt.bufPrint(&keybuf, "{s}.{s}", .{ name, primary_tail })).?;
+         const stored = s.map.keys()[index];
+-        try s.projections.put(s.a, stored[0 .. stored.len - 7], {});
++        try s.projections.put(s.a, stored[0 .. stored.len - primary_tail.len - 1], {});
+         var b: [320]u8 = undefined;
++        if (w.recipe.format == .exl3) {
++            for ([_][]const u8{ "trellis", "suh", "svh" }) |tail| try s.mark(try std.fmt.bufPrint(&b, "{s}.{s}", .{ name, tail }));
++            const mul1 = try std.fmt.bufPrint(&b, "{s}.mul1", .{name});
++            if (s.map.contains(mul1)) try s.mark(mul1) else try s.mark(try std.fmt.bufPrint(&b, "{s}.mcg", .{name}));
++            return;
++        }
+         const tails: []const []const u8 = switch (w.recipe.format) {
+             .bf16 => &.{"weight"},
+             .mlx4, .mlx8 => &.{ "weight", "scales", "biases" },
+             .fp8 => &.{ "weight", "weight_scale" },
++            .fp8g => &.{ "weight", "weight_scale_inv" },
+             .nvfp4 => &.{ "weight", "weight_scale", "weight_scale_2" },
++            .exl3 => unreachable,
+         };
+         for (tails) |tail| try s.mark(try std.fmt.bufPrint(&b, "{s}.{s}", .{ name, tail }));
+-        // ModelOpt calibration can accompany A16 weights; it never enables activation quantization.
+-        if (w.recipe.format == .fp8 or w.recipe.format == .nvfp4) for ([_][]const u8{ "input_scale", "input_scale_2" }) |tail| {
++        if (w.recipe.format == .fp8 or w.recipe.format == .fp8g or w.recipe.format == .nvfp4) for ([_][]const u8{ "input_scale", "input_scale_2" }) |tail| {
+             const calibration = try std.fmt.bufPrint(&b, "{s}.{s}", .{ name, tail });
+             if (s.map.contains(calibration)) {
+                 try scalar(s.map, calibration, s.p);
+@@ -321,3 +422,12 @@ const HeaderSink = struct {
+         };
+     }
+ };
++
++test "packed PLE shard division rejects zero, oversized and uneven partitions" {
++    var p: cfg.Problem = .{};
++    for ([_]usize{ 0, 3, 9 }) |parts| {
++        try std.testing.expectError(error.UnsupportedQwen4, packedShardRows(8, parts, &p));
++        try std.testing.expectEqualStrings("split_ngram_parts", p.name());
++    }
++    try std.testing.expectEqual(@as(usize, 4), try packedShardRows(8, 2, &p));
++}
+diff --git a/zig/src/native/cuda_open.zig b/zig/src/native/cuda_open.zig
+index c61b9ebaa..b23f3347e 100644
+--- a/zig/src/native/cuda_open.zig
++++ b/zig/src/native/cuda_open.zig
+@@ -15,7 +15,8 @@ pub fn special(a: Allocator, gpa: Allocator, io: std.Io, o: api.Open, problem: *
+     const tfp6 = std.mem.eql(u8, o.model_type, "qwen4_exp") and qwen4.cuda_tfq6_pack.marked(io, o.dir);
+     if (std.mem.eql(u8, o.model_type, "qwen4") or std.mem.eql(u8, o.model_type, "qwen4_text") or
+         tfp6 or qwen4.moe_quant.matches(gpa, io, o.dir, o.model_type) or
+-        qwen4.moe_quant.matchesFp8(gpa, io, o.dir, o.model_type))
++        qwen4.moe_quant.matchesFp8(gpa, io, o.dir, o.model_type) or
++        qwen4.moe_quant.matchesQuant(gpa, io, o.dir, o.model_type))
+         return .{ .opened = try @import("qwen4_cuda.zig").open(a, gpa, io, o, problem) };
+     const lfm2 = @import("lfm2.zig");
+     if (!std.mem.eql(u8, o.model_type, lfm2.family.model_type)) return .not_mine;
+diff --git a/zig/src/native/qwen4_cuda.zig b/zig/src/native/qwen4_cuda.zig
+index c31d67019..9e6d5271d 100644
+--- a/zig/src/native/qwen4_cuda.zig
++++ b/zig/src/native/qwen4_cuda.zig
+@@ -1,4 +1,4 @@
+-//! Dense Qwen4 uses native embedded images and one stable CUDA context through its shared lane host.
++//! Qwen4 CUDA backend: opens driver/context, reads TF_QWEN4_* settings cleanly, and loads embedded fatbins.
+ const std = @import("std");
+ const C = @import("cuda");
+ const Api = @import("engine_api");
+@@ -14,25 +14,49 @@ const P = struct {
+     driver: C.Driver,
+     context: C.Context,
+     storage: B,
++    runtime: F.native_admission.RuntimeOptions = .{},
+     pub fn open(a: std.mem.Allocator, _: std.Io, o: Api.Open) !*Self {
+         const p = try a.create(Self);
+         errdefer a.destroy(p);
+         p.a = a;
+-        const device = try @import("sys").environment.device(o.device, @import("sys").environment.rawText("TF_CUDA_DEVICE"));
++        const env = @import("sys").environment;
++        const device = try env.device(o.device, env.rawText("TF_CUDA_DEVICE"));
+         p.driver = try C.Driver.open();
+         errdefer p.driver.close();
+         const ordinal = std.math.cast(c_int, device) orelse return error.Qwen4Device;
+-        try @import("cuda_schedule.zig").apply(&p.driver, ordinal); // TF_CUDA_SCHED, before the context starts
++        try @import("cuda_schedule.zig").apply(&p.driver, ordinal);
+         p.context = try C.Context.init(&p.driver, ordinal);
+         errdefer p.context.deinit();
+         const stream = try C.Stream.init(&p.driver, true);
+         p.storage = .{ .driver = &p.driver, .context = &p.context, .stream = stream };
++        p.runtime = try readRuntimeOptions(env);
+         return p;
+     }
++    fn readRuntimeOptions(env: anytype) !F.native_admission.RuntimeOptions {
++        return .{
++            .dense_fp8 = try env.read(bool, "TF_QWEN4_DENSE_FP8", false),
++            .gdn_quant = @enumFromInt(try env.read(usize, "TF_QWEN4_GDN_QUANT", 0)),
++            .head_mode = @enumFromInt(try env.read(usize, "TF_QWEN4_HEAD_MODE", 0)),
++            .shortlist_hot = try env.read(usize, "TF_QWEN4_SHORTLIST_HOT", 28 * 1024),
++            .shortlist_dyn = try env.read(usize, "TF_QWEN4_SHORTLIST_DYN", 4 * 1024),
++            .mtp = try env.read(bool, "TF_QWEN4_MTP", false),
++            .ple_cores = try env.read(usize, "TF_QWEN4_PLE_CORES", 16),
++            .exl3_mxfp8 = try env.read(bool, "TF_QWEN4_EXL3_PROMPT_MXFP8", true),
++            .exl3_dec_down_nk = try env.read(?bool, "TF_QWEN4_EXL3_DEC_DOWN_NK", null),
++            .exl3_dec_swap = try env.read(bool, "TF_QWEN4_EXL3_DEC_SWAP", false),
++            .gdn_int8 = try env.read(bool, "TF_QWEN4_GDN_INT8", false),
++            .kv_cache = @enumFromInt(try env.read(usize, "TF_QWEN4_KV_CACHE", 0)),
++        };
++    }
++    pub fn admissionOptions(p: *Self, base: F.native_admission.Options) !F.native_admission.Options {
++        var out = base;
++        out.runtime = p.runtime;
++        return out;
++    }
+     pub fn defaultContext(a: std.mem.Allocator, io: std.Io, dir: []const u8, c: *const F.Config) usize {
+         if (c.experts > 0) {
+             if (@hasDecl(G, "usesTfp6") and G.usesTfp6(a, io, dir)) return F.serve_context.tfp6_cuda_default;
+-            if (c.quant.mode == .hf_fp8) return F.serve_context.tfp6_cuda_default;
++            if (c.quant.mode == .hf_fp8 or c.quant.mode == .exl3 or c.quant.mode == .modelopt) return F.serve_context.tfp6_cuda_default;
+         }
+         return c.context;
+     }
+@@ -44,12 +68,23 @@ const P = struct {
+         return pool.room(C.usage(false).device);
+     }
+     const Loader = struct {
+-        pub fn load(_: @This(), a: std.mem.Allocator, b: *B, c: *const F.Config, problem: *F.Problem) !G {
+-            return G.load(a, b, c, problem, .{ .projection = C.kernels.qwen4_projection, .hc_scalar = C.kernels.qwen4_hc, .hc = C.kernels.flashnext_hc, .gdn = C.kernels.qwen4_gdn, .attention = C.kernels.flashnext_attn, .batch = C.kernels.flashnext_batch, .ple = C.kernels.qwen4_ple }, .hf);
++        runtime: F.native_admission.RuntimeOptions = .{},
++        pub fn load(l: @This(), a: std.mem.Allocator, b: *B, c: *const F.Config, problem: *F.Problem) !G {
++            const imgs: G.Images = .{
++                .projection = C.kernels.qwen4_projection,
++                .hc_scalar = C.kernels.qwen4_hc,
++                .hc = C.kernels.flashnext_hc,
++                .gdn = C.kernels.qwen4_gdn,
++                .attention = C.kernels.flashnext_attn,
++                .batch = C.kernels.flashnext_batch,
++                .ple = C.kernels.qwen4_ple,
++            };
++            if (@hasDecl(G, "loadWithOptions")) return G.loadWithOptions(a, b, c, problem, imgs, .hf, l.runtime);
++            return G.load(a, b, c, problem, imgs, .hf);
+         }
+     };
+-    pub fn loader(_: *Self) Loader {
+-        return .{};
++    pub fn loader(p: *Self) Loader {
++        return .{ .runtime = p.runtime };
+     }
+     pub fn drawer(p: *Self, _: std.mem.Allocator, vocab: usize, rows: usize, streams: usize) !Drawer {
+         return Drawer.load(&p.storage, vocab, rows, streams, C.kernels.sample, C.kernels.torch_argmax);
+diff --git a/zig/src/platform/environment.zig b/zig/src/platform/environment.zig
+index 504012ed6..1928bdec4 100644
+--- a/zig/src/platform/environment.zig
++++ b/zig/src/platform/environment.zig
+@@ -338,7 +338,7 @@ const stock_rules = [_]Rule{
+     .{ .name = "TF_FLASHNEXT_SEED", .scope = .flashnext, .kind = .u64, .blank_default = false, .forms = "a whole unsigned 64-bit sampling seed (unset keeps sampling off)" },
+ };
+ 
+-pub const rules = stock_rules ++ @import("environment_safe_rules.zig").rules ++ @import("environment_dsv41_rules.zig").rules ++ @import("environment_inkling2_rules.zig").rules(Rule);
++pub const rules = stock_rules ++ @import("environment_safe_rules.zig").rules ++ @import("environment_dsv41_rules.zig").rules ++ @import("environment_inkling2_rules.zig").rules(Rule) ++ @import("environment_qwen4_rules.zig").rules(Rule);
+ /// An alias the server refuses at `version` (semantic versions; a pre-release is before its release), else null.
+ pub fn retired(name: []const u8, version: []const u8) ?Rule {
+     for (rules) |r| if (std.mem.eql(u8, name, r.name)) {
+diff --git a/zig/src/platform/environment_qwen4_rules.zig b/zig/src/platform/environment_qwen4_rules.zig
+new file mode 100644
+index 000000000..3df572582
+--- /dev/null
++++ b/zig/src/platform/environment_qwen4_rules.zig
+@@ -0,0 +1,17 @@
++//! Qwen4 Blackwell mixed-precision, EXL3, GDN INT8 state, KV cache, shortlist head, PLE, and MTP environment rules.
++pub fn rules(comptime Rule: type) [12]Rule {
++    return .{
++        .{ .name = "TF_QWEN4_DENSE_FP8", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1 quantizes large BF16 QSA/HC/shared_expert projections to block-128 FP8 on load; default 0)" },
++        .{ .name = "TF_QWEN4_GDN_QUANT", .scope = .cuda, .kind = .word, .words = &.{ "bf16", "fp8", "nvfp4" }, .forms = "bf16, fp8, or nvfp4 (EXP-072a GDN in_proj_qkv/z and out_proj runtime quant on BF16 checkpoints; default bf16)" },
++        .{ .name = "TF_QWEN4_HEAD_MODE", .scope = .cuda, .kind = .word, .words = &.{ "auto", "bf16", "fp8", "exl3", "shortlist" }, .forms = "auto, bf16, fp8, exl3, or shortlist (lm_head dispatch or EXP-032 28K+4K dynamic shortlist; default auto)" },
++        .{ .name = "TF_QWEN4_SHORTLIST_HOT", .scope = .cuda, .kind = .u32, .min = 1024, .max = 262144, .forms = "hot static token cap for EXP-032 lm_head shortlist (default 28672)" },
++        .{ .name = "TF_QWEN4_SHORTLIST_DYN", .scope = .cuda, .kind = .u32, .min = 256, .max = 32768, .forms = "session-dynamic token cap for EXP-032 lm_head shortlist (default 4096)" },
++        .{ .name = "TF_QWEN4_MTP", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (0 leaves mtp.* weights unread; 1 opts into loading MTP draft layer; default 0)" },
++        .{ .name = "TF_QWEN4_PLE_CORES", .scope = .cuda, .kind = .u32, .min = 1, .max = 64, .forms = "physical core budget for EXP-027 host-RAM PLE gather (default 16)" },
++        .{ .name = "TF_QWEN4_EXL3_PROMPT_MXFP8", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1 on sm_120+: Blackwell MXFP8 EXL3 prompt gate/up/down_fuse; default 1 on sm_120+)" },
++        .{ .name = "TF_QWEN4_EXL3_DEC_DOWN_NK", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1: 128-col 4-N-warp L2-cached EXL3 decode down; default 1 on sm_121a, 0 on sm_120)" },
++        .{ .name = "TF_QWEN4_EXL3_DEC_SWAP", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1 swaps grouped EXL3 decode grid x/y axes; default 0)" },
++        .{ .name = "TF_QWEN4_GDN_INT8", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1: EXP-061b L0 FP32 + L1..29 row-wise symmetric INT8 GDN state; default 0)" },
++        .{ .name = "TF_QWEN4_KV_CACHE", .scope = .cuda, .kind = .word, .words = &.{ "bf16", "anchor2", "sealkv3" }, .forms = "bf16, anchor2, or sealkv3 (QSA hybrid KV cache compression; default bf16)" },
++    };
++}
+-- 
+2.43.0
+

@@ -1,0 +1,599 @@
+{
+  "milestone": "FN-1",
+  "docker_image": "tensorfold-qwen4:fn-sm120-r1",
+  "docker_image_id": "sha256:0eddaf099f2c5a45592a050568ce1ecf7ef480cf098463be9b057d7f0ad4fe1a",
+  "git_head": "7eb5b8891675382e039226dce914f67642433e85",
+  "attribution": {
+    "tensorfold": "ashhart/TensorFold (Apache-2.0; pre-0.6.0 code MIT), pinned commit 3d0b1b5043a04b595c9ec5241af0f731054613df",
+    "flashnext_qwen4_recipe": "devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (Apache-2.0, adapted from MiaAI-Lab DGX Spark TensorFold recipes and z-lab/dflash MIT), patches/0001..0011",
+    "dflash2_drafter": "RadixArk/Qwen4-35B-A3B-Dflash2 unmodified 5-layer causal block-diffusion drafter weights at pinned revision cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7 (model.safetensors sha256: 50dd263ecee4e8e8ec26c1a7c3d3b9630450305483c35cad2f4b60cb7ad3dc9d)"
+  },
+  "headline_1x_c1_tps": {
+    "c1_256": 224.13,
+    "c1_1024": 252.18,
+    "c1_sha_256": "efed6c0bdc46",
+    "c1_sha_1024": "a3db978785ba"
+  },
+  "http_checks": {
+    "json_schema_ok": true,
+    "json_schema_obj": {
+      "host": "sm120",
+      "gpus": 2,
+      "ok": true
+    },
+    "tool_choice_ok": true,
+    "tool_call": {
+      "name": "get_gpu_power",
+      "arguments": "{\"gpu_index\":0}"
+    }
+  },
+  "hard20_and_math_code": {
+    "model": "Qwen4-35B-A3B-FP8",
+    "thinking": false,
+    "math_ok": 10,
+    "math_total": 10,
+    "math_acc": 100.0,
+    "code_ok": 5,
+    "code_total": 5,
+    "code_pass1": 100.0,
+    "tokens_per_solve": 288.1,
+    "hard20_ok": 19,
+    "hard20_total": 20,
+    "hard20_acc": 95.0,
+    "hard20_math_ok": 12,
+    "hard20_code_ok": 7,
+    "hard20_tokens": 10724,
+    "math_details": [
+      {
+        "idx": 1,
+        "got": "679",
+        "want": "679",
+        "ok": true,
+        "tokens": 233,
+        "dt": 0.74
+      },
+      {
+        "idx": 2,
+        "got": "200",
+        "want": "200",
+        "ok": true,
+        "tokens": 693,
+        "dt": 2.68
+      },
+      {
+        "idx": 3,
+        "got": "48",
+        "want": "48",
+        "ok": true,
+        "tokens": 327,
+        "dt": 1.09
+      },
+      {
+        "idx": 4,
+        "got": "463",
+        "want": "463",
+        "ok": true,
+        "tokens": 559,
+        "dt": 2.05
+      },
+      {
+        "idx": 5,
+        "got": "20",
+        "want": "20",
+        "ok": true,
+        "tokens": 498,
+        "dt": 1.56
+      },
+      {
+        "idx": 6,
+        "got": "2",
+        "want": "2",
+        "ok": true,
+        "tokens": 423,
+        "dt": 1.65
+      },
+      {
+        "idx": 7,
+        "got": "6",
+        "want": "6",
+        "ok": true,
+        "tokens": 129,
+        "dt": 0.42
+      },
+      {
+        "idx": 8,
+        "got": "-17",
+        "want": "-17",
+        "ok": true,
+        "tokens": 348,
+        "dt": 1.01
+      },
+      {
+        "idx": 9,
+        "got": "240",
+        "want": "240",
+        "ok": true,
+        "tokens": 194,
+        "dt": 0.7
+      },
+      {
+        "idx": 10,
+        "got": "3",
+        "want": "3",
+        "ok": true,
+        "tokens": 192,
+        "dt": 0.74
+      }
+    ],
+    "code_details": [
+      {
+        "idx": 1,
+        "ok": true,
+        "tokens": 104,
+        "dt": 0.34
+      },
+      {
+        "idx": 2,
+        "ok": true,
+        "tokens": 152,
+        "dt": 0.46
+      },
+      {
+        "idx": 3,
+        "ok": true,
+        "tokens": 125,
+        "dt": 0.45
+      },
+      {
+        "idx": 4,
+        "ok": true,
+        "tokens": 175,
+        "dt": 0.56
+      },
+      {
+        "idx": 5,
+        "ok": true,
+        "tokens": 169,
+        "dt": 0.7
+      }
+    ],
+    "hard20_details": [
+      {
+        "id": "P01_mod_tower",
+        "kind": "math",
+        "got": "43",
+        "want": "43",
+        "ok": true,
+        "tokens": 451,
+        "dt": 1.85
+      },
+      {
+        "id": "P02_derangement_constrained",
+        "kind": "math",
+        "got": "212",
+        "want": "212",
+        "ok": true,
+        "tokens": 1409,
+        "dt": 5.14
+      },
+      {
+        "id": "P03_diophantine_grid",
+        "kind": "math",
+        "got": "12",
+        "want": "12",
+        "ok": true,
+        "tokens": 862,
+        "dt": 2.75
+      },
+      {
+        "id": "P04_trailing_zeros_product",
+        "kind": "math",
+        "got": "56",
+        "want": "56",
+        "ok": true,
+        "tokens": 363,
+        "dt": 1.1
+      },
+      {
+        "id": "P05_binom_mod",
+        "kind": "math",
+        "got": "1",
+        "want": "1",
+        "ok": true,
+        "tokens": 476,
+        "dt": 1.77
+      },
+      {
+        "id": "P06_fibonacci_gcd",
+        "kind": "math",
+        "got": "40",
+        "want": "40",
+        "ok": true,
+        "tokens": 816,
+        "dt": 2.25
+      },
+      {
+        "id": "P07_grid_avoid_center",
+        "kind": "math",
+        "got": "299",
+        "want": "299",
+        "ok": true,
+        "tokens": 567,
+        "dt": 1.93
+      },
+      {
+        "id": "P08_rec_func_python",
+        "kind": "math",
+        "got": "2341",
+        "want": "2341",
+        "ok": true,
+        "tokens": 506,
+        "dt": 1.34
+      },
+      {
+        "id": "P09_subset_sum_mod",
+        "kind": "math",
+        "got": "1376",
+        "want": "1376",
+        "ok": true,
+        "tokens": 582,
+        "dt": 1.89
+      },
+      {
+        "id": "P10_xor_cycle",
+        "kind": "math",
+        "got": "26",
+        "want": "26",
+        "ok": true,
+        "tokens": 537,
+        "dt": 1.99
+      },
+      {
+        "id": "P11_expected_coin",
+        "kind": "math",
+        "got": "10",
+        "want": "10",
+        "ok": true,
+        "tokens": 1151,
+        "dt": 4.65
+      },
+      {
+        "id": "P12_divisor_sum_sq",
+        "kind": "math",
+        "got": "84",
+        "want": "84",
+        "ok": true,
+        "tokens": 264,
+        "dt": 0.85
+      },
+      {
+        "id": "C1_interval_union_k",
+        "kind": "code",
+        "ok": true,
+        "tokens": 145,
+        "dt": 0.49
+      },
+      {
+        "id": "C2_expr_eval_pow_unary",
+        "kind": "code",
+        "ok": true,
+        "tokens": 651,
+        "dt": 2.43
+      },
+      {
+        "id": "C3_topo_lex_smallest",
+        "kind": "code",
+        "ok": true,
+        "tokens": 216,
+        "dt": 0.77
+      },
+      {
+        "id": "C4_regex_star_dot_plus",
+        "kind": "code",
+        "ok": true,
+        "tokens": 879,
+        "dt": 3.39
+      },
+      {
+        "id": "C5_min_window_subseq",
+        "kind": "code",
+        "ok": true,
+        "tokens": 321,
+        "dt": 1.3
+      },
+      {
+        "id": "C6_lru_ttl_cache",
+        "kind": "code",
+        "ok": false,
+        "tokens": 228,
+        "dt": 0.95
+      },
+      {
+        "id": "C7_eval_rpn",
+        "kind": "code",
+        "ok": true,
+        "tokens": 125,
+        "dt": 0.44
+      },
+      {
+        "id": "C8_shortest_path",
+        "kind": "code",
+        "ok": true,
+        "tokens": 175,
+        "dt": 0.61
+      }
+    ]
+  },
+  "exactness_and_restarts": {
+    "flips": 0,
+    "total": 22,
+    "pass1": {
+      "receipt": {
+        "prose_greedy": {
+          "sha": "cd8568570ce9678f",
+          "n": 128,
+          "eq": true,
+          "seed_diff": true
+        },
+        "code_greedy": {
+          "sha": "04f31bce296941ab",
+          "n": 128,
+          "eq": true,
+          "seed_diff": true
+        },
+        "reasoning_greedy": {
+          "sha": "9b47d37cca2b2361",
+          "n": 128,
+          "eq": true,
+          "seed_diff": true
+        },
+        "prose_seeded": {
+          "sha": "1e97793155aab776",
+          "n": 64,
+          "eq": true,
+          "seed_diff": true
+        }
+      },
+      "pad3072": {
+        "pad_greedy": {
+          "sha": "93224709233e0a00",
+          "n": 64
+        },
+        "pad_seeded": {
+          "sha": "b3f436e82558e104",
+          "n": 64
+        }
+      },
+      "bench": {
+        "quicksort-raw": {
+          "sha": "1bed3abc474d4074",
+          "n": 64
+        },
+        "rust-reverse-words": {
+          "sha": "bf9d66d6a68c40fa",
+          "n": 64
+        },
+        "multiply-17-23": {
+          "sha": "c87f262d32748523",
+          "n": 64
+        },
+        "sleep-tips": {
+          "sha": "e20a89a056b839a6",
+          "n": 64
+        },
+        "js-debounce-raw": {
+          "sha": "ed3429af80a6b252",
+          "n": 64
+        },
+        "linear-equation": {
+          "sha": "71b1e9f170325545",
+          "n": 64
+        },
+        "fishing-village": {
+          "sha": "4860f90a69e96cd9",
+          "n": 64
+        },
+        "sql-left-join": {
+          "sha": "4b155b92221150f1",
+          "n": 64
+        },
+        "rectangle": {
+          "sha": "abf16cff5a4b6f8a",
+          "n": 64
+        },
+        "dinner-idea": {
+          "sha": "533f65dfa9d2e2af",
+          "n": 64
+        },
+        "c-primes-raw": {
+          "sha": "ce8e62d582c860b4",
+          "n": 64
+        },
+        "prime-221": {
+          "sha": "c0e0c2fa02a65401",
+          "n": 64
+        },
+        "heist-story": {
+          "sha": "6c7232e69acad05e",
+          "n": 64
+        },
+        "bash-line-count": {
+          "sha": "caf19a644e5b6694",
+          "n": 64
+        },
+        "sum-1-250": {
+          "sha": "2971edce941a48d4",
+          "n": 64
+        },
+        "blue-sky": {
+          "sha": "5ab3346f51ad3cef",
+          "n": 64
+        }
+      }
+    },
+    "pass2": {
+      "receipt": {
+        "prose_greedy": {
+          "sha": "cd8568570ce9678f",
+          "n": 128
+        },
+        "code_greedy": {
+          "sha": "04f31bce296941ab",
+          "n": 128
+        },
+        "reasoning_greedy": {
+          "sha": "9b47d37cca2b2361",
+          "n": 128
+        },
+        "prose_seeded": {
+          "sha": "1e97793155aab776",
+          "n": 64
+        }
+      },
+      "pad3072": {
+        "pad_greedy": {
+          "sha": "93224709233e0a00",
+          "n": 64
+        },
+        "pad_seeded": {
+          "sha": "b3f436e82558e104",
+          "n": 64
+        }
+      },
+      "bench": {
+        "quicksort-raw": {
+          "sha": "1bed3abc474d4074",
+          "n": 64
+        },
+        "rust-reverse-words": {
+          "sha": "bf9d66d6a68c40fa",
+          "n": 64
+        },
+        "multiply-17-23": {
+          "sha": "c87f262d32748523",
+          "n": 64
+        },
+        "sleep-tips": {
+          "sha": "e20a89a056b839a6",
+          "n": 64
+        },
+        "js-debounce-raw": {
+          "sha": "ed3429af80a6b252",
+          "n": 64
+        },
+        "linear-equation": {
+          "sha": "71b1e9f170325545",
+          "n": 64
+        },
+        "fishing-village": {
+          "sha": "4860f90a69e96cd9",
+          "n": 64
+        },
+        "sql-left-join": {
+          "sha": "4b155b92221150f1",
+          "n": 64
+        },
+        "rectangle": {
+          "sha": "abf16cff5a4b6f8a",
+          "n": 64
+        },
+        "dinner-idea": {
+          "sha": "533f65dfa9d2e2af",
+          "n": 64
+        },
+        "c-primes-raw": {
+          "sha": "ce8e62d582c860b4",
+          "n": 64
+        },
+        "prime-221": {
+          "sha": "c0e0c2fa02a65401",
+          "n": 64
+        },
+        "heist-story": {
+          "sha": "6c7232e69acad05e",
+          "n": 64
+        },
+        "bash-line-count": {
+          "sha": "caf19a644e5b6694",
+          "n": 64
+        },
+        "sum-1-250": {
+          "sha": "2971edce941a48d4",
+          "n": 64
+        },
+        "blue-sky": {
+          "sha": "5ab3346f51ad3cef",
+          "n": 64
+        }
+      }
+    }
+  },
+  "needles_1m_p2": {
+    "results": [
+      {
+        "label": "needle_135000",
+        "target_tokens": 135000,
+        "prompt_tokens": 135279,
+        "cached_tokens": 15,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 11.743,
+        "prefill_tok_s": 11518.27,
+        "decode_tok_s": 163.39,
+        "total_seconds": 11.84
+      },
+      {
+        "label": "needle_262000",
+        "target_tokens": 262000,
+        "prompt_tokens": 262556,
+        "cached_tokens": 15,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 25.528,
+        "prefill_tok_s": 10284.28,
+        "decode_tok_s": 122.62,
+        "total_seconds": 25.69
+      }
+    ]
+  },
+  "build_and_static_gates": {
+    "ptxas_sm80_to_sm121a": "0 B stack / 0 B spill stores / 0 B spill loads across all flashnext_hc.cu kernels (incl. fn_hc_writeback_norm_moe) and fn_qsa_scores_4x4",
+    "env_names_py": "858 variables read, 0 problems",
+    "pr_check_base_1fce48c016": "0 error(s), 3 advisory warnings",
+    "zig_host_tests": "5/5 PASS (test-flashnext-batch-host, test-flashnext-dflash-host, test-flashnext-window-host, test-flashnext-warm-host, test-flashnext-draw-host)",
+    "python_receipt_tests": "27/27 PASS (test_exact_receipt.py, test_perf_receipt.py, test_memory_receipts.py)"
+  },
+  "nvml_telemetry": {
+    "decode_agentic_abba_gpu0": {
+      "samples": 523,
+      "limit_w": 300.0,
+      "avg_w": 219.59,
+      "max_w": 302.31,
+      "max_mib": 41494.0,
+      "max_gib": 40.52,
+      "max_temp_c": 85.0
+    },
+    "full_abba_gpu0": {
+      "samples": 804,
+      "limit_w": 300.0,
+      "avg_w": 246.06,
+      "max_w": 304.91,
+      "max_mib": 50052.0,
+      "max_gib": 48.88,
+      "max_temp_c": 88.0
+    },
+    "quality_needles_kprof_gpu1": {
+      "samples": 372,
+      "limit_w": 300.0,
+      "avg_w": 145.43,
+      "max_w": 302.9,
+      "max_mib": 44164.0,
+      "max_gib": 43.13,
+      "max_temp_c": 83.0
+    }
+  }
+}

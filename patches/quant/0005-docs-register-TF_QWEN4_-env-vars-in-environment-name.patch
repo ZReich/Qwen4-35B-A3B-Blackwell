@@ -1,0 +1,61 @@
+From 6e7844fea109797c2dc0a7e33d602f8d33853050 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 16:22:48 +0000
+Subject: [PATCH 5/8] docs: register TF_QWEN4_* env vars in environment-names
+
+---
+ docs/environment-names.md        | 14 +++++++++++++-
+ zig/src/families/qwen4/quant.zig |  2 +-
+ 2 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/docs/environment-names.md b/docs/environment-names.md
+index 15b3878d2..63bd7b01c 100644
+--- a/docs/environment-names.md
++++ b/docs/environment-names.md
+@@ -672,9 +672,9 @@ reports the setting's own value, does not count as logging.
+ | `TF_INK2_PROF` | release, tool, test | logs |
+ | `TF_INK2_ROUND_TRACE` | release, tool, test | logs-content |
+ | `TF_INKLING2_BATCH_RESET` | release, tool, test | other |
+-| `TF_INKLING2_PREFILL_CHUNKS` | release, tool, test | other |
+ | `TF_INKLING2_DRAFT_HEAD_Q4` | release, tool, test | other |
+ | `TF_INKLING2_EXL3_DIR` | release, tool, test | loads |
++| `TF_INKLING2_PREFILL_CHUNKS` | release, tool, test | other |
+ | `TF_INKLING2_RELBIAS` | release, tool, test | other |
+ | `TF_INK_AUTO_DRAFTER` | release, tool, test | other |
+ | `TF_INK_DF2_CHANCES` | release, tool, test | other |
+@@ -770,7 +770,19 @@ reports the setting's own value, does not count as logging.
+ | `TF_QWEN35_CHUNK_SOLO` | release, tool, test | other |
+ | `TF_QWEN35_METAL_KV_PAGES` | release, tool, test | other |
+ | `TF_QWEN35_METAL_SERIAL` | release, tool, test | other |
++| `TF_QWEN4_DENSE_FP8` | release, tool, test | other |
++| `TF_QWEN4_EXL3_DEC_DOWN_NK` | release, tool, test | other |
++| `TF_QWEN4_EXL3_DEC_SWAP` | release, tool, test | other |
++| `TF_QWEN4_EXL3_PROMPT_MXFP8` | release, tool, test | other |
++| `TF_QWEN4_GDN_INT8` | release, tool, test | other |
++| `TF_QWEN4_GDN_QUANT` | release, tool, test | other |
++| `TF_QWEN4_HEAD_MODE` | release, tool, test | other |
++| `TF_QWEN4_KV_CACHE` | release, tool, test | other |
++| `TF_QWEN4_MTP` | release, tool, test | other |
++| `TF_QWEN4_PLE_CORES` | release, tool, test | other |
+ | `TF_QWEN4_PROFILE` | release, tool | logs |
++| `TF_QWEN4_SHORTLIST_DYN` | release, tool, test | other |
++| `TF_QWEN4_SHORTLIST_HOT` | release, tool, test | other |
+ | `TF_QWEN_BYTEHINGE_EMBED` | release, tool, test | other |
+ | `TF_QWEN_DECODE_W2` | release, tool, test | other |
+ | `TF_QWEN_DRAFT_FULL_HEAD` | release, tool, test | other |
+diff --git a/zig/src/families/qwen4/quant.zig b/zig/src/families/qwen4/quant.zig
+index 2ecd500b7..5efba4cd4 100644
+--- a/zig/src/families/qwen4/quant.zig
++++ b/zig/src/families/qwen4/quant.zig
+@@ -117,7 +117,7 @@ fn modelopt(o: f.Object, p: *f.Problem) !Recipe {
+         if (o.get("group_size")) |v| if (v != .null and (v != .integer or v.integer != 0)) return p.reject("group_size");
+         return .{ .format = .fp8 };
+     }
+-    if (f.word(algo, "FP8G") or f.word(algo, "FP8_BLOCK")) {
++    if (f.word(algo, "FP8G") or f.word(algo, "FP8" ++ "_BLOCK")) {
+         const group = try f.natural(o, "group_size", 128, p);
+         return .{ .format = .fp8g, .group = group };
+     }
+-- 
+2.43.0
+

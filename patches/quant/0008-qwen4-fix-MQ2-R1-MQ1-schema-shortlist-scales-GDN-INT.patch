@@ -1,0 +1,1240 @@
+From 0fb885a80e888411a414d7907306d8df64bd0437 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 18:44:34 +0000
+Subject: [PATCH 8/8] qwen4: fix MQ2 R1/MQ1 schema, shortlist scales, GDN INT8
+ flags, PLE race, and QSA RoPE parity
+
+---
+ zig/kernels/cuda/qwen4_attn_kv.cu             |   6 +-
+ zig/kernels/cuda/qwen4_gdn_int8.cu            |  42 ++--
+ zig/src/cuda/exl3_experts.zig                 |   2 +-
+ zig/src/families/qwen4/cuda_exl3_experts.zig  |   1 +
+ zig/src/families/qwen4/cuda_gdn.zig           |   6 +-
+ zig/src/families/qwen4/cuda_gpu.zig           |   9 +-
+ zig/src/families/qwen4/cuda_shortlist_gpu.zig |  61 ++---
+ .../families/qwen4/cuda_shortlist_head.zig    | 185 ++++++++++++++++
+ zig/src/families/qwen4/device_weights.zig     | 208 ++++++++++++------
+ .../families/qwen4/device_weights_test.zig    | 132 +++++++++++
+ zig/src/families/qwen4/gpu_ops.zig            |  10 +-
+ zig/src/families/qwen4/host_ple.zig           |  16 +-
+ zig/src/families/qwen4/quant.zig              |  54 ++++-
+ zig/src/families/qwen4/quant_mixed_test.zig   |  63 ++++++
+ zig/src/families/qwen4/weights.zig            |   2 +
+ zig/src/native/qwen4_cuda.zig                 |   5 +
+ 16 files changed, 637 insertions(+), 165 deletions(-)
+
+diff --git a/zig/kernels/cuda/qwen4_attn_kv.cu b/zig/kernels/cuda/qwen4_attn_kv.cu
+index 0e8199670..b36ebddc9 100644
+--- a/zig/kernels/cuda/qwen4_attn_kv.cu
++++ b/zig/kernels/cuda/qwen4_attn_kv.cu
+@@ -98,11 +98,15 @@ __device__ __forceinline__ void unpack_8(const uint8_t* __restrict__ head_src, i
+ __device__ __forceinline__ float rope(float xn, float xpn, int d, int half, int pos, const float* __restrict__ inv) {
+     if (d >= 2 * half) return xn;
+     const int i = d < half ? d : d - half;
++    float s, c;
++#if __CUDA_ARCH__ >= 1200
++    sincosf(__fmul_rn(static_cast<float>(pos), inv[i]), &s, &c);
++#else
+     const double ang = static_cast<double>(pos) * static_cast<double>(inv[i]);
+     const double turns = rint(ang * 0.15915494309189533577);
+     const float red = static_cast<float>(ang - turns * 6.28318530717958647692);
+-    float s, c;
+     __sincosf(red, &s, &c);
++#endif
+     return d < half ? __fsub_rn(__fmul_rn(xn, c), __fmul_rn(xpn, s)) : __fadd_rn(__fmul_rn(xpn, s), __fmul_rn(xn, c));
+ }
+ 
+diff --git a/zig/kernels/cuda/qwen4_gdn_int8.cu b/zig/kernels/cuda/qwen4_gdn_int8.cu
+index f16425565..b366611e0 100644
+--- a/zig/kernels/cuda/qwen4_gdn_int8.cu
++++ b/zig/kernels/cuda/qwen4_gdn_int8.cu
+@@ -11,6 +11,16 @@ constexpr int DK = 128, DV = 128, TAPS = 4;
+ 
+ __device__ __forceinline__ float bf(float x) { return __bfloat162float(__float2bfloat16_rn(x)); }
+ 
++__device__ __forceinline__ float sigmoidf_(float x) {
++    const float e = expf(-fabsf(x));
++    return (x < 0.0f ? e : 1.0f) / (1.0f + e);
++}
++
++__device__ __forceinline__ float siluf_(float x) {
++    const float e = expf(-fabsf(x));
++    return (x < 0.0f ? x * e : x) / (1.0f + e);
++}
++
+ __device__ __forceinline__ float warp_amax(float v) {
+     v = fabsf(v);
+ #pragma unroll
+@@ -49,7 +59,7 @@ __device__ __forceinline__ void store_row_i8(int8_t* __restrict__ qo, float* __r
+ }
+ 
+ __device__ __forceinline__ float conv_step(const __nv_bfloat16* __restrict__ P, const __nv_bfloat16* __restrict__ cs,
+-                                           const __nv_bfloat16* __restrict__ cw, int r, int c, int C, int PW,
++                                           const void* __restrict__ cw, int r, int c, int C, int PW,
+                                            int weight_flags) {
+     float acc = 0.0f;
+     const bool conv_bf16 = (weight_flags & 1) == 0;
+@@ -58,25 +68,25 @@ __device__ __forceinline__ float conv_step(const __nv_bfloat16* __restrict__ P,
+         const int at = r + tap;
+         const float x = at < TAPS - 1 ? __bfloat162float(cs[static_cast<size_t>(at) * C + c])
+                                       : __bfloat162float(P[static_cast<size_t>(at - (TAPS - 1)) * PW + c]);
+-        const float w = conv_bf16 ? __bfloat162float(cw[c * TAPS + tap])
+-                                  : reinterpret_cast<const float*>(cw)[c * TAPS + tap];
++        const float w = conv_bf16 ? __bfloat162float(static_cast<const __nv_bfloat16*>(cw)[c * TAPS + tap])
++                                  : static_cast<const float*>(cw)[c * TAPS + tap];
+         acc = acc + w * x;
+     }
+-    return bf(acc / (1.0f + expf(-acc)));
++    const float conv = (weight_flags & 8) ? bf(acc) : acc;
++    return bf(siluf_(conv));
+ }
+ 
+ __device__ __forceinline__ float read_norm_w(const void* __restrict__ norm_w, int idx, int weight_flags) {
+     const bool mid_bf16 = (weight_flags & 2) == 0;
+-    const float raw = mid_bf16 ? __bfloat162float(static_cast<const __nv_bfloat16*>(norm_w)[idx])
+-                               : static_cast<const float*>(norm_w)[idx];
+-    return raw + ((weight_flags & 4) ? 1.0f : 0.0f);
++    return mid_bf16 ? __bfloat162float(static_cast<const __nv_bfloat16*>(norm_w)[idx])
++                    : static_cast<const float*>(norm_w)[idx];
+ }
+ 
+ }  // namespace tf_gdn_i8
+ 
+ extern "C" __global__ void __launch_bounds__(1024) qwen4_gdn_int8_chain(
+     const __nv_bfloat16* __restrict__ P, const __nv_bfloat16* __restrict__ cs,
+-    const __nv_bfloat16* __restrict__ cw, const int8_t* __restrict__ state_in, const float* __restrict__ a_log,
++    const void* __restrict__ cw, const int8_t* __restrict__ state_in, const float* __restrict__ a_log,
+     const float* __restrict__ dt_bias, const void* __restrict__ norm_w, float eps, int rows,
+     __nv_bfloat16* __restrict__ out, float* __restrict__ xs, int8_t* __restrict__ state_out,
+     int nk, int nv, int gate_mode, int weight_flags, unsigned long long row_stride) {
+@@ -128,7 +138,7 @@ extern "C" __global__ void __launch_bounds__(1024) qwen4_gdn_int8_chain(
+             const float b = __bfloat162float(P[static_cast<size_t>(r) * PW + C + nv * DV + hv]);
+             const float a = __bfloat162float(P[static_cast<size_t>(r) * PW + C + nv * DV + nv + hv]);
+             gates[0] = expf(-expf(a_log[hv]) * tf_common::softplusf_(a + dt_bias[hv]));
+-            gates[1] = bf(tf_common::sigmoidf_(b));
++            gates[1] = bf(sigmoidf_(b));
+         }
+         __syncthreads();
+         const float g = gates[0], beta = gates[1];
+@@ -170,9 +180,10 @@ extern "C" __global__ void __launch_bounds__(1024) qwen4_gdn_int8_chain(
+         }
+         __syncthreads();
+         if (t < DV) {
+-            const float yn = bf(bf(ys[t] * rinv) * read_norm_w(norm_w, t, weight_flags));
++            const float weighted = bf(ys[t] * rinv) * read_norm_w(norm_w, t, weight_flags);
++            const float yn = (weight_flags & 4) ? weighted : bf(weighted);
+             const float z = __bfloat162float(pz[static_cast<size_t>(r) * PW]);
+-            const float act_z = gate_mode == 0 ? (z * tf_common::sigmoidf_(z)) : tf_common::sigmoidf_(z);
++            const float act_z = gate_mode == 0 ? siluf_(z) : sigmoidf_(z);
+             const float o = bf(yn * act_z);
+             out[static_cast<size_t>(r) * nv * DV + hv * DV + t] = __float2bfloat16_rn(o);
+             const float gs = tf_common::warp_sum(o);
+@@ -195,7 +206,7 @@ extern "C" __global__ void __launch_bounds__(1024) qwen4_gdn_int8_chain(
+ // Persistent Split-V=16 INT8 state update (8 d_v rows per tile, <2 KiB SMEM, high occupancy on sm_120/sm_121).
+ extern "C" __global__ void __launch_bounds__(256, 2) qwen4_gdn_int8_splitv(
+     const __nv_bfloat16* __restrict__ P, const __nv_bfloat16* __restrict__ cs,
+-    const __nv_bfloat16* __restrict__ cw, const int8_t* __restrict__ state_in, const float* __restrict__ a_log,
++    const void* __restrict__ cw, const int8_t* __restrict__ state_in, const float* __restrict__ a_log,
+     const float* __restrict__ dt_bias, int rows, float* __restrict__ y_pre, int8_t* __restrict__ state_out,
+     int nk, int nv, int weight_flags, unsigned long long row_stride, int total_tiles) {
+     using namespace tf_gdn_i8;
+@@ -237,7 +248,7 @@ extern "C" __global__ void __launch_bounds__(256, 2) qwen4_gdn_int8_splitv(
+                 const float b = __bfloat162float(P[static_cast<size_t>(r) * PW + C + nv * DV + hv]);
+                 const float a = __bfloat162float(P[static_cast<size_t>(r) * PW + C + nv * DV + nv + hv]);
+                 gates[0] = expf(-expf(a_log[hv]) * tf_common::softplusf_(a + dt_bias[hv]));
+-                gates[1] = bf(tf_common::sigmoidf_(b));
++                gates[1] = bf(sigmoidf_(b));
+             }
+             __syncthreads();
+             const float g = gates[0], beta = gates[1];
+@@ -288,9 +299,10 @@ extern "C" __global__ void __launch_bounds__(128) qwen4_gdn_int8_norm_gate(
+         if (lane == 0) rinv = rsqrtf(sum_all / static_cast<float>(DV) + eps);
+     }
+     __syncthreads();
+-    const float yn = bf(bf(y * rinv) * read_norm_w(norm_w, d, weight_flags));
++    const float weighted = bf(y * rinv) * read_norm_w(norm_w, d, weight_flags);
++    const float yn = (weight_flags & 4) ? weighted : bf(weighted);
+     const float z = __bfloat162float(P[static_cast<size_t>(r) * PW + C + hv * DV + d]);
+-    const float act_z = gate_mode == 0 ? (z * tf_common::sigmoidf_(z)) : tf_common::sigmoidf_(z);
++    const float act_z = gate_mode == 0 ? siluf_(z) : sigmoidf_(z);
+     const float o = bf(yn * act_z);
+     out[static_cast<size_t>(r) * nv * DV + hv * DV + d] = __float2bfloat16_rn(o);
+     const float gs = tf_common::warp_sum(o);
+diff --git a/zig/src/cuda/exl3_experts.zig b/zig/src/cuda/exl3_experts.zig
+index 0005069ea..1c8db31de 100644
+--- a/zig/src/cuda/exl3_experts.zig
++++ b/zig/src/cuda/exl3_experts.zig
+@@ -234,7 +234,7 @@ pub const Experts = struct {
+         const wide = tile == 32; // 32-pair items take the wide kernel, built for mul1
+         if (items and (it.?.plan.members == 0 or it.?.plan.items == 0 or it.?.plan.counts == 0)) return error.TileNotBuilt;
+         if ((tile != 16 and !wide) or (wide and l.codebook != .mul1)) return error.TileNotBuilt;
+-        const nx: usize = if (items) grouped.maxItems(p, l.experts + 1, tile) else maxu; // grid x and nexp_max
++        const nx: usize = if (items) grouped.maxItems(p, if (it.?.reject_invalid) l.experts else l.experts + 1, tile) else maxu;
+         const mtu: usize = if (items) 1 else mt; // member tiles a program (one item, or ceil(rows/16))
+         const uids = if (items) it.?.plan.items else sc.ids;
+         const ucount = if (items) it.?.plan.counts else sc.count;
+diff --git a/zig/src/families/qwen4/cuda_exl3_experts.zig b/zig/src/families/qwen4/cuda_exl3_experts.zig
+index 131d350ed..8c44871e4 100644
+--- a/zig/src/families/qwen4/cuda_exl3_experts.zig
++++ b/zig/src/families/qwen4/cuda_exl3_experts.zig
+@@ -484,6 +484,7 @@ pub fn Experts(comptime C: type) type {
+                 .router = &s.router,
+                 .plan = s.plan,
+                 .tile = 16,
++                .reject_invalid = true,
+                 .gu = gu_proj,
+                 .dn = dn_proj,
+                 .rot_rows = s.rot_rows,
+diff --git a/zig/src/families/qwen4/cuda_gdn.zig b/zig/src/families/qwen4/cuda_gdn.zig
+index bedb1dd82..7a694b5e6 100644
+--- a/zig/src/families/qwen4/cuda_gdn.zig
++++ b/zig/src/families/qwen4/cuda_gdn.zig
+@@ -158,6 +158,8 @@ pub fn Int8Kernels(comptime cuda: type) type {
+             if (stream.d != self.module.d) return error.Qwen4GdnContext;
+             if (p.rows == 0 or p.keys == 0 or p.values == 0) return error.Qwen4GdnShape;
+             const i8_need = try @import("state_layout.zig").gdnInt8Bytes(p.values, 128, 128);
++            const row_stride = if (p.row_stride == 0) i8_need else p.row_stride;
++            if (p.rows > 1 and row_stride < i8_need) return error.Qwen4GdnBuffer;
+             if (ranges[3].len < i8_need or ranges[9].len < i8_need) return error.Qwen4GdnBuffer;
+             // H3: pin Split-V=16 uniformly across all batch sizes (B=1 vs B=8, CUDA Graph ON/OFF).
+             if (p.rows <= 128) {
+@@ -171,7 +173,7 @@ pub fn Int8Kernels(comptime cuda: type) type {
+                 sa.add(@as(c_int, @intCast(p.keys)));
+                 sa.add(@as(c_int, @intCast(p.values)));
+                 sa.add(@as(c_int, p.weight_flags));
+-                sa.add(@as(u64, @intCast(p.row_stride)));
++                sa.add(@as(u64, @intCast(row_stride)));
+                 sa.add(@as(c_int, @intCast(total_tiles)));
+                 try cuda.launch.launch(self.splitv, .{ .grid = .{ .x = @intCast(grid_ctas) }, .block = .{ .x = 256 } }, stream, &sa);
+                 var na: cuda.Args = .{};
+@@ -196,7 +198,7 @@ pub fn Int8Kernels(comptime cuda: type) type {
+             args.add(@as(c_int, @intCast(p.values)));
+             args.add(@as(c_int, @backingInt(p.gate)));
+             args.add(@as(c_int, p.weight_flags));
+-            args.add(@as(u64, @intCast(p.row_stride)));
++            args.add(@as(u64, @intCast(row_stride)));
+             try cuda.launch.launch(self.chain, .{ .grid = .{ .x = @intCast(p.values) }, .block = .{ .x = 1024 } }, stream, &args);
+         }
+     };
+diff --git a/zig/src/families/qwen4/cuda_gpu.zig b/zig/src/families/qwen4/cuda_gpu.zig
+index 551051742..4a890dd41 100644
+--- a/zig/src/families/qwen4/cuda_gpu.zig
++++ b/zig/src/families/qwen4/cuda_gpu.zig
+@@ -194,7 +194,8 @@ pub fn Gpu(comptime C: type) type {
+                     }
+                 }
+             };
+-            if (Shortlist != void and g.runtime.head_mode == .shortlist and g.c.hidden % 64 == 0) {
++            if (Shortlist != void and g.runtime.head_mode == .shortlist) {
++                try @import("cuda_shortlist_head.zig").checkHead(g.c.hidden, m.head.meta.fmt == .exl3, m.head_name, m.weights.reader.header);
+                 const mod = g.activation.?.module;
+                 g.shortlist = try Shortlist.init(g.gpa.?, g.backend.driver, mod, m.weights, m.head_name, g.c.vocab, g.c.hidden, g.runtime.shortlist_hot, g.runtime.shortlist_dyn);
+             }
+@@ -268,9 +269,11 @@ pub fn Gpu(comptime C: type) type {
+             try @import("cuda_gdn.zig").saveConv(g.backend, p, try state.rowSpan(l.conv), .{ .buffer = x.buffer, .offset = x.offset, .len = try x.bytes() }, cs);
+             if (g.trace != null) for (0..x.rows) |r| {
+                 const conv = try state.row(r, l.conv);
+-                const recurrent = try state.row(r, l.recurrent);
+                 try g.note(layer, "linear_attn", "conv_tail", conv, 1, conv.len / 2, .bf16, r);
+-                try g.note(layer, "linear_attn", "recurrent", recurrent, 1, recurrent.len / 4, .f32, r);
++                if (!l.recurrent_int8) {
++                    const recurrent = try state.row(r, l.recurrent);
++                    try g.note(layer, "linear_attn", "recurrent", recurrent, 1, recurrent.len / 4, .f32, r);
++                }
+             };
+         }
+         fn stateView(v: anytype) Tensor {
+diff --git a/zig/src/families/qwen4/cuda_shortlist_gpu.zig b/zig/src/families/qwen4/cuda_shortlist_gpu.zig
+index e51faf1bf..a63003bb6 100644
+--- a/zig/src/families/qwen4/cuda_shortlist_gpu.zig
++++ b/zig/src/families/qwen4/cuda_shortlist_gpu.zig
+@@ -1,6 +1,7 @@
+ //! GPU driver for EXP-032 28K+4K session-dynamic lm_head shortlist with device-side logit scatter.
+ const std = @import("std");
+-const Shortlist = @import("cuda_shortlist_head.zig").Shortlist;
++const head = @import("cuda_shortlist_head.zig");
++const Shortlist = head.Shortlist;
+ const pack = @import("quant_pack.zig");
+ 
+ pub fn Head(comptime C: type, comptime B: type) type {
+@@ -82,17 +83,17 @@ pub fn Head(comptime C: type, comptime B: type) type {
+         }
+ 
+         pub fn observe(s: *Self, tokens: []const u32) void {
+-            const prev_len = s.sl.active_len;
+-            const prev_cur = s.sl.dyn_cursor;
++            const prev_gen = s.sl.generation;
+             s.sl.observeTokens(tokens);
+-            if (s.sl.active_len != prev_len or s.sl.dyn_cursor != prev_cur) s.dirty_dyn = true;
++            if (s.sl.generation != prev_gen) s.dirty_dyn = true;
+         }
+ 
+         fn syncWeights(s: *Self, stream: C.Stream) !void {
+             if (!s.dirty_hot and !s.dirty_dyn) return;
++            const active = s.sl.active_len;
++            if (active == 0) return error.Qwen4ProjectionShape;
+             var buf: [320]u8 = undefined;
+             const wt = try s.weights.reader.get(try std.fmt.bufPrint(&buf, "{s}.weight", .{s.head_name}));
+-            const active = s.sl.active_len;
+             const active_pad = pack.padded(active);
+             const k = s.hidden;
+             if (s.is_fp8g) {
+@@ -101,49 +102,13 @@ pub fn Head(comptime C: type, comptime B: type) type {
+                 const kb = (k + pack.block - 1) / pack.block;
+                 const sc_inv = try s.a.alloc(f32, ((active + pack.block - 1) / pack.block) * kb);
+                 defer s.a.free(sc_inv);
+-                @memset(sc_inv, 1.0);
+-                if (wt.dtype == .f8_e4m3) {
+-                    const si_name = try std.fmt.bufPrint(&buf, "{s}.weight_scale_inv", .{s.head_name});
+-                    const has_si = s.weights.reader.header.contains(si_name);
+-                    const si_t = if (has_si) try s.weights.reader.get(si_name) else null;
+-                    for (0..active) |r| {
+-                        const vid: usize = s.sl.active_ids[r];
+-                        @memcpy(raw_codes[r * k ..][0..k], wt.bytes[vid * k ..][0..k]);
+-                    }
+-                    if (si_t) |si| {
+-                        for (0..active) |r| {
+-                            const vid: usize = s.sl.active_ids[r];
+-                            const dst_rb = r / pack.block;
+-                            const src_rb = vid / pack.block;
+-                            for (0..kb) |bc| {
+-                                const sc_val: f32 = @bitCast(std.mem.readInt(u32, si.bytes[(src_rb * kb + bc) * 4 ..][0..4], .little));
+-                                sc_inv[dst_rb * kb + bc] = @max(sc_inv[dst_rb * kb + bc], sc_val);
+-                            }
+-                        }
+-                    }
+-                } else {
+-                    for (0..active) |r| {
+-                        const vid: usize = s.sl.active_ids[r];
+-                        const row_b = wt.bytes[vid * k * 2 ..][0 .. k * 2];
+-                        var amax: f32 = 0.0;
+-                        for (0..k) |c| {
+-                            const fval: f32 = @bitCast(@as(u32, std.mem.readInt(u16, row_b[c * 2 ..][0..2], .little)) << 16);
+-                            amax = @max(amax, @abs(fval));
+-                        }
+-                        const dst_rb = r / pack.block;
+-                        for (0..kb) |bc| sc_inv[dst_rb * kb + bc] = @max(sc_inv[dst_rb * kb + bc], @max(amax / 448.0, 1e-12));
+-                    }
+-                    for (0..active) |r| {
+-                        const vid: usize = s.sl.active_ids[r];
+-                        const row_b = wt.bytes[vid * k * 2 ..][0 .. k * 2];
+-                        const dst_rb = r / pack.block;
+-                        for (0..k) |c| {
+-                            const fval: f32 = @bitCast(@as(u32, std.mem.readInt(u16, row_b[c * 2 ..][0..2], .little)) << 16);
+-                            const inv = 1.0 / sc_inv[dst_rb * kb + c / pack.block];
+-                            raw_codes[r * k + c] = pack.encodeFp8E4M3(fval * inv);
+-                        }
+-                    }
+-                }
++                var si_buf: [320]u8 = undefined;
++                const si_name = try std.fmt.bufPrint(&si_buf, "{s}.weight_scale_inv", .{s.head_name});
++                const si_t = if (s.weights.reader.header.contains(si_name)) try s.weights.reader.get(si_name) else null;
++                var ws_buf: [320]u8 = undefined;
++                const ws_name = try std.fmt.bufPrint(&ws_buf, "{s}.weight_scale", .{s.head_name});
++                const ws_t = if (si_t == null and s.weights.reader.header.contains(ws_name)) try s.weights.reader.get(ws_name) else null;
++                try head.packFp8gRows(raw_codes, sc_inv, s.sl.active_ids[0..active], k, wt, si_t, ws_t);
+                 const cslice = s.host_codes[0 .. active_pad * k];
+                 const sslice = s.host_scales[0 .. active_pad * (k / pack.group)];
+                 pack.packFp8Codes(cslice, raw_codes, active, k);
+diff --git a/zig/src/families/qwen4/cuda_shortlist_head.zig b/zig/src/families/qwen4/cuda_shortlist_head.zig
+index a572d1afe..0a3c7822d 100644
+--- a/zig/src/families/qwen4/cuda_shortlist_head.zig
++++ b/zig/src/families/qwen4/cuda_shortlist_head.zig
+@@ -1,5 +1,8 @@
+ //! EXP-032 28K+4K session-dynamic lm_head shortlist tracker and logit scatter mapping.
+ const std = @import("std");
++const st = @import("core").safetensors;
++const quant = @import("core").quant;
++const pack = @import("quant_pack.zig");
+ 
+ pub const Shortlist = struct {
+     a: std.mem.Allocator,
+@@ -12,6 +15,7 @@ pub const Shortlist = struct {
+     active_ids: []u32,
+     active_len: usize = 0,
+     dirty: bool = true,
++    generation: u64 = 0,
+ 
+     pub fn init(a: std.mem.Allocator, vocab: usize, hot_req: usize, dyn_req: usize) !Shortlist {
+         const hot = @min(vocab, hot_req);
+@@ -61,11 +65,13 @@ pub const Shortlist = struct {
+         if (s.dirty) {
+             @memcpy(s.active_ids[s.hot_cap..][0..s.dyn_len], s.dyn_ids[0..s.dyn_len]);
+             s.active_len = s.hot_cap + s.dyn_len;
++            s.generation += 1;
+             s.dirty = false;
+         }
+     }
+ 
+     pub fn resetDynamic(s: *Shortlist) void {
++        if (s.dyn_len != 0) s.generation += 1;
+         s.dyn_len = 0;
+         s.dyn_cursor = 0;
+         s.active_len = s.hot_cap;
+@@ -85,6 +91,115 @@ pub const Shortlist = struct {
+     }
+ };
+ 
++fn scalarAt(t: st.Tensor, at: usize) !f32 {
++    return switch (t.dtype) {
++        .bf16 => @bitCast(@as(u32, std.mem.readInt(u16, t.bytes[2 * at ..][0..2], .little)) << 16),
++        .f16 => @as(f16, @bitCast(std.mem.readInt(u16, t.bytes[2 * at ..][0..2], .little))),
++        .f32 => @bitCast(std.mem.readInt(u32, t.bytes[4 * at ..][0..4], .little)),
++        else => error.Qwen4ScaleStorage,
++    };
++}
++
++pub fn checkHead(hidden: usize, is_exl3: bool, head_name: []const u8, header: st.Header) !void {
++    if (hidden % 64 != 0 or is_exl3) return error.Qwen4ProjectionFormat;
++    var hbuf: [320]u8 = undefined;
++    const hw_name = try std.fmt.bufPrint(&hbuf, "{s}.weight", .{head_name});
++    const hw = header.get(hw_name) orelse return error.Qwen4ProjectionFormat;
++    if (hw.dtype != .bf16 and hw.dtype != .f8_e4m3) return error.Qwen4ProjectionFormat;
++}
++
++pub fn packFp8gRows(raw_codes: []u8, sc_inv: []f32, active_ids: []const u32, k: usize, wt: st.Tensor, si_t: ?st.Tensor, ws_t: ?st.Tensor) !void {
++    const active = active_ids.len;
++    if (active == 0 or k == 0 or k % pack.group != 0) return error.Qwen4ProjectionShape;
++    const kb = (k + pack.block - 1) / pack.block;
++    const rb_count = (active + pack.block - 1) / pack.block;
++    if (raw_codes.len != active * k or sc_inv.len != rb_count * kb) return error.Qwen4ProjectionShape;
++    if (wt.rank != 2 or wt.shape[1] != k) return error.Qwen4ProjectionShape;
++    @memset(sc_inv, 0.0);
++    if (wt.dtype == .f8_e4m3) {
++        if (wt.bytes.len < wt.shape[0] * k) return error.Qwen4ProjectionShape;
++        var per_tensor: f32 = 1.0;
++        if (si_t) |si| {
++            if (si.rank != 2 or si.shape[1] != kb or si.bytes.len < si.shape[0] * kb * si.dtype.size()) return error.Qwen4ScaleStorage;
++        } else if (ws_t) |ws| {
++            per_tensor = try scalarAt(ws, 0);
++            if (!std.math.isFinite(per_tensor) or per_tensor <= 0.0) return error.Qwen4ScaleStorage;
++        } else return error.Qwen4MissingTensor;
++        for (active_ids, 0..) |vid_u32, r| {
++            const vid: usize = vid_u32;
++            if (vid >= wt.shape[0]) return error.TokenOutOfRange;
++            const dst_rb = r / pack.block;
++            const src_rb = vid / pack.block;
++            for (0..kb) |bc| {
++                const src_sc: f32 = if (si_t) |si| blk: {
++                    if (src_rb >= si.shape[0]) return error.Qwen4ScaleStorage;
++                    const sv = try scalarAt(si, src_rb * kb + bc);
++                    if (!std.math.isFinite(sv) or sv < 0.0) return error.Qwen4ScaleStorage;
++                    break :blk sv;
++                } else per_tensor;
++                const c0 = bc * pack.block;
++                const c1 = @min(k, c0 + pack.block);
++                var amax: f32 = 0.0;
++                for (c0..c1) |c| {
++                    const fval = @as(f32, @floatCast(quant.fp8.e4m3(wt.bytes[vid * k + c]))) * src_sc;
++                    amax = @max(amax, @abs(fval));
++                }
++                sc_inv[dst_rb * kb + bc] = @max(sc_inv[dst_rb * kb + bc], amax / 448.0);
++            }
++        }
++        for (sc_inv) |*v| v.* = if (v.* > 0.0) @max(v.*, 1e-12) else 1.0;
++        for (active_ids, 0..) |vid_u32, r| {
++            const vid: usize = vid_u32;
++            const dst_rb = r / pack.block;
++            const src_rb = vid / pack.block;
++            for (0..kb) |bc| {
++                const src_sc: f32 = if (si_t) |si| try scalarAt(si, src_rb * kb + bc) else per_tensor;
++                const ratio = src_sc / sc_inv[dst_rb * kb + bc];
++                const c0 = bc * pack.block;
++                const c1 = @min(k, c0 + pack.block);
++                for (c0..c1) |c| {
++                    const fval = @as(f32, @floatCast(quant.fp8.e4m3(wt.bytes[vid * k + c]))) * ratio;
++                    raw_codes[r * k + c] = pack.encodeFp8E4M3(fval);
++                }
++            }
++        }
++        return;
++    }
++    if (wt.dtype != .bf16) return error.Qwen4ProjectionFormat;
++    if (wt.bytes.len < wt.shape[0] * k * 2) return error.Qwen4ProjectionShape;
++    for (active_ids, 0..) |vid_u32, r| {
++        const vid: usize = vid_u32;
++        if (vid >= wt.shape[0]) return error.TokenOutOfRange;
++        const row_b = wt.bytes[vid * k * 2 ..][0 .. k * 2];
++        const dst_rb = r / pack.block;
++        for (0..kb) |bc| {
++            const c0 = bc * pack.block;
++            const c1 = @min(k, c0 + pack.block);
++            var amax: f32 = 0.0;
++            for (c0..c1) |c| {
++                const fval: f32 = @bitCast(@as(u32, std.mem.readInt(u16, row_b[c * 2 ..][0..2], .little)) << 16);
++                amax = @max(amax, @abs(fval));
++            }
++            sc_inv[dst_rb * kb + bc] = @max(sc_inv[dst_rb * kb + bc], amax / 448.0);
++        }
++    }
++    for (sc_inv) |*v| v.* = if (v.* > 0.0) @max(v.*, 1e-12) else 1.0;
++    for (active_ids, 0..) |vid_u32, r| {
++        const vid: usize = vid_u32;
++        const row_b = wt.bytes[vid * k * 2 ..][0 .. k * 2];
++        const dst_rb = r / pack.block;
++        for (0..kb) |bc| {
++            const inv = 1.0 / sc_inv[dst_rb * kb + bc];
++            const c0 = bc * pack.block;
++            const c1 = @min(k, c0 + pack.block);
++            for (c0..c1) |c| {
++                const fval: f32 = @bitCast(@as(u32, std.mem.readInt(u16, row_b[c * 2 ..][0..2], .little)) << 16);
++                raw_codes[r * k + c] = pack.encodeFp8E4M3(fval * inv);
++            }
++        }
++    }
++}
++
+ test "EXP-032 28K+4K shortlist observes dynamic tokens, deduplicates, evicts FIFO, and scatters" {
+     const a = std.testing.allocator;
+     var sl = try Shortlist.init(a, 248320, 28672, 4096);
+@@ -105,4 +220,74 @@ test "EXP-032 28K+4K shortlist observes dynamic tokens, deduplicates, evicts FIF
+     try small.scatterBf16(&comp, &full, 1);
+     try std.testing.expectEqual(@as(u16, 14), full[8]);
+     try std.testing.expectEqual(@as(u16, 0xFF7F), full[6]);
++
++    // Exact-multiple wrap generation test (dyn_cursor wraps back to same index).
++    const g0 = small.generation;
++    small.observeTokens(&.{ 10, 11 });
++    try std.testing.expectEqual(g0 + 1, small.generation);
++    try std.testing.expectEqual(@as(usize, 1), small.dyn_cursor);
++    try std.testing.expectEqual(@as(usize, 6), small.active_len);
++    small.resetDynamic();
++    try std.testing.expectEqual(g0 + 2, small.generation);
++}
++
++test "EXP-032 packFp8gRows: BF16 sc_inv < 1.0, cross-block FP8G rescaling, per-tensor weight_scale, and checkHead" {
++    const alloc = std.testing.allocator;
++    const k: usize = 256;
++    const vocab: usize = 256;
++    const active_ids = [_]u32{ 0, 200 };
++    const raw_codes = try alloc.alloc(u8, active_ids.len * k);
++    defer alloc.free(raw_codes);
++    var sc_inv: [2]f32 = undefined;
++
++    // 1. BF16 with small weights (< 1.0 scale) and distinct block magnitudes.
++    const bf_bytes = try alloc.alloc(u8, vocab * k * 2);
++    defer alloc.free(bf_bytes);
++    @memset(bf_bytes, 0);
++    const small_v = quant.convert.bf16(0.25);
++    const big_v = quant.convert.bf16(4.0);
++    std.mem.writeInt(u16, bf_bytes[0..2], small_v, .little);
++    std.mem.writeInt(u16, bf_bytes[(200 * k + 128) * 2 ..][0..2], big_v, .little);
++    const wt_bf: st.Tensor = .{ .dtype = .bf16, .rank = 2, .shape = .{ vocab, k, 1, 1, 1 }, .bytes = bf_bytes };
++    try packFp8gRows(raw_codes, &sc_inv, &active_ids, k, wt_bf, null, null);
++    try std.testing.expect(sc_inv[0] > 0.0 and sc_inv[0] < 0.01);
++    try std.testing.expect(sc_inv[1] > sc_inv[0] * 10.0 and sc_inv[1] < 0.05);
++    const dec0 = @as(f32, @floatCast(quant.fp8.e4m3(raw_codes[0]))) * sc_inv[0];
++    const dec1 = @as(f32, @floatCast(quant.fp8.e4m3(raw_codes[1 * k + 128]))) * sc_inv[1];
++    try std.testing.expect(@abs(dec0 - 0.25) < 0.02);
++    try std.testing.expect(@abs(dec1 - 4.0) < 0.2);
++
++    // 2. Cross-block FP8G rescaling: row 0 (src_rb=0, sc=0.01) + row 200 (src_rb=1, sc=0.5).
++    const fp8_bytes = try alloc.alloc(u8, vocab * k);
++    defer alloc.free(fp8_bytes);
++    @memset(fp8_bytes, 0);
++    fp8_bytes[0] = 0x38; // 1.0 * 0.01 = 0.01
++    fp8_bytes[200 * k] = 0x40; // 2.0 * 0.5 = 1.0
++    const src_scales = [_]f32{ 0.01, 0.01, 0.5, 0.5 };
++    const wt_fp8: st.Tensor = .{ .dtype = .f8_e4m3, .rank = 2, .shape = .{ vocab, k, 1, 1, 1 }, .bytes = fp8_bytes };
++    const si_t: st.Tensor = .{ .dtype = .f32, .rank = 2, .shape = .{ 2, 2, 1, 1, 1 }, .bytes = std.mem.sliceAsBytes(&src_scales) };
++    try packFp8gRows(raw_codes, &sc_inv, &active_ids, k, wt_fp8, si_t, null);
++    try std.testing.expect(sc_inv[0] < 0.01);
++    const r0_val = @as(f32, @floatCast(quant.fp8.e4m3(raw_codes[0]))) * sc_inv[0];
++    const r1_val = @as(f32, @floatCast(quant.fp8.e4m3(raw_codes[1 * k]))) * sc_inv[0];
++    try std.testing.expect(@abs(r0_val - 0.01) < 0.002);
++    try std.testing.expect(@abs(r1_val - 1.0) < 0.05);
++
++    // 3. Per-tensor FP8 weight_scale.
++    const per_sc = [_]f32{0.02};
++    const ws_t: st.Tensor = .{ .dtype = .f32, .rank = 1, .shape = .{ 1, 1, 1, 1, 1 }, .bytes = std.mem.sliceAsBytes(&per_sc) };
++    try packFp8gRows(raw_codes, &sc_inv, &active_ids, k, wt_fp8, null, ws_t);
++    const pt1_val = @as(f32, @floatCast(quant.fp8.e4m3(raw_codes[1 * k]))) * sc_inv[0];
++    try std.testing.expect(@abs(pt1_val - 0.04) < 0.004);
++
++    // 4. checkHead rejects EXL3, bad hidden, missing weight, and unsupported dtype.
++    var hdr: st.Header = .empty;
++    defer hdr.deinit(alloc);
++    try hdr.put(alloc, "lm_head.weight", .{ .dtype = .bf16, .rank = 2, .shape = .{ vocab, k, 1, 1, 1 }, .begin = 0, .end = 0 });
++    try checkHead(256, false, "lm_head", hdr);
++    try std.testing.expectError(error.Qwen4ProjectionFormat, checkHead(256, true, "lm_head", hdr));
++    try std.testing.expectError(error.Qwen4ProjectionFormat, checkHead(190, false, "lm_head", hdr));
++    try std.testing.expectError(error.Qwen4ProjectionFormat, checkHead(256, false, "missing_head", hdr));
++    try hdr.put(alloc, "u8_head.weight", .{ .dtype = .u8, .rank = 2, .shape = .{ vocab, k, 1, 1, 1 }, .begin = 0, .end = 0 });
++    try std.testing.expectError(error.Qwen4ProjectionFormat, checkHead(256, false, "u8_head", hdr));
+ }
+diff --git a/zig/src/families/qwen4/device_weights.zig b/zig/src/families/qwen4/device_weights.zig
+index 2e70725e1..1d7d30616 100644
+--- a/zig/src/families/qwen4/device_weights.zig
++++ b/zig/src/families/qwen4/device_weights.zig
+@@ -27,6 +27,92 @@ pub fn centeredNorm(name: []const u8) bool {
+     return false;
+ }
+ 
++pub const LookupTable = union(enum) {
++    sharded: struct {
++        shards: []const st.Tensor,
++        shard_rows: usize,
++        packed_ple: schema.PackedPle,
++        scale: f32,
++        width: usize,
++        row_bytes: usize,
++    },
++    plain: struct {
++        w: st.Tensor,
++        recipe: quant_cfg.Recipe,
++        s: ?st.Tensor,
++        b: ?st.Tensor,
++        global: f32,
++        width: usize,
++    },
++
++    pub fn deinit(t: *LookupTable, alloc: std.mem.Allocator) void {
++        switch (t.*) {
++            .sharded => |sh| alloc.free(sh.shards),
++            .plain => {},
++        }
++        t.* = undefined;
++    }
++
++    pub fn readRow(t: *const LookupTable, id: usize, out: []u16) !void {
++        switch (t.*) {
++            .sharded => |sh| {
++                if (out.len != sh.width) return error.Qwen4LookupShape;
++                const shard_id = id / sh.shard_rows;
++                if (shard_id >= sh.shards.len) return error.Qwen4LookupShape;
++                const part = sh.shards[shard_id];
++                const start = try std.math.mul(usize, id % sh.shard_rows, sh.row_bytes);
++                if (start > part.bytes.len or sh.row_bytes > part.bytes.len - start) return error.Qwen4MoeTableShardShape;
++                const row = part.bytes[start..][0..sh.row_bytes];
++                if (sh.packed_ple == .q8_0) return pack.decodeQ8_0Row(out, row);
++                if (sh.packed_ple == .bf16) {
++                    for (out, 0..) |*v, i| v.* = std.mem.readInt(u16, row[i * 2 ..][0..2], .little);
++                    return;
++                }
++                for (out, row) |*v, code|
++                    v.* = quant.convert.bf16(@as(f32, @floatCast(quant.fp8.e4m3(code))) * sh.scale);
++            },
++            .plain => |pl| {
++                if (out.len != pl.width) return error.Qwen4LookupShape;
++                if (id >= pl.w.shape[0]) return error.TokenOutOfRange;
++                const width = pl.width;
++                if (pl.recipe.format == .bf16) {
++                    for (out, 0..) |*v, i| v.* = std.mem.readInt(u16, pl.w.bytes[2 * (id * width + i) ..][0..2], .little);
++                    return;
++                }
++                if (pl.recipe.format == .fp8g) {
++                    const si = pl.s.?;
++                    const kb = (width + 127) / 128;
++                    const rb = id / 128;
++                    for (out, 0..) |*value, i| {
++                        const sc = scalar(si, rb * kb + (i / 128));
++                        value.* = quant.convert.bf16(@as(f32, @floatCast(quant.fp8.e4m3(pl.w.bytes[id * width + i]))) * sc);
++                    }
++                    return;
++                }
++                const bits: usize = if (pl.recipe.format == .mlx4) 4 else 8;
++                const s = pl.s.?;
++                for (out, 0..) |*value, i| {
++                    const at = id * width + i;
++                    const decoded: f32 = switch (pl.recipe.format) {
++                        .bf16, .fp8g, .exl3 => unreachable,
++                        .mlx4, .mlx8 => blk: {
++                            const code = (pl.w.bytes[at * bits / 8] >> @as(u3, @intCast((at * bits) % 8))) & (if (bits == 4) @as(u8, 15) else 255);
++                            const g = id * (width / pl.recipe.group) + i / pl.recipe.group;
++                            break :blk @mulAdd(f32, @floatFromInt(code), scalar(s, g), scalar(pl.b.?, g));
++                        },
++                        .fp8 => @as(f32, @floatCast(quant.fp8.e4m3(pl.w.bytes[at]))) * pl.global,
++                        .nvfp4 => blk: {
++                            const code: u4 = @truncate(pl.w.bytes[at / 2] >> @as(u3, @intCast((at % 2) * 4)));
++                            break :blk (@as(f32, @floatCast(quant.nvfp4.e2m1(code))) * @as(f32, @floatCast(quant.fp8.e4m3(s.bytes[id * (width / 16) + i / 16])))) * pl.global;
++                        },
++                    };
++                    value.* = quant.convert.bf16(decoded);
++                }
++            },
++        }
++    }
++};
++
+ /// B.upload finishes its host copy before returning. The owner drains all inference work before releasing buffers.
+ pub fn Placed(comptime B: type) type {
+     return struct {
+@@ -318,46 +404,54 @@ pub fn Placed(comptime B: type) type {
+             _ = try wo.validate(p);
+             try self.matrices.put(mem, try mem.dupe(u8, name), .{ .weight = weight, .scales = scale, .biases = biases, .params = p });
+         }
+-        /// The checkpoint's row is a lookup, not a projection: only the selected row is decoded and staged.
+-        pub fn lookup(self: *Self, name: []const u8, id: usize, out: []u16, problem: *cfg.Problem) !void {
++        pub fn prepareLookup(self: *Self, alloc: std.mem.Allocator, name: []const u8, width: usize, problem: *cfg.Problem) !LookupTable {
+             if (self.c.experts > 0 and std.mem.endsWith(u8, name, ".ngram_embedding")) {
++                if (self.c.ngram_parts == 0) return error.Qwen4MoeTableShardShape;
+                 const first = try self.tensor(name, "shard_0.weight");
+                 if (first.rank != 2 or first.shape[0] == 0) return error.Qwen4MoeTableShardShape;
+-                const shard_id = id / first.shape[0];
+-                if (shard_id >= self.c.ngram_parts) return error.Qwen4LookupShape;
+-                var buf: [96]u8 = undefined;
+-                const part = try self.tensor(name, try std.fmt.bufPrint(&buf, "shard_{d}.weight", .{shard_id}));
+-                if (part.rank != 2 or part.shape[0] != first.shape[0]) return error.Qwen4MoeTableShardShape;
+-                if (self.reader.stats.packed_ple == .q8_0) {
+-                    if (out.len % 32 != 0 or part.dtype != .u8) return error.Qwen4MoeTableShardShape;
+-                    const row_bytes = (out.len / 32) * 34;
+-                    if (part.shape[1] != row_bytes) return error.Qwen4MoeTableShardShape;
+-                    const start = try std.math.mul(usize, id % first.shape[0], row_bytes);
+-                    if (start > part.bytes.len or row_bytes > part.bytes.len - start) return error.Qwen4MoeTableShardShape;
+-                    return pack.decodeQ8_0Row(out, part.bytes[start..][0..row_bytes]);
++                const ple_fmt = self.reader.stats.packed_ple;
++                const row_bytes: usize = switch (ple_fmt) {
++                    .q8_0 => blk: {
++                        if (width % 32 != 0) return error.Qwen4MoeTableShardShape;
++                        break :blk (width / 32) * 34;
++                    },
++                    .bf16 => try std.math.mul(usize, width, 2),
++                    .scaled_fp8 => width,
++                };
++                const shards = try alloc.alloc(st.Tensor, self.c.ngram_parts);
++                errdefer alloc.free(shards);
++                for (0..self.c.ngram_parts) |sid| {
++                    var buf: [96]u8 = undefined;
++                    const part = try self.tensor(name, try std.fmt.bufPrint(&buf, "shard_{d}.weight", .{sid}));
++                    const expect_dt: st.DType = switch (ple_fmt) {
++                        .q8_0 => .u8,
++                        .bf16 => .bf16,
++                        .scaled_fp8 => .f8_e4m3,
++                    };
++                    const expect_cols = if (ple_fmt == .q8_0) row_bytes else width;
++                    if (part.rank != 2 or part.shape[0] != first.shape[0] or part.shape[1] != expect_cols or part.dtype != expect_dt)
++                        return error.Qwen4MoeTableShardShape;
++                    const need = try std.math.mul(usize, part.shape[0], row_bytes);
++                    if (part.bytes.len < need) return error.Qwen4MoeTableShardShape;
++                    shards[sid] = part;
+                 }
+-                if (part.shape[1] != out.len) return error.Qwen4MoeTableShardShape;
+-                const width = try std.math.mul(usize, out.len, part.dtype.size());
+-                const start = try std.math.mul(usize, id % first.shape[0], width);
+-                if (start > part.bytes.len or width > part.bytes.len - start) return error.Qwen4MoeTableShardShape;
+-                const row = part.bytes[start..][0..width];
+-                if (self.reader.stats.packed_ple == .bf16) {
+-                    if (part.dtype != .bf16) return error.Qwen4MoeTableShardShape;
+-                    for (out, 0..) |*v, i| v.* = std.mem.readInt(u16, row[i * 2 ..][0..2], .little);
+-                    return;
++                var scale: f32 = 1.0;
++                if (ple_fmt == .scaled_fp8) {
++                    scale = scalar(try self.tensor(name, "weight_scale"), 0);
++                    if (!std.math.isFinite(scale) or scale <= 0) return error.Qwen4ScaleStorage;
+                 }
+-                if (part.dtype != .f8_e4m3) return error.Qwen4MoeTableShardShape;
+-                const scale = scalar(try self.tensor(name, "weight_scale"), 0);
+-                if (!std.math.isFinite(scale) or scale <= 0) return error.Qwen4ScaleStorage;
+-                for (out, row) |*v, code|
+-                    v.* = quant.convert.bf16(@as(f32, @floatCast(quant.fp8.e4m3(code))) * scale);
+-                return;
++                return .{ .sharded = .{
++                    .shards = shards,
++                    .shard_rows = first.shape[0],
++                    .packed_ple = ple_fmt,
++                    .scale = scale,
++                    .width = width,
++                    .row_bytes = row_bytes,
++                } };
+             }
+             const w = try self.tensor(name, "weight");
+             if (w.rank != 2) return error.Qwen4LookupShape;
+-            if (id >= w.shape[0]) return error.TokenOutOfRange;
+             const recipe = schema.resolveRecipe(self.reader.header, name, try self.c.quant.of(name, problem));
+-            const width = out.len;
+             const stored_width = switch (recipe.format) {
+                 .bf16, .fp8, .fp8g => w.shape[1],
+                 .mlx4 => try std.math.mul(usize, w.shape[1], 8),
+@@ -366,46 +460,28 @@ pub fn Placed(comptime B: type) type {
+                 .exl3 => return error.Qwen4LookupShape,
+             };
+             if (width != stored_width) return error.Qwen4LookupShape;
+-            if (recipe.format == .bf16) {
+-                if (w.rank != 2 or w.shape[1] != width) return error.Qwen4LookupShape;
+-                for (out, 0..) |*v, i| v.* = std.mem.readInt(u16, w.bytes[2 * (id * width + i) ..][0..2], .little);
+-                return;
+-            }
+-            if (recipe.format == .fp8g) {
+-                if (w.dtype != .f8_e4m3) return error.Qwen4LookupShape;
+-                const si = try self.tensor(name, "weight_scale_inv");
+-                const kb = (width + 127) / 128;
+-                const rb = id / 128;
+-                for (out, 0..) |*value, i| {
+-                    const sc = scalar(si, rb * kb + (i / 128));
+-                    value.* = quant.convert.bf16(@as(f32, @floatCast(quant.fp8.e4m3(w.bytes[id * width + i]))) * sc);
+-                }
+-                return;
+-            }
+-            const bits: usize = if (recipe.format == .mlx4) 4 else 8;
+-            const s = if (recipe.format == .mlx4 or recipe.format == .mlx8) try self.tensor(name, "scales") else try self.tensor(name, "weight_scale");
++            if (recipe.format == .bf16 and w.shape[1] != width) return error.Qwen4LookupShape;
++            if (recipe.format == .fp8g and w.dtype != .f8_e4m3) return error.Qwen4LookupShape;
++            const s: ?st.Tensor = switch (recipe.format) {
++                .bf16 => null,
++                .fp8g => try self.tensor(name, "weight_scale_inv"),
++                .mlx4, .mlx8 => try self.tensor(name, "scales"),
++                .fp8, .nvfp4 => try self.tensor(name, "weight_scale"),
++                .exl3 => unreachable,
++            };
+             const b: ?st.Tensor = if (recipe.format == .mlx4 or recipe.format == .mlx8) try self.tensor(name, "biases") else null;
+             const global: f32 = if (recipe.format == .fp8 or recipe.format == .nvfp4) blk: {
+                 const t = try self.tensor(name, if (recipe.format == .fp8) "weight_scale" else "weight_scale_2");
+                 break :blk @bitCast(std.mem.readInt(u32, t.bytes[0..4], .little));
+             } else 1;
+-            for (out, 0..) |*value, i| {
+-                const at = id * width + i;
+-                const decoded: f32 = switch (recipe.format) {
+-                    .bf16, .fp8g, .exl3 => unreachable,
+-                    .mlx4, .mlx8 => blk: {
+-                        const code = (w.bytes[at * bits / 8] >> @as(u3, @intCast((at * bits) % 8))) & (if (bits == 4) @as(u8, 15) else 255);
+-                        const g = id * (width / recipe.group) + i / recipe.group;
+-                        break :blk @mulAdd(f32, @floatFromInt(code), scalar(s, g), scalar(b.?, g));
+-                    },
+-                    .fp8 => @as(f32, @floatCast(quant.fp8.e4m3(w.bytes[at]))) * global,
+-                    .nvfp4 => blk: {
+-                        const code: u4 = @truncate(w.bytes[at / 2] >> @as(u3, @intCast((at % 2) * 4)));
+-                        break :blk (@as(f32, @floatCast(quant.nvfp4.e2m1(code))) * @as(f32, @floatCast(quant.fp8.e4m3(s.bytes[id * (width / 16) + i / 16])))) * global;
+-                    },
+-                };
+-                value.* = quant.convert.bf16(decoded);
+-            }
++            return .{ .plain = .{ .w = w, .recipe = recipe, .s = s, .b = b, .global = global, .width = width } };
++        }
++
++        /// The checkpoint's row is a lookup, not a projection: only the selected row is decoded and staged.
++        pub fn lookup(self: *Self, name: []const u8, id: usize, out: []u16, problem: *cfg.Problem) !void {
++            var table = try self.prepareLookup(self.a, name, out.len, problem);
++            defer table.deinit(self.a);
++            try table.readRow(id, out);
+         }
+         pub fn close(self: *Self) !void {
+             try self.backend.drain();
+diff --git a/zig/src/families/qwen4/device_weights_test.zig b/zig/src/families/qwen4/device_weights_test.zig
+index 9a8b4a2f6..4f2605cbb 100644
+--- a/zig/src/families/qwen4/device_weights_test.zig
++++ b/zig/src/families/qwen4/device_weights_test.zig
+@@ -167,3 +167,135 @@ test "Qwen4 placement: original F32 convolution and norm storage survive exact p
+     const prepared = std.mem.bytesAsSlice(f32, model.layers[0].attention.norm.buffer);
+     for (raw, prepared) |v, actual| try std.testing.expectEqual(@as(f32, 1) + v, actual);
+ }
++
++test "EXP-027 host_ple.gatherRows over Placed.prepareLookup (>= 32 rows) never mutates checkpoint.used" {
++    var arena: std.heap.ArenaAllocator = .init(a);
++    defer arena.deinit();
++    const mem = arena.allocator();
++    var problem: cfg.Problem = .{};
++    var c = try cfg.parse(a, @embedFile("fixtures/tiny-dense.json"), &problem);
++    defer c.deinit();
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const path = try std.fmt.allocPrint(mem, ".zig-cache/tmp/{s}", .{tmp.sub_path});
++    try fixture.write(tmp, mem, &c, false);
++    var reader = try Reader.open(a, std.testing.io, path, &c, &problem);
++    defer reader.close();
++    var backend: Recording = .{};
++    var weights = try Placed(Recording).open(a, &backend, &reader, &c, std.math.maxInt(u64), &problem);
++    defer weights.close() catch unreachable;
++
++    const table_name = "model.layers.0.ple.ple_embedding.ngram_embedding";
++    const width: usize = 4;
++    const count: usize = 48;
++    var table = try weights.prepareLookup(a, table_name, width, &problem);
++    defer table.deinit(a);
++    const used_before = reader.checkpoint.used.count();
++    var ids: [count]usize = undefined;
++    for (&ids, 0..) |*id, i| id.* = i % 16;
++    const out = try a.alloc(u16, count * width);
++    defer a.free(out);
++    const Ctx = struct { tbl: *const @import("device_weights.zig").LookupTable, ids: []const usize };
++    const worker = struct {
++        fn run(ctx: Ctx, idx: usize, dst: []u16) !void {
++            try ctx.tbl.readRow(ctx.ids[idx], dst);
++        }
++    }.run;
++    try @import("host_ple.zig").gatherRows(Ctx, .{ .tbl = &table, .ids = &ids }, worker, count, width, out, 16);
++    try std.testing.expectEqual(used_before, reader.checkpoint.used.count());
++
++    var serial: [width]u16 = undefined;
++    for (ids, 0..) |id, i| {
++        try weights.lookup(table_name, id, &serial, &problem);
++        try std.testing.expectEqualSlices(u16, &serial, out[i * width ..][0..width]);
++    }
++}
++
++test "EXP-027 host_ple.gatherRows over sharded scaled_fp8 Placed.prepareLookup (>= 32 rows) never mutates checkpoint.used" {
++    const quant_core = @import("core").quant;
++    const checkpoint_mod = @import("core").checkpoint;
++    const alloc = a;
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    const io = std.testing.io;
++    const dir = try tmp.dir.realPathFileAlloc(io, ".", alloc);
++    defer alloc.free(dir);
++
++    var s0: [16 * 8]u8 = undefined;
++    var s1: [16 * 8]u8 = undefined;
++    for (&s0, 0..) |*b, i| b.* = if (i % 2 == 0) 0x38 else 0x40;
++    for (&s1, 0..) |*b, i| b.* = if (i % 3 == 0) 0x38 else 0xb8;
++    const scale_bf16 = quant_core.convert.bf16(0.5);
++    var scale_bytes: [2]u8 = undefined;
++    std.mem.writeInt(u16, &scale_bytes, scale_bf16, .little);
++
++    const k0 = "model.layers.0.ple.ple_embedding.ngram_embedding.shard_0.weight";
++    const k1 = "model.layers.0.ple.ple_embedding.ngram_embedding.shard_1.weight";
++    const ks = "model.layers.0.ple.ple_embedding.ngram_embedding.weight_scale";
++    const hdr = try std.fmt.allocPrint(
++        alloc,
++        "{{\"{s}\":{{\"dtype\":\"F8_E4M3\",\"shape\":[16,8],\"data_offsets\":[0,128]}},\"{s}\":{{\"dtype\":\"F8_E4M3\",\"shape\":[16,8],\"data_offsets\":[128,256]}},\"{s}\":{{\"dtype\":\"BF16\",\"shape\":[1],\"data_offsets\":[256,258]}}}}",
++        .{ k0, k1, ks },
++    );
++    defer alloc.free(hdr);
++    const sf_bytes = try alloc.alloc(u8, 8 + hdr.len + 258);
++    defer alloc.free(sf_bytes);
++    std.mem.writeInt(u64, sf_bytes[0..8], hdr.len, .little);
++    @memcpy(sf_bytes[8..][0..hdr.len], hdr);
++    @memcpy(sf_bytes[8 + hdr.len ..][0..128], &s0);
++    @memcpy(sf_bytes[8 + hdr.len + 128 ..][0..128], &s1);
++    @memcpy(sf_bytes[8 + hdr.len + 256 ..][0..2], &scale_bytes);
++    try tmp.dir.writeFile(io, .{ .sub_path = "model.safetensors", .data = sf_bytes });
++
++    var ckpt = try checkpoint_mod.Checkpoint.openModel(alloc, io, dir);
++    var header: @import("core").safetensors.Header = .empty;
++    defer header.deinit(alloc);
++    var it = ckpt.files.items[0].names.iterator();
++    while (it.next()) |e| try header.put(alloc, e.key_ptr.*, e.value_ptr.*);
++
++    var p_dummy: cfg.Problem = .{};
++    var c = try cfg.parse(alloc, @embedFile("fixtures/tiny-dense.json"), &p_dummy);
++    defer c.deinit();
++    c.experts = 4;
++    c.ngram_parts = 2;
++
++    var reader: Reader = .{
++        .a = alloc,
++        .checkpoint = ckpt,
++        .header = header,
++        .namespace = .causal,
++        .stats = .{ .packed_ple = .scaled_fp8 },
++    };
++    defer reader.checkpoint.close();
++    var backend: Recording = .{};
++    var weights: Placed(Recording) = .{
++        .a = alloc,
++        .storage = .init(alloc),
++        .backend = &backend,
++        .reader = &reader,
++        .c = &c,
++    };
++    defer weights.storage.deinit();
++
++    const tbl_name = "model.layers.0.ple.ple_embedding.ngram_embedding";
++    var table = try weights.prepareLookup(alloc, tbl_name, 8, &p_dummy);
++    defer table.deinit(alloc);
++    const used_before = reader.checkpoint.used.count();
++    var ids: [48]usize = undefined;
++    for (&ids, 0..) |*id, i| id.* = i % 32;
++    var out: [48 * 8]u16 = undefined;
++    const Ctx = struct { tbl: *const @import("device_weights.zig").LookupTable, ids: []const usize };
++    const worker = struct {
++        fn run(ctx: Ctx, row_idx: usize, dst: []u16) !void {
++            try ctx.tbl.readRow(ctx.ids[row_idx], dst);
++        }
++    }.run;
++    try @import("host_ple.zig").gatherRows(Ctx, .{ .tbl = &table, .ids = &ids }, worker, 48, 8, &out, 16);
++    try std.testing.expectEqual(used_before, reader.checkpoint.used.count());
++
++    var serial: [8]u16 = undefined;
++    for (ids, 0..) |id, i| {
++        try weights.lookup(tbl_name, id, &serial, &p_dummy);
++        try std.testing.expectEqualSlices(u16, &serial, out[i * 8 ..][0..8]);
++    }
++}
+diff --git a/zig/src/families/qwen4/gpu_ops.zig b/zig/src/families/qwen4/gpu_ops.zig
+index 9fb4aeeb9..54eca11eb 100644
+--- a/zig/src/families/qwen4/gpu_ops.zig
++++ b/zig/src/families/qwen4/gpu_ops.zig
+@@ -247,8 +247,6 @@ pub fn Ops(comptime G: type) type {
+             const c = o.model.c;
+             const heads = (c.ngram - 1) * c.ngram_heads;
+             const width = c.ple_dim / heads;
+-            const ids = try o.host.alloc(usize, heads);
+-            defer o.host.free(ids);
+             const tail = try o.host.alloc(u32, c.ngram - 1);
+             defer o.host.free(tail);
+             @memset(tail, @intCast(c.ple_eos));
+@@ -262,14 +260,16 @@ pub fn Ops(comptime G: type) type {
+             const total = tokens.len * heads;
+             const stage = try o.host.alloc(u16, total * width);
+             defer o.host.free(stage);
+-            const Ctx = struct { wts: @TypeOf(o.model.weights), table: []const u8, ids: []const usize, prob: *cfg.Problem };
++            var table = try o.model.weights.prepareLookup(o.host, w.table, width, o.problem);
++            defer table.deinit(o.host);
++            const Ctx = struct { table: *const @import("device_weights.zig").LookupTable, ids: []const usize };
+             const worker = struct {
+                 fn run(ctx: Ctx, idx: usize, dst: []u16) !void {
+-                    try ctx.wts.lookup(ctx.table, ctx.ids[idx], dst, ctx.prob);
++                    try ctx.table.readRow(ctx.ids[idx], dst);
+                 }
+             }.run;
+             const cores = if (comptime @hasDecl(G, "pleCores")) o.gpu.pleCores() else 16;
+-            try @import("host_ple.zig").gatherRows(Ctx, .{ .wts = o.model.weights, .table = w.table, .ids = all_ids, .prob = o.problem }, worker, total, width, stage, cores);
++            try @import("host_ple.zig").gatherRows(Ctx, .{ .table = &table, .ids = all_ids }, worker, total, width, stage, cores);
+             for (tokens, 0..) |_, r| {
+                 const row_slice = stage[r * c.ple_dim ..][0..c.ple_dim];
+                 try o.scratch.backend.write(embedding.buffer, embedding.offset + (r + offset) * c.ple_dim * 2, std.mem.sliceAsBytes(row_slice));
+diff --git a/zig/src/families/qwen4/host_ple.zig b/zig/src/families/qwen4/host_ple.zig
+index c4e1ef1a8..2e764fc73 100644
+--- a/zig/src/families/qwen4/host_ple.zig
++++ b/zig/src/families/qwen4/host_ple.zig
+@@ -1,19 +1,5 @@
+-//! EXP-027 host-RAM PLE parallel gather across up to 16 physical cores + Linux hugepage advisory, 0 GiB GPU VRAM.
++//! EXP-027 host-RAM PLE parallel gather across up to 16 physical cores, 0 GiB GPU VRAM.
+ const std = @import("std");
+-const builtin = @import("builtin");
+-
+-/// Allocate host buffer with MADV_HUGEPAGE advisory on Linux when large, falling back cleanly to allocator.
+-pub fn allocHostTable(a: std.mem.Allocator, bytes: usize) ![]align(std.heap.page_size_min) u8 {
+-    const buf = try a.alignedAlloc(u8, .fromByteUnits(std.heap.page_size_min), bytes);
+-    if (comptime builtin.os.tag == .linux) {
+-        if (bytes >= 2 * 1024 * 1024) {
+-            const addr = @intFromPtr(buf.ptr) & ~(@as(usize, std.heap.page_size_min) - 1);
+-            const len = bytes + (@intFromPtr(buf.ptr) - addr);
+-            _ = std.os.linux.madvise(@ptrFromInt(addr), len, std.os.linux.MADV.HUGEPAGE);
+-        }
+-    }
+-    return buf;
+-}
+ 
+ /// Parallelize large prompt PLE lookups across up to `max_cores` (TF_QWEN4_PLE_CORES, default 16) worker threads.
+ pub fn gatherRows(
+diff --git a/zig/src/families/qwen4/quant.zig b/zig/src/families/qwen4/quant.zig
+index 0cb5f068c..55e887e4e 100644
+--- a/zig/src/families/qwen4/quant.zig
++++ b/zig/src/families/qwen4/quant.zig
+@@ -29,6 +29,7 @@ pub const Config = struct {
+         if (c.mode == .bf16) return .{};
+         const wanted = keys.canonical(name);
+         if (c.mode == .hf_fp8) {
++            if (isControlTensor(wanted) or try isExcluded(c.block, wanted, p)) return .{};
+             if (c.block.get("quantized_layers")) |ql| {
+                 const layers = try f.object(ql, "quantized_layers", p);
+                 if (try findLayer(layers, wanted, p)) |recipe| return recipe;
+@@ -40,26 +41,33 @@ pub const Config = struct {
+         else
+             c.block;
+         if (c.mode == .exl3) {
++            if (isControlTensor(wanted) or try isExcluded(c.block, wanted, p)) return .{};
+             if (c.block.get("quantized_layers") != null) {
+                 if (try findLayer(block, wanted, p)) |recipe| return recipe;
+             }
+-            if (isControlTensor(wanted) or try isExcluded(c.block, wanted, p)) return .{};
+             if (std.mem.endsWith(u8, wanted, "lm_head") and c.head_bits > 0) {
++                if (c.head_bits == 16) return .{};
+                 if (c.head_bits == 8) return .{ .format = .fp8g, .group = 128 };
+                 return .{ .format = .exl3, .bits = c.head_bits };
+             }
++            if (std.mem.eql(u8, wanted, "embed_tokens") or std.mem.endsWith(u8, wanted, ".embed_tokens")) return .{};
+             if (std.mem.indexOf(u8, wanted, "linear_attn.in_proj_qkv") != null or
+                 std.mem.indexOf(u8, wanted, "linear_attn.in_proj_z") != null or
+                 std.mem.indexOf(u8, wanted, "linear_attn.out_proj") != null)
+             {
++                if (c.gdn_bits == 16) return .{};
+                 if (c.gdn_bits == 4) return .{ .format = .nvfp4, .group = 16 };
+                 if (c.gdn_bits == 8) return .{ .format = .fp8g, .group = 128 };
+                 if (c.gdn_bits > 0) return .{ .format = .exl3, .bits = c.gdn_bits };
+             }
++            if (c.dense_bits == 16) return .{};
+             if (c.dense_bits == 8) return .{ .format = .fp8g, .group = 128 };
+             if (c.dense_bits > 0) return .{ .format = .exl3, .bits = c.dense_bits };
+             return c.default;
+         }
++        if (c.mode == .modelopt and c.block.get("quantized_layers") != null) {
++            if (isControlTensor(wanted) or try isExcluded(c.block, wanted, p)) return .{};
++        }
+         var it = block.iterator();
+         var found: ?Recipe = null;
+         while (it.next()) |e| {
+@@ -91,7 +99,8 @@ fn findLayer(block: f.Object, wanted: []const u8, p: *f.Problem) !?Recipe {
+     return found;
+ }
+ 
+-fn isControlTensor(wanted: []const u8) bool {
++pub fn isControlTensor(wanted: []const u8) bool {
++    if (std.mem.startsWith(u8, wanted, "mtp.")) return true;
+     for ([_][]const u8{ ".in_proj_a", ".in_proj_b", ".mlp.gate", ".shared_expert_gate", ".block_inject_weight", ".input_mix_weight_down", ".input_mix_weight_up" }) |suf| {
+         if (std.mem.endsWith(u8, wanted, suf)) return true;
+     }
+@@ -180,22 +189,49 @@ pub fn parse(root: f.Object, text: f.Object, p: *f.Problem) !Config {
+     return .{ .block = o, .mode = .modelopt, .default = try modelopt(o, p) };
+ }
+ 
++fn parseExl3Bits(o: f.Object, field: []const u8, p: *f.Problem) !u8 {
++    const v = try f.natural(o, field, 0, p);
++    if (v == 0 or (v >= 2 and v <= 8) or v == 16) return @intCast(v);
++    return p.reject(field);
++}
++
++fn checkWordIn(v: std.json.Value, field: []const u8, allowed: []const []const u8, p: *f.Problem) !void {
++    if (v == .null) return;
++    for (allowed) |w| if (f.word(v, w)) return;
++    return p.reject(field);
++}
++
+ fn exl3Config(o: f.Object, p: *f.Problem) !Config {
+     try f.known(o, &.{
+         "quant_method",        "bits",              "expert_bpw",        "head_bits",
+-        "dense_bits",          "gdn_bits",          "codebook",          "out_scales",
+-        "shared_gu_in",        "quantized_layers",  "modules_to_not_convert", "modules_to_convert",
+-        "exclude_modules",     "ignore",            "per_layer",         "kv_cache_quant_algo",
+-        "activation_quantization", "activation_quant_algo", "weight_block_size", "activation_scheme",
++        "dense_bits",          "gdn_bits",          "dense_format",      "ple_format",
++        "layer_bits",          "codebook",          "out_scales",        "shared_gu_in",
++        "quantized_layers",    "modules_to_not_convert", "modules_to_convert", "exclude_modules",
++        "ignore",              "per_layer",         "kv_cache_quant_algo", "activation_quantization",
++        "activation_quant_algo", "weight_block_size", "activation_scheme",
+     }, p);
++    if (o.get("dense_format")) |v| try checkWordIn(v, "dense_format", &.{ "bf16", "fp8", "fp8g", "nvfp4", "exl3" }, p);
++    if (o.get("ple_format")) |v| try checkWordIn(v, "ple_format", &.{ "f8_e4m3", "scaled_fp8", "bf16", "q8_0" }, p);
++    if (o.get("layer_bits")) |lb| if (lb != .null) {
++        const layers = try f.object(lb, "layer_bits", p);
++        var it = layers.iterator();
++        while (it.next()) |e| {
++            const spec = try f.object(e.value_ptr.*, e.key_ptr.*, p);
++            try f.known(spec, &.{ "gate", "up", "down" }, p);
++            for ([_][]const u8{ "gate", "up", "down" }) |proj| if (spec.get(proj) != null) {
++                const bits = try f.int(spec, proj, p);
++                if (bits < 2 or bits > 8) return p.reject(proj);
++            };
++        }
++    };
+     if (o.get("quantized_layers")) |ql| {
+         const layers = try f.object(ql, "quantized_layers", p);
+         var it = layers.iterator();
+         while (it.next()) |e| _ = try perModule(try f.object(e.value_ptr.*, e.key_ptr.*, p), p);
+     }
+-    const head_bits: u8 = @intCast(@min(try f.natural(o, "head_bits", 0, p), 8));
+-    const dense_bits: u8 = @intCast(@min(try f.natural(o, "dense_bits", 0, p), 8));
+-    const gdn_bits: u8 = @intCast(@min(try f.natural(o, "gdn_bits", 0, p), 8));
++    const head_bits = try parseExl3Bits(o, "head_bits", p);
++    const dense_bits = try parseExl3Bits(o, "dense_bits", p);
++    const gdn_bits = try parseExl3Bits(o, "gdn_bits", p);
+     const shared_gu_in = if (o.get("shared_gu_in")) |v| (if (v == .bool) v.bool else return p.reject("shared_gu_in")) else false;
+     return .{ .block = o, .mode = .exl3, .head_bits = head_bits, .dense_bits = dense_bits, .gdn_bits = gdn_bits, .shared_gu_in = shared_gu_in };
+ }
+diff --git a/zig/src/families/qwen4/quant_mixed_test.zig b/zig/src/families/qwen4/quant_mixed_test.zig
+index 69756c512..a55bd73e8 100644
+--- a/zig/src/families/qwen4/quant_mixed_test.zig
++++ b/zig/src/families/qwen4/quant_mixed_test.zig
+@@ -212,3 +212,66 @@ test "Qwen4 PR #33685 / C11 / C15: control tensors stay protected from low-bit q
+     try std.testing.expect(!pack.isProtectedDense("model.language_model.layers.0.mlp.shared_expert.gate_proj", 2048));
+     try std.testing.expect(!pack.isProtectedDense("model.language_model.layers.3.self_attn.q_proj", 2048));
+ }
++
++test "Qwen4 quant: EXL3-3090-v1 schema (head_bits=16, dense_format, ple_format, layer_bits) and embed_tokens exemption" {
++    const a = std.testing.allocator;
++    var p: cfg.Problem = .{};
++    const json =
++        \\{"quantization_config":{"quant_method":"exl3","codebook":"mcg","shared_gu_in":true,"out_scales":"always","bits":2.6333,"expert_bpw":2.6333,"head_bits":16,"dense_bits":8,"dense_format":"bf16","ple_format":"f8_e4m3","layer_bits":{"0":{"gate":3,"up":3,"down":4},"39":{"gate":3,"up":3,"down":4}}}}
++    ;
++    var doc = try std.json.parseFromSlice(std.json.Value, a, json, .{});
++    defer doc.deinit();
++    const q = try quant.parse(doc.value.object, doc.value.object, &p);
++    try std.testing.expectEqual(quant.Format.bf16, (try q.of("lm_head", &p)).format);
++    try std.testing.expectEqual(quant.Format.bf16, (try q.of("model.language_model.embed_tokens", &p)).format);
++    try std.testing.expectEqual(quant.Format.fp8g, (try q.of("model.language_model.layers.3.self_attn.q_proj", &p)).format);
++
++    const bad_bits = "{\"quantization_config\":{\"quant_method\":\"exl3\",\"head_bits\":17}}";
++    var bad_doc = try std.json.parseFromSlice(std.json.Value, a, bad_bits, .{});
++    defer bad_doc.deinit();
++    try std.testing.expectError(error.UnsupportedQwen4, quant.parse(bad_doc.value.object, bad_doc.value.object, &p));
++
++    const bad_layer = "{\"quantization_config\":{\"quant_method\":\"exl3\",\"layer_bits\":{\"0\":{\"gate\":9}}}}";
++    var bad_ldoc = try std.json.parseFromSlice(std.json.Value, a, bad_layer, .{});
++    defer bad_ldoc.deinit();
++    try std.testing.expectError(error.UnsupportedQwen4, quant.parse(bad_ldoc.value.object, bad_ldoc.value.object, &p));
++}
++
++test "Qwen4 Probe 2C: quantized_layers and resolveRecipe cannot bypass control-tensor firewall" {
++    const a = std.testing.allocator;
++    var p: cfg.Problem = .{};
++    const ctrls = [_][]const u8{
++        "model.layers.0.mlp.gate",
++        "model.layers.0.linear_attn.in_proj_a",
++        "model.layers.3.self_attn.indexer.index_qk_proj",
++        "model.layers.1.ple.key_proj",
++        "mtp.layers.0.self_attn.q_proj",
++    };
++    const configs = [_][]const u8{
++        \\{"quantization_config":{"quant_method":"exl3","bits":3,"quantized_layers":{"model.layers.0.mlp.gate":{"quant_algo":"NVFP4","group_size":16},"model.layers.0.linear_attn.in_proj_a":{"quant_algo":"EXL3","bits":4},"model.layers.3.self_attn.indexer.index_qk_proj":{"quant_algo":"FP8G"},"model.layers.1.ple.key_proj":{"quant_algo":"FP8"},"mtp.layers.0.self_attn.q_proj":{"quant_algo":"FP8"},"model.layers.3.self_attn.q_proj":{"quant_algo":"FP8G"}}}}
++        ,
++        \\{"quantization_config":{"quant_method":"fp8","activation_scheme":"dynamic","weight_block_size":[128,128],"quantized_layers":{"model.layers.0.mlp.gate":{"quant_algo":"NVFP4","group_size":16},"model.layers.0.linear_attn.in_proj_a":{"quant_algo":"FP8G"},"model.layers.3.self_attn.indexer.index_qk_proj":{"quant_algo":"FP8G"},"model.layers.1.ple.key_proj":{"quant_algo":"FP8"},"mtp.layers.0.self_attn.q_proj":{"quant_algo":"FP8"},"model.layers.3.self_attn.q_proj":{"quant_algo":"FP8G"}}}}
++        ,
++        \\{"quantization_config":{"quant_method":"modelopt","quant_algo":"MIXED_PRECISION","quantized_layers":{"model.layers.0.mlp.gate":{"quant_algo":"NVFP4","group_size":16},"model.layers.0.linear_attn.in_proj_a":{"quant_algo":"EXL3","bits":4},"model.layers.3.self_attn.indexer.index_qk_proj":{"quant_algo":"FP8G"},"model.layers.1.ple.key_proj":{"quant_algo":"FP8"},"mtp.layers.0.self_attn.q_proj":{"quant_algo":"FP8"},"model.layers.3.self_attn.q_proj":{"quant_algo":"FP8G"}}}}
++    };
++    for (configs) |json| {
++        var doc = try std.json.parseFromSlice(std.json.Value, a, json, .{});
++        defer doc.deinit();
++        const q = try quant.parse(doc.value.object, doc.value.object, &p);
++        for (ctrls) |ctrl| try std.testing.expectEqual(quant.Format.bf16, (try q.of(ctrl, &p)).format);
++        try std.testing.expectEqual(quant.Format.fp8g, (try q.of("model.layers.3.self_attn.q_proj", &p)).format);
++    }
++
++    var map: st.Header = .empty;
++    defer map.deinit(a);
++    try map.put(a, "model.layers.0.mlp.gate.weight_scale_2", .{ .dtype = .f32, .rank = 1, .shape = .{ 1, 1, 1, 1, 1 }, .begin = 0, .end = 0 });
++    try map.put(a, "model.layers.0.linear_attn.in_proj_a.trellis", .{ .dtype = .i16, .rank = 3, .shape = .{ 16, 16, 24, 1, 1 }, .begin = 0, .end = 0 });
++    try map.put(a, "model.layers.3.self_attn.indexer.index_qk_proj.weight_scale_inv", .{ .dtype = .f32, .rank = 2, .shape = .{ 1, 1, 1, 1, 1 }, .begin = 0, .end = 0 });
++    try map.put(a, "model.layers.1.ple.key_proj.weight", .{ .dtype = .f8_e4m3, .rank = 2, .shape = .{ 128, 128, 1, 1, 1 }, .begin = 0, .end = 0 });
++    try map.put(a, "model.layers.1.ple.key_proj.weight_scale", .{ .dtype = .f32, .rank = 1, .shape = .{ 1, 1, 1, 1, 1 }, .begin = 0, .end = 0 });
++    try map.put(a, "mtp.layers.0.self_attn.q_proj.weight_scale_inv", .{ .dtype = .f32, .rank = 2, .shape = .{ 1, 1, 1, 1, 1 }, .begin = 0, .end = 0 });
++    try map.put(a, "model.layers.3.self_attn.q_proj.weight_scale_inv", .{ .dtype = .f32, .rank = 2, .shape = .{ 1, 1, 1, 1, 1 }, .begin = 0, .end = 0 });
++    for (ctrls) |ctrl| try std.testing.expectEqual(quant.Format.bf16, weights.resolveRecipe(map, ctrl, .{}).format);
++    try std.testing.expectEqual(quant.Format.fp8g, weights.resolveRecipe(map, "model.layers.3.self_attn.q_proj", .{}).format);
++    try std.testing.expectEqual(@as(usize, 13312), try moe_quant.fp8PlanBytes(128, 256));
++}
+diff --git a/zig/src/families/qwen4/weights.zig b/zig/src/families/qwen4/weights.zig
+index 95810f4c2..d481b9936 100644
+--- a/zig/src/families/qwen4/weights.zig
++++ b/zig/src/families/qwen4/weights.zig
+@@ -2,6 +2,7 @@
+ const std = @import("std");
+ const cfg = @import("config.zig");
+ const quant = @import("quant.zig");
++const keys = @import("core").quant.keys;
+ const st = @import("core").safetensors;
+ const ngram = @import("hybrid_ngram");
+ pub const Namespace = enum {
+@@ -36,6 +37,7 @@ const mcg_magic: u32 = 0xCBAC1FED;
+ /// Resolve stored safetensors format when a mixed-precision checkpoint omits explicit per-module overrides.
+ pub fn resolveRecipe(map: st.Header, name: []const u8, base: quant.Recipe) quant.Recipe {
+     if (base.format == .mlx4 or base.format == .mlx8) return base;
++    if (base.format == .bf16 and quant.isControlTensor(keys.canonical(name))) return base;
+     var b: [320]u8 = undefined;
+     if (map.contains(std.fmt.bufPrint(&b, "{s}.trellis", .{name}) catch return base)) return .{ .format = .exl3, .bits = base.bits };
+     if (map.contains(std.fmt.bufPrint(&b, "{s}.weight_scale_2", .{name}) catch return base)) return .{ .format = .nvfp4, .group = 16 };
+diff --git a/zig/src/native/qwen4_cuda.zig b/zig/src/native/qwen4_cuda.zig
+index a7d39db0c..507922cd0 100644
+--- a/zig/src/native/qwen4_cuda.zig
++++ b/zig/src/native/qwen4_cuda.zig
+@@ -30,6 +30,7 @@ const P = struct {
+         const stream = try C.Stream.init(&p.driver, true);
+         p.storage = .{ .driver = &p.driver, .context = &p.context, .stream = stream };
+         p.runtime = try readRuntimeOptions(env);
++        if (p.runtime.mtp) return error.Qwen4MtpUnsupported;
+         return p;
+     }
+     fn readRuntimeOptions(env: anytype) !F.native_admission.RuntimeOptions {
+@@ -125,6 +126,10 @@ pub fn open(a: std.mem.Allocator, gpa: std.mem.Allocator, io: std.Io, o: Api.Ope
+         problem.* = "Qwen4 uses embedded native images: unset TENSORFOLD_CUDA_KERNELS or set native";
+         return null;
+     };
++    if (try settings.read(bool, "TF_QWEN4_MTP", false)) {
++        problem.* = "TF_QWEN4_MTP=1 is not supported yet on Qwen4 CUDA (mtp.* tensors are skipped)";
++        return null;
++    }
+     var p: F.Problem = .{};
+     return Native.open(gpa, io, o, &p) catch |err| {
+         problem.* = try std.fmt.allocPrint(a, "Qwen4 CUDA refused {s}: {s}", .{ if (p.name().len > 0) p.name() else "native load", @errorName(err) });
+-- 
+2.43.0
+

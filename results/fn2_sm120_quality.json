@@ -1,0 +1,85 @@
+{
+  "headline_1x_c1": {
+    "c1_256_tok_s": 282.12,
+    "c1_1024_tok_s": 300.14,
+    "c1_sha_256": "efed6c0bdc46",
+    "c1_sha_1024": "a3db978785ba"
+  },
+  "image": "tensorfold-qwen4:fn-sm120-r2",
+  "commit": "a6d86e3bb6a9a55d41353391a1fe3bed2639f096",
+  "eval_suite": {
+    "cold_p02_ok": true,
+    "math_ok": 10,
+    "math_total": 10,
+    "math_acc": 100.0,
+    "code_ok": 5,
+    "code_total": 5,
+    "code_pass1": 100.0,
+    "hard20_ok": 19,
+    "hard20_total": 20,
+    "hard20_acc": 95.0,
+    "hard20_math_ok": 12,
+    "hard20_code_ok": 7,
+    "hard20_failed_ids": [
+      "C6_lru_ttl_cache"
+    ]
+  },
+  "exact_parity": {
+    "flips": 0,
+    "checks": "6/6 R1_vs_R2 (incl. p6_pad3072 pt=2592) + 2/2 plain_vs_draft + 1/1 warm_pad3072 + 4/4 s4_parallel",
+    "prompts": {
+      "p1_math": {
+        "prompt_tokens": 43,
+        "sha256_r1": "799d3dc53bb36e35",
+        "sha256_r2": "799d3dc53bb36e35",
+        "equal": true
+      },
+      "p2_code": {
+        "prompt_tokens": 36,
+        "sha256_r1": "e25583c72a8583ed",
+        "sha256_r2": "e25583c72a8583ed",
+        "equal": true
+      },
+      "p3_reason": {
+        "prompt_tokens": 55,
+        "sha256_r1": "a4c1611326df2f78",
+        "sha256_r2": "a4c1611326df2f78",
+        "equal": true
+      },
+      "p4_json": {
+        "prompt_tokens": 50,
+        "sha256_r1": "7bc29817c53413ce",
+        "sha256_r2": "7bc29817c53413ce",
+        "equal": true
+      },
+      "p5_story": {
+        "prompt_tokens": 37,
+        "sha256_r1": "efef8b480c2e0455",
+        "sha256_r2": "efef8b480c2e0455",
+        "equal": true
+      },
+      "p6_pad3072": {
+        "prompt_tokens": 2592,
+        "sha256_r1": "e08de2656532c105",
+        "sha256_r2": "e08de2656532c105",
+        "equal": true
+      }
+    }
+  },
+  "needles": {
+    "n135k_found": true,
+    "n256k_found": true,
+    "n980k_found": true,
+    "n980k_prompt_tokens": 982038,
+    "n980k_prefill_tok_s": 6607.71,
+    "n980k_decode_tok_s": 71.62
+  },
+  "hygiene_and_safety_gates": {
+    "ptxas_7sm_spills": "0/0/0 B stack/spills on flashnext_attn.cu, fp8_experts.cu, fn_gdn_fused_late, fn_gdn_fused_sv2, fn_head_rerank_top64, fn_ple_gather_fp8 across all 7 SMs (sm_80..sm_121a); byte-identical sm_100..sm_121a cubins",
+    "rope_accuracy": "0 bit mismatches across 33,554,432 RoPE pairs (pos=0..1048576, i=0..31) + 256K large-float sweep",
+    "compute_sanitizer_memcheck": "0 CUDA errors under HEAD_FP8=1 HEAD_RERANK=1 on BOTH single-prompt chat AND concurrent --parallel 4 serve",
+    "zig_host_tests": "5/5 suites PASS (batch, dflash, window, warm, draw) + batch -Doptimize=ReleaseFast PASS + cuda_ple_ahead.zig 8/8 (-Odebug & -OReleaseFast) PASS",
+    "python_receipt_tests": "27/27 PASS",
+    "static_gates": "env_names.py 0 problems (867 vars); pr_check.py 0 errors (lean 153 vs 173, 0 new)"
+  }
+}

@@ -1,6 +1,7 @@
 __pycache__/
 *.py[cod]
 .DS_Store
+.pytest_cache/
 *.pt
 *.safetensors
 *.gguf
@@ -14,3 +15,4 @@ zig-out/
 .venv/
 venv/
 *.log.tmp
+docs/redstapler_reply_target.md

@@ -1,0 +1,575 @@
+From ef409d3bcf971ac951a2f08d1388e43542116c1e Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 05:36:44 +0000
+Subject: [PATCH 1/7] flashnext(tb1-a): eliminate fn_hc_writeback_norm_moe
+ spill, relax HC fusion n>=1, add dense_mix8_clean
+
+Eliminate 8B/8B/4B register spills in fn_hc_writeback_norm_moe across sm_80..sm_121a
+by packing bf16-rounded hv values as uint32_t pairs, fix fn_hc_upmix* acc[4][4]->acc[2][4]
+stack frames, add fn_hc_dense_mix8_clean skipping unused XSM reductions for native paths,
+and relax cuda_batch_hc.zig fuses() from n>=64 to n>=1 (dims == wt.dims).
+
+Attribution: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab).
+---
+ zig/kernels/cuda/flashnext_hc.cu             |  41 ++---
+ zig/kernels/cuda/flashnext_hc_dense.cuh      |  17 ++
+ zig/src/families/flashnext/cuda_batch_hc.zig |   6 +-
+ zig/src/families/flashnext/cuda_glue.zig     | 144 ++-------------
+ zig/src/families/flashnext/cuda_glue_hc.zig  | 180 +++++++++++++++++++
+ 5 files changed, 241 insertions(+), 147 deletions(-)
+ create mode 100644 zig/src/families/flashnext/cuda_glue_hc.zig
+
+diff --git a/zig/kernels/cuda/flashnext_hc.cu b/zig/kernels/cuda/flashnext_hc.cu
+index 0986845de..31b35b28c 100644
+--- a/zig/kernels/cuda/flashnext_hc.cu
++++ b/zig/kernels/cuda/flashnext_hc.cu
+@@ -125,7 +125,7 @@ __device__ __forceinline__ void hc_writeback_norm(const __nv_bfloat16* H, __nv_b
+     __shared__ float red[NC][8][S];
+     __shared__ float rinv[S];
+     const int r = blockIdx.x, warp = threadIdx.x >> 5;
+-    float hv[NC][S];
++    uint32_t hv[NC][S / 2] = {};
+ #pragma unroll
+     for (int c = 0; c < NC; ++c) {
+         const int d = c * 256 + threadIdx.x;
+@@ -150,7 +150,8 @@ __device__ __forceinline__ void hc_writeback_norm(const __nv_bfloat16* H, __nv_b
+                 v = rbf(__fmaf_rn(branch, bf(INJ[r * S + s]), v));
+                 HOUT[at] = __float2bfloat16_rn(v);
+             }
+-            hv[c][s] = v;
++            const uint32_t bits = static_cast<uint32_t>(__bfloat16_as_ushort(__float2bfloat16_rn(v)));
++            hv[c][s >> 1] |= bits << ((s & 1) * 16);
+             const float ss = warp_sum(__fmul_rn(v, v));
+             if ((threadIdx.x & 31) == 0) red[c][warp][s] = ss;
+         }
+@@ -172,8 +173,10 @@ __device__ __forceinline__ void hc_writeback_norm(const __nv_bfloat16* H, __nv_b
+ #pragma unroll
+         for (int s = 0; s < S; ++s) {
+             const int col = s * D + c * 256 + threadIdx.x;
++            const unsigned short bits = static_cast<unsigned short>((hv[c][s >> 1] >> ((s & 1) * 16)) & 0xFFFFu);
++            const float v = __bfloat162float(__ushort_as_bfloat16(bits));
+             NORM[static_cast<long long>(r) * S * D + col] =
+-                __float2bfloat16_rn(__fmul_rn(__fmul_rn(hv[c][s], rinv[s]), SCALE[col]));
++                __float2bfloat16_rn(__fmul_rn(__fmul_rn(v, rinv[s]), SCALE[col]));
+         }
+ }
+ 
+@@ -364,7 +367,7 @@ extern "C" __global__ void __launch_bounds__(256) fn_hc_upmix(const __nv_bfloat1
+     const int st = warp >> 1;
+     const int row0 = st * D + j * 32;
+     const int q0 = 2 * (warp & 1);  // this warp's two of the stream's four 8-column tiles
+-    float acc[4][4] = {};
++    float acc[2][4] = {};
+ #pragma unroll 5
+     for (int grp = 0; grp < kg; ++grp) {
+         uint32_t a[2][4];
+@@ -372,11 +375,11 @@ extern "C" __global__ void __launch_bounds__(256) fn_hc_upmix(const __nv_bfloat1
+         const float xs0 = m0 + g < M ? XS[static_cast<long long>(m0 + g) * kg + grp] : 0.0f;
+         const float xs1 = m0 + g + 8 < M ? XS[static_cast<long long>(m0 + g + 8) * kg + grp] : 0.0f;
+ #pragma unroll
+-        for (int q = q0; q < q0 + 2; ++q) {
+-            const int col = row0 + q * 8 + g;
++        for (int q = 0; q < 2; ++q) {
++            const int col = row0 + (q0 + q) * 8 + g;
+             float p[4];
+             group_dot(p, a, W[(static_cast<long long>(col / TILE_N) * kg + grp) * TILE_N + col % TILE_N]);
+-            const int n = row0 + q * 8 + 2 * t;
++            const int n = row0 + (q0 + q) * 8 + 2 * t;
+             const float s0 = bf(S[static_cast<long long>(grp) * N + n]), s1 = bf(S[static_cast<long long>(grp) * N + n + 1]);
+             const float b0 = bf(B[static_cast<long long>(grp) * N + n]), b1 = bf(B[static_cast<long long>(grp) * N + n + 1]);
+             acc[q][0] = __fmaf_rn(xs0, b0, __fmaf_rn(p[0], s0, acc[q][0]));
+@@ -386,11 +389,11 @@ extern "C" __global__ void __launch_bounds__(256) fn_hc_upmix(const __nv_bfloat1
+         }
+     }
+ #pragma unroll
+-    for (int q = q0; q < q0 + 2; ++q)
++    for (int q = 0; q < 2; ++q)
+ #pragma unroll
+         for (int e = 0; e < 4; ++e) {
+-            const int rr = g + 8 * (e >> 1), dd = q * 8 + 2 * t + (e & 1), r = m0 + rr;
+-            const float nv = r < M ? bf(NORMED[static_cast<long long>(r) * N + row0 + q * 8 + 2 * t + (e & 1)]) : 0.0f;
++            const int rr = g + 8 * (e >> 1), dd = (q0 + q) * 8 + 2 * t + (e & 1), r = m0 + rr;
++            const float nv = r < M ? bf(NORMED[static_cast<long long>(r) * N + row0 + dd]) : 0.0f;
+             part[(st * 16 + rr) * 32 + dd] = rbf(__fmul_rn(bsig(rbf(acc[q][e])), nv));
+         }
+     __syncthreads();
+@@ -537,7 +540,7 @@ extern "C" __global__ void __launch_bounds__(256) fn_hc_upmix_up(const __nv_bflo
+     const int st = warp >> 1;
+     const int row0 = st * D + j * 32;
+     const int q0 = 2 * (warp & 1);  // this warp's two of the stream's four 8-column tiles
+-    float acc[4][4] = {};
++    float acc[2][4] = {};
+ #pragma unroll 5
+     for (int grp = 0; grp < kg; ++grp) {
+         uint32_t a[2][4];
+@@ -545,11 +548,11 @@ extern "C" __global__ void __launch_bounds__(256) fn_hc_upmix_up(const __nv_bflo
+         const float xs0 = m0 + g < M ? XS[static_cast<long long>(m0 + g) * kg + grp] : 0.0f;
+         const float xs1 = m0 + g + 8 < M ? XS[static_cast<long long>(m0 + g + 8) * kg + grp] : 0.0f;
+ #pragma unroll
+-        for (int q = q0; q < q0 + 2; ++q) {
+-            const int col = row0 + q * 8 + g;
++        for (int q = 0; q < 2; ++q) {
++            const int col = row0 + (q0 + q) * 8 + g;
+             float p[4];
+             group_dot(p, a, W[(static_cast<long long>(col / TILE_N) * kg + grp) * TILE_N + col % TILE_N]);
+-            const int n = row0 + q * 8 + 2 * t;
++            const int n = row0 + (q0 + q) * 8 + 2 * t;
+             const float s0 = bf(S[static_cast<long long>(grp) * N + n]), s1 = bf(S[static_cast<long long>(grp) * N + n + 1]);
+             const float b0 = bf(B[static_cast<long long>(grp) * N + n]), b1 = bf(B[static_cast<long long>(grp) * N + n + 1]);
+             acc[q][0] = __fmaf_rn(xs0, b0, __fmaf_rn(p[0], s0, acc[q][0]));
+@@ -559,15 +562,13 @@ extern "C" __global__ void __launch_bounds__(256) fn_hc_upmix_up(const __nv_bflo
+         }
+     }
+ #pragma unroll
+-    for (int q = q0; q < q0 + 2; ++q)
++    for (int q = 0; q < 2; ++q)
+ #pragma unroll
+         for (int e = 0; e < 4; ++e) {
+-            const int rr = g + 8 * (e >> 1), dd = q * 8 + 2 * t + (e & 1), r = m0 + rr;
+-            const float nv = r < M ? bf(NORMED[static_cast<long long>(r) * N + row0 + q * 8 + 2 * t + (e & 1)]) : 0.0f;
++            const int rr = g + 8 * (e >> 1), dd = (q0 + q) * 8 + 2 * t + (e & 1), r = m0 + rr;
++            const float nv = r < M ? bf(NORMED[static_cast<long long>(r) * N + row0 + dd]) : 0.0f;
+             const float u = rbf(acc[q][e]);
+-            if constexpr (true) {
+-                if (r < M) UP[static_cast<long long>(r) * N + row0 + q * 8 + 2 * t + (e & 1)] = __float2bfloat16_rn(u);
+-            }
++            if (r < M) UP[static_cast<long long>(r) * N + row0 + dd] = __float2bfloat16_rn(u);
+             part[(st * 16 + rr) * 32 + dd] = rbf(__fmul_rn(bsig(u), nv));
+         }
+     __syncthreads();
+diff --git a/zig/kernels/cuda/flashnext_hc_dense.cuh b/zig/kernels/cuda/flashnext_hc_dense.cuh
+index 8b7391b7b..885555ec8 100644
+--- a/zig/kernels/cuda/flashnext_hc_dense.cuh
++++ b/zig/kernels/cuda/flashnext_hc_dense.cuh
+@@ -79,3 +79,20 @@ extern "C" __global__ void __launch_bounds__(256) fn_hc_dense_mix8(const __nv_bf
+         XSM[static_cast<long long>(r) * (D / 32) + group] = sum;
+     }
+ }
++
++// fn_hc_dense_mix8 without XSM reduction/stores when downstream projections ignore group sums (native BF16/FP8).
++extern "C" __global__ void __launch_bounds__(256) fn_hc_dense_mix8_clean(const __nv_bfloat16* UP,
++                                                                         const __nv_bfloat16* NORMED,
++                                                                         __nv_bfloat16* MIXED, int D, int SS) {
++    const int r = blockIdx.x, warp = threadIdx.x >> 5, lane = threadIdx.x & 31;
++    const int group = blockIdx.y * 8 + warp, d = group * 32 + lane;
++    if (group >= D / 32) return;
++    float total = 0.0f;
++    for (int stream = 0; stream < SS; ++stream) {
++        const long long at = (static_cast<long long>(r) * SS + stream) * D + d;
++        const float value = rbf(__fmul_rn(bsig(bf(UP[at])), bf(NORMED[at])));
++        total = __fadd_rn(total, value);
++    }
++    const float mixed = rbf(__fdiv_rn(total, static_cast<float>(SS)));
++    MIXED[static_cast<long long>(r) * D + d] = __float2bfloat16_rn(mixed);
++}
+diff --git a/zig/src/families/flashnext/cuda_batch_hc.zig b/zig/src/families/flashnext/cuda_batch_hc.zig
+index d378688e4..26e8d74e0 100644
+--- a/zig/src/families/flashnext/cuda_batch_hc.zig
++++ b/zig/src/families/flashnext/cuda_batch_hc.zig
+@@ -19,7 +19,7 @@ pub fn on() bool {
+ 
+ /// Whether hc_w's read-out takes its normed rows from the writeback: native, nothing kept, 64 rows or more, unfused.
+ pub fn fuses(pass: anytype, hc_w: wt.HcW, n: usize, keep: parts.HcKeep) bool {
+-    return n >= 64 and hc_w.down.native != null and std.meta.eql(keep, parts.HcKeep{}) and dims == 2048 and
++    return n >= 1 and hc_w.down.native != null and std.meta.eql(keep, parts.HcKeep{}) and dims == wt.dims and
+         streams == 4 and pass.tri.writebackOwned() and pass.k.forms.hc_fuse and !promptFused(pass, hc_w, n);
+ }
+ 
+@@ -63,6 +63,10 @@ pub fn readoutNative(pass: anytype, hc_w: wt.HcW, r0: usize, n: usize) !void {
+     const inj_ptr = if (hc_w.has_inj == 1) inj else act;
+     try pass.tri.hcReduceAct(s.hc_part, act, xs_act, inj_ptr, 1, n, streams, low, hc_w.n_down, hc_w.has_inj);
+     try pass.k.nativeMatmul(pass.stream, act, low, n, up, s.hc_up, s.native_part, .bf16);
++    const skip_xsm = pass.m.layers.len > 0 and pass.m.layers[0].proj.native != null and pass.m.layers[0].native_experts != null;
++    if (skip_xsm and comptime @hasField(@TypeOf(pass.tri), "own")) {
++        if (pass.tri.own) |g| return g.hcDenseMixClean(pass.stream, s.hc_up, norm, s.mixed + r0 * dims * 2, n, dims, streams);
++    }
+     try pass.tri.hcDenseMix(s.hc_up, norm, s.mixed + r0 * dims * 2, s.xsm + r0 * (dims / 32) * 4, n, dims, streams);
+ }
+ 
+diff --git a/zig/src/families/flashnext/cuda_glue.zig b/zig/src/families/flashnext/cuda_glue.zig
+index 8355d3cff..14617f457 100644
+--- a/zig/src/families/flashnext/cuda_glue.zig
++++ b/zig/src/families/flashnext/cuda_glue.zig
+@@ -4,6 +4,7 @@ const std = @import("std");
+ const cuda = @import("cuda");
+ const wt = @import("cuda_prompt_wt.zig");
+ const Heads = @import("cuda_heads.zig").Heads;
++const glue_hc = @import("cuda_glue_hc.zig");
+ 
+ /// The attention tiles' head width and query heads a KV head (flashnext_attn.cu's HD and QR).
+ const tile_head_dim = 256;
+@@ -42,6 +43,7 @@ const Fns = struct {
+     normalize: cuda.Function,
+     normalize_cols: cuda.Function, // fn_hc_normalize's bits over 256-column slices (dims a multiple of 256)
+     dense_mix8: cuda.Function, // fn_hc_dense_mix's bits, a warp a 32-column group, eight a block
++    dense_mix8_clean: cuda.Function,
+     dense_mix: cuda.Function,
+     shared_swiglu: cuda.Function,
+     shared_scatter: cuda.Function,
+@@ -145,6 +147,7 @@ pub const Glue = struct {
+             .normalize = try g.hc.function("fn_hc_normalize"),
+             .normalize_cols = try g.hc.function("fn_hc_normalize_cols"),
+             .dense_mix8 = try g.hc.function("fn_hc_dense_mix8"),
++            .dense_mix8_clean = try g.hc.function("fn_hc_dense_mix8_clean"),
+             .dense_mix = try g.hc.function("fn_hc_dense_mix"),
+             .shared_swiglu = try g.hc.function("fn_shared_swiglu"),
+             .shared_scatter = try g.hc.function("fn_shared_scatter"),
+@@ -444,154 +447,43 @@ pub const Glue = struct {
+     }
+ 
+     pub fn hcNormalize(g: *const Glue, s: cuda.Stream, h: u64, pss: u64, scale: u64, out: u64, eps: f32, rows: usize, dims: usize, streams: usize) !void {
+-        var args: cuda.Args = .{};
+-        for ([_]u64{ h, pss, scale, out }) |v| args.add(v);
+-        args.add(eps);
+-        args.add(int(dims));
+-        args.add(int(streams));
+-        // a block a 256-column slice: the same stream sum in each, so fn_hc_normalize's bits with more blocks
+-        if (dims % 256 == 0) return cuda.launch.launch(g.f.normalize_cols, .{ .grid = .{ .x = @intCast(rows), .y = @intCast(streams), .z = @intCast(dims / 256) }, .block = .{ .x = 256 } }, s, &args);
+-        try cuda.launch.launch(g.f.normalize, .{ .grid = .{ .x = @intCast(rows), .y = @intCast(streams) }, .block = .{ .x = 256 } }, s, &args);
++        return glue_hc.hcNormalize(g, s, h, pss, scale, out, eps, rows, dims, streams);
+     }
+-
+     pub fn hcDenseMix(g: *const Glue, s: cuda.Stream, up: u64, norm: u64, mixed: u64, sums: u64, rows: usize, dims: usize, streams: usize) !void {
+-        var args: cuda.Args = .{};
+-        for ([_]u64{ up, norm, mixed, sums }) |v| args.add(v);
+-        args.add(int(dims));
+-        args.add(int(streams));
+-        // eight 32-column groups a block, a warp each: fn_hc_dense_mix's bits with an eighth of its blocks
+-        try cuda.launch.launch(g.f.dense_mix8, .{ .grid = .{ .x = @intCast(rows), .y = @intCast((dims / 32 + 7) / 8) }, .block = .{ .x = 256 } }, s, &args);
++        return glue_hc.hcDenseMix(g, s, up, norm, mixed, sums, rows, dims, streams);
++    }
++    pub fn hcDenseMixClean(g: *const Glue, s: cuda.Stream, up: u64, norm: u64, mixed: u64, rows: usize, dims: usize, streams: usize) !void {
++        return glue_hc.hcDenseMixClean(g, s, up, norm, mixed, rows, dims, streams);
+     }
+-
+     pub fn sharedSwiGLU(g: *const Glue, s: cuda.Stream, gate: u64, up: u64, act: u64, rows: usize, width: usize) !void {
+-        var a: cuda.Args = .{};
+-        ptrs(&a, &.{ gate, up, act });
+-        ints(&a, &.{width});
+-        try go(g.f.shared_swiglu, s, .{ rows, cdiv(width, 256), 1 }, 256, 0, &a);
++        return glue_hc.sharedSwiGLU(g, s, gate, up, act, rows, width);
+     }
+-
+     pub fn sharedScatter(g: *const Glue, s: cuda.Stream, shared: u64, out: u64, rows: usize, dims: usize, slots: usize) !void {
+-        if (slots == 0) return error.RowShape;
+-        var a: cuda.Args = .{};
+-        ptrs(&a, &.{ shared, out });
+-        ints(&a, &.{ dims, slots });
+-        try go(g.f.shared_scatter, s, .{ rows, cdiv(dims, 256), 1 }, 256, 0, &a);
++        return glue_hc.sharedScatter(g, s, shared, out, rows, dims, slots);
+     }
+-
+     pub fn hcReduceAct(g: *const Glue, s: cuda.Stream, part: u64, act: u64, xs: u64, inj: u64, sk: usize, rows: usize, streams: usize, low: usize, ndn: usize, has_inj: usize) !void {
+-        const cols = low + has_inj * streams;
+-        if (cols > 1024 or sk > 32) return error.RowShape;
+-        var a: cuda.Args = .{};
+-        ptrs(&a, &.{ part, act, xs, inj });
+-        ints(&a, &.{ sk, rows, streams, low, has_inj, ndn });
+-        try go(g.f.reduce_act, s, .{ rows, 1, 1 }, @intCast(cdiv(@max(cols, low / 32), 32) * 32), 0, &a);
++        return glue_hc.hcReduceAct(g, s, part, act, xs, inj, sk, rows, streams, low, ndn, has_inj);
+     }
+-
+-    /// fn_hc_norm's 1 / rms of each row's streams [rows, streams].
+     pub fn hcRinv(g: *const Glue, s: cuda.Stream, pss: u64, rinv: u64, eps: f32, rows: usize, dims: usize, nc: usize, streams: usize) !void {
+-        var a: cuda.Args = .{};
+-        ptrs(&a, &.{ pss, rinv });
+-        a.add(int(rows));
+-        a.add(eps);
+-        ints(&a, &.{ dims, nc, streams });
+-        try go(g.f.rinv, s, .{ cdiv(rows * streams, 256), 1, 1 }, 256, 0, &a);
++        return glue_hc.hcRinv(g, s, pss, rinv, eps, rows, dims, nc, streams);
+     }
+-
+-    /// hcMix with the normed values recomputed from the streams h, rinv and scale.
+     pub fn hcMixH(g: *const Glue, s: cuda.Stream, up: u64, h: u64, rinv: u64, scale: u64, mixed: u64, xsm: u64, rows: usize, dims: usize, streams: usize) !void {
+-        if (dims % 32 != 0) return error.RowShape;
+-        var a: cuda.Args = .{};
+-        ptrs(&a, &.{ up, h, rinv, scale, mixed, xsm });
+-        ints(&a, &.{ dims, streams });
+-        try go(g.f.mix_h, s, .{ rows, cdiv(dims, 256), 1 }, 256, 0, &a);
++        return glue_hc.hcMixH(g, s, up, h, rinv, scale, mixed, xsm, rows, dims, streams);
+     }
+-
+     pub fn hcUpmix(g: *const Glue, s: cuda.Stream, act: u64, xs: u64, w: u64, sc: u64, b: u64, normed: u64, mixed: u64, xs_mixed: u64, rows: usize, n: usize, k: usize, dims: usize, streams: usize) !void {
+-        if (streams != 4 or dims % 32 != 0 or k % 32 != 0) return error.RowShape;
+-        var a: cuda.Args = .{};
+-        ptrs(&a, &.{ act, xs, w, sc, b, normed, mixed, xs_mixed });
+-        ints(&a, &.{ rows, n, k, dims, streams });
+-        const shared: u32 = @intCast(16 * (k + 8) * 2 + streams * 16 * 32 * 4);
+-        try go(g.f.upmix, s, .{ cdiv(rows, 16), dims / 32, 1 }, 256, shared, &a);
++        return glue_hc.hcUpmix(g, s, act, xs, w, sc, b, normed, mixed, xs_mixed, rows, n, k, dims, streams);
+     }
+-
+-    /// hcUpmix that also keeps the up rows `up` [rows, n] bf16 the mix read, the same mixed bits.
+     pub fn hcUpmixUp(g: *const Glue, s: cuda.Stream, act: u64, xs: u64, w: u64, sc: u64, b: u64, normed: u64, mixed: u64, xs_mixed: u64, up: u64, rows: usize, n: usize, k: usize, dims: usize, streams: usize) !void {
+-        if (streams != 4 or dims % 32 != 0 or k % 32 != 0) return error.RowShape;
+-        var a: cuda.Args = .{};
+-        ptrs(&a, &.{ act, xs, w, sc, b, normed, mixed, xs_mixed, up });
+-        ints(&a, &.{ rows, n, k, dims, streams });
+-        const shared: u32 = @intCast(16 * (k + 8) * 2 + streams * 16 * 32 * 4);
+-        try go(g.f.upmix_up, s, .{ cdiv(rows, 16), dims / 32, 1 }, 256, shared, &a);
++        return glue_hc.hcUpmixUp(g, s, act, xs, w, sc, b, normed, mixed, xs_mixed, up, rows, n, k, dims, streams);
+     }
+-
+-    /// The normed streams times the down rows, each K slice's fp32 sums to `part` [sk, rows, n] (sk > 1).
+     pub fn hcDown(g: *const Glue, s: cuda.Stream, h: u64, pss: u64, scale: u64, normed: u64, w: u64, sc: u64, b: u64, out: u64, part: u64, eps: f32, rows: usize, n: usize, k: usize, dims: usize, nc: usize, streams: usize, sk: usize) !void {
+-        _ = out;
+-        const per = k / 32 / sk;
+-        if (sk < 2 or k % (32 * sk) != 0 or dims % (per * 32) != 0) return error.RowShape;
+-        var a: cuda.Args = .{};
+-        ptrs(&a, &.{ h, pss, scale, normed, w, sc, b, part });
+-        a.add(int(rows));
+-        a.add(eps);
+-        ints(&a, &.{ n, k, dims, nc, streams, sk });
+-        const shared: u32 = @intCast(16 * (per * 32 + 8) * 2 + 16 * per * 4);
+-        try go(g.f.down, s, .{ cdiv(rows, 16), cdiv(n, 64), sk }, 128, shared, &a);
++        return glue_hc.hcDown(g, s, h, pss, scale, normed, w, sc, b, out, part, eps, rows, n, k, dims, nc, streams, sk);
+     }
+-
+-    /// hcWriteback then hcNormalize with `scale` into `norm`, one block a row: Qwen4-35B-A3B's 2048 columns and 4 streams.
+     pub fn hcWritebackNorm(g: *const Glue, s: cuda.Stream, h: u64, hout: u64, pss: u64, branch: u64, inj: u64, y: u64, wts: u64, scale: u64, norm: u64, eps: f32, rs: usize, rows: usize, dims: usize, streams: usize, mode: usize, topk: usize, slots: usize, world: usize) !void {
+-        if (dims != wt.dims or streams != wt.streams) return error.RowShape;
+-        var a: cuda.Args = .{};
+-        const grid: [3]usize = .{ rows, 1, 1 };
+-        switch (mode) {
+-            0 => {
+-                ptrs(&a, &.{ h, pss, scale, norm });
+-                a.add(eps);
+-                try go(g.f.wbn0, s, grid, 256, 0, &a);
+-            },
+-            2 => {
+-                ptrs(&a, &.{ h, hout, pss, inj, y, wts, scale, norm });
+-                a.add(eps);
+-                ints(&a, &.{ topk, slots });
+-                try go(g.f.wbn_moe, s, grid, 256, 0, &a);
+-            },
+-            4 => {
+-                ptrs(&a, &.{ h, hout, pss, branch, inj });
+-                a.add(@as(i64, @intCast(rs)));
+-                ptrs(&a, &.{ scale, norm });
+-                a.add(eps);
+-                ints(&a, &.{world});
+-                try go(g.f.wbn_slices, s, grid, 256, 0, &a);
+-            },
+-            else => return error.RowShape,
+-        }
++        return glue_hc.hcWritebackNorm(g, s, h, hout, pss, branch, inj, y, wts, scale, norm, eps, rs, rows, dims, streams, mode, topk, slots, world);
+     }
+-
+-    /// Mode 0: the streams' sums; 2: the MoE slots (fp32 y and weights) written back; 4: `world` fp32 K slices.
+     pub fn hcWriteback(g: *const Glue, s: cuda.Stream, h: u64, hout: u64, pss: u64, branch: u64, inj: u64, y: u64, wts: u64, rs: usize, rows: usize, dims: usize, streams: usize, mode: usize, topk: usize, slots: usize, world: usize) !void {
+-        if (dims % 256 != 0 or streams > 8) return error.RowShape;
+-        var a: cuda.Args = .{};
+-        const grid: [3]usize = .{ rows, dims / 256, 1 };
+-        switch (mode) {
+-            0 => {
+-                ptrs(&a, &.{ h, pss });
+-                ints(&a, &.{ dims, streams });
+-                try go(g.f.wb0, s, grid, 256, 0, &a);
+-            },
+-            2 => {
+-                ptrs(&a, &.{ h, hout, pss, inj, y, wts });
+-                ints(&a, &.{ dims, streams, topk, slots });
+-                try go(g.f.wb_moe, s, grid, 256, 0, &a);
+-            },
+-            4 => {
+-                ptrs(&a, &.{ h, hout, pss, branch, inj });
+-                a.add(@as(i64, @intCast(rs)));
+-                ints(&a, &.{ dims, streams, world });
+-                try go(g.f.wb_slices, s, grid, 256, 0, &a);
+-            },
+-            else => return error.RowShape,
+-        }
++        return glue_hc.hcWriteback(g, s, h, hout, pss, branch, inj, y, wts, rs, rows, dims, streams, mode, topk, slots, world);
+     }
+ 
+     pub fn pleGate(g: *const Glue, s: cuda.Stream, keys: u64, vals: u64, h: u64, norm_key: u64, norm_query: u64, gated: u64, pss: u64, eps: f32, rows: usize, dims: usize, streams: usize) !void {
+diff --git a/zig/src/families/flashnext/cuda_glue_hc.zig b/zig/src/families/flashnext/cuda_glue_hc.zig
+new file mode 100644
+index 000000000..7f4526cde
+--- /dev/null
++++ b/zig/src/families/flashnext/cuda_glue_hc.zig
+@@ -0,0 +1,180 @@
++//! Hyper-connection and shared-expert glue launches extracted from cuda_glue.zig.
++
++const std = @import("std");
++const cuda = @import("cuda");
++const wt = @import("cuda_prompt_wt.zig");
++
++fn int(x: usize) c_int {
++    return @intCast(x);
++}
++
++fn cdiv(a: usize, b: usize) usize {
++    return (a + b - 1) / b;
++}
++
++fn go(f: cuda.Function, s: cuda.Stream, grid: [3]usize, block: u32, shared: u32, a: *cuda.Args) !void {
++    if (grid[0] == 0 or grid[1] == 0 or grid[2] == 0) return;
++    const cfg: cuda.Config = .{ .grid = .{ .x = @intCast(grid[0]), .y = @intCast(grid[1]), .z = @intCast(grid[2]) }, .block = .{ .x = block }, .shared = shared };
++    try cuda.launch.launch(f, cfg, s, a);
++}
++
++fn ptrs(a: *cuda.Args, xs: []const u64) void {
++    for (xs) |x| a.add(x);
++}
++
++fn ints(a: *cuda.Args, xs: []const usize) void {
++    for (xs) |x| a.add(int(x));
++}
++
++pub fn hcNormalize(g: anytype, s: cuda.Stream, h: u64, pss: u64, scale: u64, out: u64, eps: f32, rows: usize, dims: usize, streams: usize) !void {
++    var args: cuda.Args = .{};
++    for ([_]u64{ h, pss, scale, out }) |v| args.add(v);
++    args.add(eps);
++    args.add(int(dims));
++    args.add(int(streams));
++    // a block a 256-column slice: the same stream sum in each, so fn_hc_normalize's bits with more blocks
++    if (dims % 256 == 0) return cuda.launch.launch(g.f.normalize_cols, .{ .grid = .{ .x = @intCast(rows), .y = @intCast(streams), .z = @intCast(dims / 256) }, .block = .{ .x = 256 } }, s, &args);
++    try cuda.launch.launch(g.f.normalize, .{ .grid = .{ .x = @intCast(rows), .y = @intCast(streams) }, .block = .{ .x = 256 } }, s, &args);
++}
++
++pub fn hcDenseMix(g: anytype, s: cuda.Stream, up: u64, norm: u64, mixed: u64, sums: u64, rows: usize, dims: usize, streams: usize) !void {
++    var args: cuda.Args = .{};
++    for ([_]u64{ up, norm, mixed, sums }) |v| args.add(v);
++    args.add(int(dims));
++    args.add(int(streams));
++    // eight 32-column groups a block, a warp each: fn_hc_dense_mix's bits with an eighth of its blocks
++    try cuda.launch.launch(g.f.dense_mix8, .{ .grid = .{ .x = @intCast(rows), .y = @intCast((dims / 32 + 7) / 8) }, .block = .{ .x = 256 } }, s, &args);
++}
++
++pub fn hcDenseMixClean(g: anytype, s: cuda.Stream, up: u64, norm: u64, mixed: u64, rows: usize, dims: usize, streams: usize) !void {
++    var args: cuda.Args = .{};
++    for ([_]u64{ up, norm, mixed }) |v| args.add(v);
++    args.add(int(dims));
++    args.add(int(streams));
++    try cuda.launch.launch(g.f.dense_mix8_clean, .{ .grid = .{ .x = @intCast(rows), .y = @intCast((dims / 32 + 7) / 8) }, .block = .{ .x = 256 } }, s, &args);
++}
++
++pub fn sharedSwiGLU(g: anytype, s: cuda.Stream, gate: u64, up: u64, act: u64, rows: usize, width: usize) !void {
++    var a: cuda.Args = .{};
++    ptrs(&a, &.{ gate, up, act });
++    ints(&a, &.{width});
++    try go(g.f.shared_swiglu, s, .{ rows, cdiv(width, 256), 1 }, 256, 0, &a);
++}
++
++pub fn sharedScatter(g: anytype, s: cuda.Stream, shared: u64, out: u64, rows: usize, dims: usize, slots: usize) !void {
++    if (slots == 0) return error.RowShape;
++    var a: cuda.Args = .{};
++    ptrs(&a, &.{ shared, out });
++    ints(&a, &.{ dims, slots });
++    try go(g.f.shared_scatter, s, .{ rows, cdiv(dims, 256), 1 }, 256, 0, &a);
++}
++
++pub fn hcReduceAct(g: anytype, s: cuda.Stream, part: u64, act: u64, xs: u64, inj: u64, sk: usize, rows: usize, streams: usize, low: usize, ndn: usize, has_inj: usize) !void {
++    const cols = low + has_inj * streams;
++    if (cols > 1024 or sk > 32) return error.RowShape;
++    var a: cuda.Args = .{};
++    ptrs(&a, &.{ part, act, xs, inj });
++    ints(&a, &.{ sk, rows, streams, low, has_inj, ndn });
++    try go(g.f.reduce_act, s, .{ rows, 1, 1 }, @intCast(cdiv(@max(cols, low / 32), 32) * 32), 0, &a);
++}
++
++pub fn hcRinv(g: anytype, s: cuda.Stream, pss: u64, rinv: u64, eps: f32, rows: usize, dims: usize, nc: usize, streams: usize) !void {
++    var a: cuda.Args = .{};
++    ptrs(&a, &.{ pss, rinv });
++    a.add(int(rows));
++    a.add(eps);
++    ints(&a, &.{ dims, nc, streams });
++    try go(g.f.rinv, s, .{ cdiv(rows * streams, 256), 1, 1 }, 256, 0, &a);
++}
++
++pub fn hcMixH(g: anytype, s: cuda.Stream, up: u64, h: u64, rinv: u64, scale: u64, mixed: u64, xsm: u64, rows: usize, dims: usize, streams: usize) !void {
++    if (dims % 32 != 0) return error.RowShape;
++    var a: cuda.Args = .{};
++    ptrs(&a, &.{ up, h, rinv, scale, mixed, xsm });
++    ints(&a, &.{ dims, streams });
++    try go(g.f.mix_h, s, .{ rows, cdiv(dims, 256), 1 }, 256, 0, &a);
++}
++
++pub fn hcUpmix(g: anytype, s: cuda.Stream, act: u64, xs: u64, w: u64, sc: u64, b: u64, normed: u64, mixed: u64, xs_mixed: u64, rows: usize, n: usize, k: usize, dims: usize, streams: usize) !void {
++    if (streams != 4 or dims % 32 != 0 or k % 32 != 0) return error.RowShape;
++    var a: cuda.Args = .{};
++    ptrs(&a, &.{ act, xs, w, sc, b, normed, mixed, xs_mixed });
++    ints(&a, &.{ rows, n, k, dims, streams });
++    const shared: u32 = @intCast(16 * (k + 8) * 2 + streams * 16 * 32 * 4);
++    try go(g.f.upmix, s, .{ cdiv(rows, 16), dims / 32, 1 }, 256, shared, &a);
++}
++
++pub fn hcUpmixUp(g: anytype, s: cuda.Stream, act: u64, xs: u64, w: u64, sc: u64, b: u64, normed: u64, mixed: u64, xs_mixed: u64, up: u64, rows: usize, n: usize, k: usize, dims: usize, streams: usize) !void {
++    if (streams != 4 or dims % 32 != 0 or k % 32 != 0) return error.RowShape;
++    var a: cuda.Args = .{};
++    ptrs(&a, &.{ act, xs, w, sc, b, normed, mixed, xs_mixed, up });
++    ints(&a, &.{ rows, n, k, dims, streams });
++    const shared: u32 = @intCast(16 * (k + 8) * 2 + streams * 16 * 32 * 4);
++    try go(g.f.upmix_up, s, .{ cdiv(rows, 16), dims / 32, 1 }, 256, shared, &a);
++}
++
++pub fn hcDown(g: anytype, s: cuda.Stream, h: u64, pss: u64, scale: u64, normed: u64, w: u64, sc: u64, b: u64, out: u64, part: u64, eps: f32, rows: usize, n: usize, k: usize, dims: usize, nc: usize, streams: usize, sk: usize) !void {
++    _ = out;
++    const per = k / 32 / sk;
++    if (sk < 2 or k % (32 * sk) != 0 or dims % (per * 32) != 0) return error.RowShape;
++    var a: cuda.Args = .{};
++    ptrs(&a, &.{ h, pss, scale, normed, w, sc, b, part });
++    a.add(int(rows));
++    a.add(eps);
++    ints(&a, &.{ n, k, dims, nc, streams, sk });
++    const shared: u32 = @intCast(16 * (per * 32 + 8) * 2 + 16 * per * 4);
++    try go(g.f.down, s, .{ cdiv(rows, 16), cdiv(n, 64), sk }, 128, shared, &a);
++}
++
++pub fn hcWritebackNorm(g: anytype, s: cuda.Stream, h: u64, hout: u64, pss: u64, branch: u64, inj: u64, y: u64, wts: u64, scale: u64, norm: u64, eps: f32, rs: usize, rows: usize, dims: usize, streams: usize, mode: usize, topk: usize, slots: usize, world: usize) !void {
++    if (dims != wt.dims or streams != wt.streams) return error.RowShape;
++    var a: cuda.Args = .{};
++    const grid: [3]usize = .{ rows, 1, 1 };
++    switch (mode) {
++        0 => {
++            ptrs(&a, &.{ h, pss, scale, norm });
++            a.add(eps);
++            try go(g.f.wbn0, s, grid, 256, 0, &a);
++        },
++        2 => {
++            ptrs(&a, &.{ h, hout, pss, inj, y, wts, scale, norm });
++            a.add(eps);
++            ints(&a, &.{ topk, slots });
++            try go(g.f.wbn_moe, s, grid, 256, 0, &a);
++        },
++        4 => {
++            ptrs(&a, &.{ h, hout, pss, branch, inj });
++            a.add(@as(i64, @intCast(rs)));
++            ptrs(&a, &.{ scale, norm });
++            a.add(eps);
++            ints(&a, &.{world});
++            try go(g.f.wbn_slices, s, grid, 256, 0, &a);
++        },
++        else => return error.RowShape,
++    }
++}
++
++pub fn hcWriteback(g: anytype, s: cuda.Stream, h: u64, hout: u64, pss: u64, branch: u64, inj: u64, y: u64, wts: u64, rs: usize, rows: usize, dims: usize, streams: usize, mode: usize, topk: usize, slots: usize, world: usize) !void {
++    if (dims % 256 != 0 or streams > 8) return error.RowShape;
++    var a: cuda.Args = .{};
++    const grid: [3]usize = .{ rows, dims / 256, 1 };
++    switch (mode) {
++        0 => {
++            ptrs(&a, &.{ h, pss });
++            ints(&a, &.{ dims, streams });
++            try go(g.f.wb0, s, grid, 256, 0, &a);
++        },
++        2 => {
++            ptrs(&a, &.{ h, hout, pss, inj, y, wts });
++            ints(&a, &.{ dims, streams, topk, slots });
++            try go(g.f.wb_moe, s, grid, 256, 0, &a);
++        },
++        4 => {
++            ptrs(&a, &.{ h, hout, pss, branch, inj });
++            a.add(@as(i64, @intCast(rs)));
++            ints(&a, &.{ dims, streams, world });
++            try go(g.f.wb_slices, s, grid, 256, 0, &a);
++        },
++        else => return error.RowShape,
++    }
++}
+-- 
+2.43.0
+

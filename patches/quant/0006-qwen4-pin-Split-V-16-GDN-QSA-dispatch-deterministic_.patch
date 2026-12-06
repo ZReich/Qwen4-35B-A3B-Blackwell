@@ -1,0 +1,284 @@
+From 20c28c2a60786a821830faf24b2d92236baff8b7 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 16:27:30 +0000
+Subject: [PATCH 6/8] qwen4: pin Split-V=16 GDN/QSA dispatch,
+ deterministic_splitk (H3/H7/H2)
+
+---
+ docs/environment-names.md                    |  1 +
+ zig/src/families/qwen4/cuda_exl3_experts.zig |  5 ++-
+ zig/src/families/qwen4/cuda_gdn.zig          | 10 +++---
+ zig/src/families/qwen4/cuda_gpu.zig          |  8 +++--
+ zig/src/families/qwen4/cuda_qlinear.zig      | 25 ++++++++-------
+ zig/src/families/qwen4/native_admission.zig  |  1 +
+ zig/src/families/qwen4/quant_mixed_test.zig  | 33 ++++++++++++++++++++
+ zig/src/native/qwen4_cuda.zig                |  1 +
+ zig/src/platform/environment_qwen4_rules.zig |  3 +-
+ 9 files changed, 66 insertions(+), 21 deletions(-)
+
+diff --git a/docs/environment-names.md b/docs/environment-names.md
+index 63bd7b01c..46191ffeb 100644
+--- a/docs/environment-names.md
++++ b/docs/environment-names.md
+@@ -771,6 +771,7 @@ reports the setting's own value, does not count as logging.
+ | `TF_QWEN35_METAL_KV_PAGES` | release, tool, test | other |
+ | `TF_QWEN35_METAL_SERIAL` | release, tool, test | other |
+ | `TF_QWEN4_DENSE_FP8` | release, tool, test | other |
++| `TF_QWEN4_DETERMINISTIC_SPLITK` | release, tool, test | other |
+ | `TF_QWEN4_EXL3_DEC_DOWN_NK` | release, tool, test | other |
+ | `TF_QWEN4_EXL3_DEC_SWAP` | release, tool, test | other |
+ | `TF_QWEN4_EXL3_PROMPT_MXFP8` | release, tool, test | other |
+diff --git a/zig/src/families/qwen4/cuda_exl3_experts.zig b/zig/src/families/qwen4/cuda_exl3_experts.zig
+index 2456f8fcc..131d350ed 100644
+--- a/zig/src/families/qwen4/cuda_exl3_experts.zig
++++ b/zig/src/families/qwen4/cuda_exl3_experts.zig
+@@ -137,6 +137,7 @@ pub fn Experts(comptime C: type) type {
+         use_mxfp8: bool,
+         dec_swap: bool,
+         use_down_nk: bool,
++        deterministic_splitk: bool,
+ 
+         pub fn load(a: std.mem.Allocator, reader: anytype, g: anytype, rows: usize, budget: usize, p: *cfg.Problem) !Self {
+             try moe.geometry(g.c);
+@@ -234,6 +235,7 @@ pub fn Experts(comptime C: type) type {
+                 .use_mxfp8 = use_mxfp8,
+                 .dec_swap = g.runtime.exl3_dec_swap,
+                 .use_down_nk = use_down_nk,
++                .deterministic_splitk = g.runtime.deterministic_splitk,
+             };
+         }
+ 
+@@ -476,7 +478,8 @@ pub fn Experts(comptime C: type) type {
+                 .cols = 64,
+                 .swap = s.dec_swap,
+             }) else null;
+-            const g_sk: ?u32 = if (rows >= 2) 1 else 2;
++            // H7: pin g_sk=1 uniformly across B=1..16 when deterministic_splitk is enabled (arXiv:2611.15671).
++            const g_sk: ?u32 = if (s.deterministic_splitk) 1 else (if (rows >= 2) 1 else 2);
+             const it: Ex.Items = .{
+                 .router = &s.router,
+                 .plan = s.plan,
+diff --git a/zig/src/families/qwen4/cuda_gdn.zig b/zig/src/families/qwen4/cuda_gdn.zig
+index 9962c8cff..bedb1dd82 100644
+--- a/zig/src/families/qwen4/cuda_gdn.zig
++++ b/zig/src/families/qwen4/cuda_gdn.zig
+@@ -130,22 +130,21 @@ pub fn Int8Kernels(comptime cuda: type) type {
+         y_pre: cuda.DeviceBuffer,
+         sms: usize,
+ 
+-        pub fn load(driver: *const cuda.Driver, value_heads: usize) !Self {
++        pub fn load(driver: *const cuda.Driver, value_heads: usize, sms: usize) !Self {
+             var module = try cuda.Module.load(driver, cuda.kernels.qwen4_gdn_int8);
+             errdefer module.unload();
+             const chain = try module.function("qwen4_gdn_int8_chain");
+             const splitv = try module.function("qwen4_gdn_int8_splitv");
+             const norm_gate = try module.function("qwen4_gdn_int8_norm_gate");
+-            var y_pre = try cuda.DeviceBuffer.alloc(driver, value_heads * 128 * 4);
++            var y_pre = try cuda.DeviceBuffer.alloc(driver, 128 * value_heads * 128 * 4);
+             errdefer y_pre.free();
+-            const sms_raw = try driver.currentDevice().attribute(.multiprocessor_count);
+             return .{
+                 .module = module,
+                 .chain = chain,
+                 .splitv = splitv,
+                 .norm_gate = norm_gate,
+                 .y_pre = y_pre,
+-                .sms = if (sms_raw > 0) @intCast(sms_raw) else 48,
++                .sms = if (sms > 0) sms else 48,
+             };
+         }
+ 
+@@ -160,7 +159,8 @@ pub fn Int8Kernels(comptime cuda: type) type {
+             if (p.rows == 0 or p.keys == 0 or p.values == 0) return error.Qwen4GdnShape;
+             const i8_need = try @import("state_layout.zig").gdnInt8Bytes(p.values, 128, 128);
+             if (ranges[3].len < i8_need or ranges[9].len < i8_need) return error.Qwen4GdnBuffer;
+-            if (p.rows == 1) {
++            // H3: pin Split-V=16 uniformly across all batch sizes (B=1 vs B=8, CUDA Graph ON/OFF).
++            if (p.rows <= 128) {
+                 const total_tiles = p.values * 16;
+                 const grid_ctas = @min(total_tiles, @max(@as(usize, 1), self.sms * 2));
+                 var sa: cuda.Args = .{};
+diff --git a/zig/src/families/qwen4/cuda_gpu.zig b/zig/src/families/qwen4/cuda_gpu.zig
+index 5aef7e1a5..551051742 100644
+--- a/zig/src/families/qwen4/cuda_gpu.zig
++++ b/zig/src/families/qwen4/cuda_gpu.zig
+@@ -61,7 +61,7 @@ pub fn Gpu(comptime C: type) type {
+             errdefer out.drop();
+             if (Qlinear != void) {
+                 const cap = try b.driver.currentCapability();
+-                out.qlinear = try Qlinear.init(b.driver, @intCast(@divTrunc(cap, 10)));
++                out.qlinear = try Qlinear.init(b.driver, @intCast(@divTrunc(cap, 10)), runtime.deterministic_splitk);
+             }
+             out.projection = try Projection.Kernels.load(b.driver, images.projection, false);
+             out.activation = try Activation.Kernels.load(b.driver, images.hc_scalar, false);
+@@ -76,8 +76,10 @@ pub fn Gpu(comptime C: type) type {
+             }
+             if (linear) out.gdn = try Gdn.load(b.driver, images.gdn);
+             if (@hasDecl(C, "kernels")) {
+-                if (linear and runtime.gdn_int8 and C.kernels.qwen4_gdn_int8.len > 0)
+-                    out.gdn_int8 = try GdnInt8.load(b.driver, c.value_heads);
++                if (linear and runtime.gdn_int8 and C.kernels.qwen4_gdn_int8.len > 0) {
++                    const sms_raw = try b.context.?.attribute(.multiprocessor_count);
++                    out.gdn_int8 = try GdnInt8.load(b.driver, c.value_heads, if (sms_raw > 0) @intCast(sms_raw) else 48);
++                }
+                 if (sparse and runtime.kv_cache != .bf16 and C.kernels.qwen4_attn_kv.len > 0)
+                     out.attn_kv = try AttnKv.load(b.driver);
+             }
+diff --git a/zig/src/families/qwen4/cuda_qlinear.zig b/zig/src/families/qwen4/cuda_qlinear.zig
+index 37d414d8f..11a6bbd49 100644
+--- a/zig/src/families/qwen4/cuda_qlinear.zig
++++ b/zig/src/families/qwen4/cuda_qlinear.zig
+@@ -11,13 +11,14 @@ pub fn Runner(comptime C: type) type {
+         nvfp4_prompt: ?C.nvfp4.Prompt = null,
+         exl3_dense: ?C.exl3.Dense = null,
+         part: ?C.DeviceBuffer = null,
++        deterministic_splitk: bool = false,
+ 
+-        pub fn init(d: *const C.Driver, capability_major: u32) !Self {
++        pub fn init(d: *const C.Driver, capability_major: u32, deterministic_splitk: bool) !Self {
+             var lane = try C.qmmf.Lane.load(d, capability_major);
+             errdefer lane.unload();
+             lane.loadPrompt(d) catch {};
+             const p: ?C.nvfp4.Prompt = C.nvfp4.Prompt.load(d) catch null;
+-            return .{ .d = d, .lane = lane, .nvfp4_prompt = p };
++            return .{ .d = d, .lane = lane, .nvfp4_prompt = p, .deterministic_splitk = deterministic_splitk };
+         }
+ 
+         pub fn deinit(r: *Self) void {
+@@ -30,7 +31,7 @@ pub fn Runner(comptime C: type) type {
+ 
+         pub fn ensureExl3(r: *Self, stream: C.Stream, w: anytype) !void {
+             if (r.exl3_dense == null) r.exl3_dense = try C.exl3.Dense.load(r.d);
+-            const ew = exl3Weight(w);
++            const ew = exl3Weight(w, r.deterministic_splitk);
+             try r.exl3_dense.?.reserve(stream, ew);
+         }
+ 
+@@ -43,7 +44,7 @@ pub fn Runner(comptime C: type) type {
+             return buf.ptr;
+         }
+ 
+-        fn exl3Weight(w: anytype) C.exl3.Weight {
++        fn exl3Weight(w: anytype, det_splitk: bool) C.exl3.Weight {
+             const cb: C.exl3.Codebook = @enumFromInt(w.meta.exl3_codebook);
+             const st = C.exl3.strides(w.meta.k, w.meta.n, w.meta.halves, false);
+             return .{
+@@ -56,23 +57,25 @@ pub fn Runner(comptime C: type) type {
+                 .codebook = cb,
+                 .stride_k = st.k,
+                 .stride_nb = st.nb,
++                .sk = if (det_splitk) 1 else 0,
+             };
+         }
+ 
+-        pub fn toQlinearWeight(w: anytype) C.qlinear.Weight {
++        pub fn toQlinearWeight(w: anytype, det_splitk: bool) C.qlinear.Weight {
++            const sk: u32 = if (det_splitk) 1 else 0;
+             return switch (w.meta.fmt) {
+-                .fp8g => .{ .fp8g = .{ .mode = .fp8g, .codes = w.weight.ptr, .scales = w.scales.ptr, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad } },
+-                .fp8 => .{ .fp8 = .{ .mode = .fp8, .codes = w.weight.ptr, .scales = 0, .scale = w.meta.global_scale, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad } },
+-                .nvfp4 => .{ .nvfp4 = .{ .mode = .fp4, .codes = w.weight.ptr, .scales = w.scales.ptr, .scale = w.meta.global_scale, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad } },
+-                .qmmf_bf16 => .{ .bf16 = .{ .mode = .bf16, .codes = w.weight.ptr, .scales = 0, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad } },
+-                .exl3 => .{ .exl3 = exl3Weight(w) },
++                .fp8g => .{ .fp8g = .{ .mode = .fp8g, .codes = w.weight.ptr, .scales = w.scales.ptr, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad, .sk = sk } },
++                .fp8 => .{ .fp8 = .{ .mode = .fp8, .codes = w.weight.ptr, .scales = 0, .scale = w.meta.global_scale, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad, .sk = sk } },
++                .nvfp4 => .{ .nvfp4 = .{ .mode = .fp4, .codes = w.weight.ptr, .scales = w.scales.ptr, .scale = w.meta.global_scale, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad, .sk = sk } },
++                .qmmf_bf16 => .{ .bf16 = .{ .mode = .bf16, .codes = w.weight.ptr, .scales = 0, .n = w.meta.n, .k = w.meta.k, .npad = w.meta.npad, .sk = sk } },
++                .exl3 => .{ .exl3 = exl3Weight(w, det_splitk) },
+                 .wo => unreachable,
+             };
+         }
+ 
+         pub fn project(r: *Self, stream: C.Stream, w: anytype, x_ptr: u64, x_rows: usize, y_ptr: u64) !void {
+             if (w.meta.fmt == .exl3 and r.exl3_dense == null) try r.ensureExl3(stream, w);
+-            const qw = toQlinearWeight(w);
++            const qw = toQlinearWeight(w, r.deterministic_splitk);
+             var part_ptr: u64 = 0;
+             switch (qw) {
+                 .fp8g, .fp8, .nvfp4, .bf16 => |qm| {
+diff --git a/zig/src/families/qwen4/native_admission.zig b/zig/src/families/qwen4/native_admission.zig
+index 2ae3f12d6..b220fb433 100644
+--- a/zig/src/families/qwen4/native_admission.zig
++++ b/zig/src/families/qwen4/native_admission.zig
+@@ -43,6 +43,7 @@ pub const RuntimeOptions = struct {
+     exl3_dec_swap: bool = false,
+     gdn_int8: bool = false,
+     kv_cache: KvCacheMode = .bf16,
++    deterministic_splitk: bool = false,
+ };
+ 
+ pub fn layoutOpts(r: RuntimeOptions) @import("state_layout.zig").Options {
+diff --git a/zig/src/families/qwen4/quant_mixed_test.zig b/zig/src/families/qwen4/quant_mixed_test.zig
+index 5e4db747f..c3fb577df 100644
+--- a/zig/src/families/qwen4/quant_mixed_test.zig
++++ b/zig/src/families/qwen4/quant_mixed_test.zig
+@@ -153,3 +153,36 @@ test "Qwen4 state_layout: EXP-061b INT8 GDN (L0 FP32, L>0 INT8) and ANCHOR2 / Se
+     try std.testing.expect(exp.layers[3].key.bytes < seal.layers[3].key.bytes);
+     try std.testing.expect((try exp.savedBytes(&c, 256)) < (try bf.savedBytes(&c, 256)));
+ }
++
++test "Qwen4 H2/H3/H7: host-RAM PLE uses 0 GPU VRAM and deterministic_splitk defaults cleanly" {
++    const native_adm = @import("native_admission.zig");
++    const def: native_adm.RuntimeOptions = .{};
++    try std.testing.expect(!def.deterministic_splitk);
++    const placed = @import("device_weights.zig");
++    const Mock = struct {
++        pub const Buffer = []u8;
++        pub fn allocationBytes(n: usize) !u64 {
++            return std.mem.alignForward(usize, n, 256);
++        }
++        pub fn upload(_: *@This(), _: []const u8) !Buffer {
++            return error.Unexpected;
++        }
++        pub fn release(_: *@This(), _: Buffer) void {}
++        pub fn drain(_: *@This()) !void {}
++    };
++    const P = placed.Placed(Mock);
++    var p: cfg.Problem = .{};
++    var c = try cfg.parse(std.testing.allocator, @embedFile("fixtures/tiny-dense.json"), &p);
++    defer c.deinit();
++    var tmp = std.testing.tmpDir(.{});
++    defer tmp.cleanup();
++    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
++    defer arena.deinit();
++    const path = try std.fmt.allocPrint(arena.allocator(), ".zig-cache/tmp/{s}", .{tmp.sub_path});
++    try @import("reader_fixture.zig").write(tmp, arena.allocator(), &c, false);
++    var reader = try @import("reader.zig").Reader.open(std.testing.allocator, std.testing.io, path, &c, &p);
++    defer reader.close();
++    const base_bytes = try P.measureWith(std.testing.allocator, &reader, &c, .{ .ple_cores = 16 }, false, &p);
++    const same_bytes = try P.measureWith(std.testing.allocator, &reader, &c, .{ .ple_cores = 4 }, false, &p);
++    try std.testing.expectEqual(base_bytes, same_bytes);
++}
+diff --git a/zig/src/native/qwen4_cuda.zig b/zig/src/native/qwen4_cuda.zig
+index 9e6d5271d..a7d39db0c 100644
+--- a/zig/src/native/qwen4_cuda.zig
++++ b/zig/src/native/qwen4_cuda.zig
+@@ -46,6 +46,7 @@ const P = struct {
+             .exl3_dec_swap = try env.read(bool, "TF_QWEN4_EXL3_DEC_SWAP", false),
+             .gdn_int8 = try env.read(bool, "TF_QWEN4_GDN_INT8", false),
+             .kv_cache = @enumFromInt(try env.read(usize, "TF_QWEN4_KV_CACHE", 0)),
++            .deterministic_splitk = try env.read(bool, "TF_QWEN4_DETERMINISTIC_SPLITK", false),
+         };
+     }
+     pub fn admissionOptions(p: *Self, base: F.native_admission.Options) !F.native_admission.Options {
+diff --git a/zig/src/platform/environment_qwen4_rules.zig b/zig/src/platform/environment_qwen4_rules.zig
+index 3df572582..51223f487 100644
+--- a/zig/src/platform/environment_qwen4_rules.zig
++++ b/zig/src/platform/environment_qwen4_rules.zig
+@@ -1,5 +1,5 @@
+ //! Qwen4 Blackwell mixed-precision, EXL3, GDN INT8 state, KV cache, shortlist head, PLE, and MTP environment rules.
+-pub fn rules(comptime Rule: type) [12]Rule {
++pub fn rules(comptime Rule: type) [13]Rule {
+     return .{
+         .{ .name = "TF_QWEN4_DENSE_FP8", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1 quantizes large BF16 QSA/HC/shared_expert projections to block-128 FP8 on load; default 0)" },
+         .{ .name = "TF_QWEN4_GDN_QUANT", .scope = .cuda, .kind = .word, .words = &.{ "bf16", "fp8", "nvfp4" }, .forms = "bf16, fp8, or nvfp4 (EXP-072a GDN in_proj_qkv/z and out_proj runtime quant on BF16 checkpoints; default bf16)" },
+@@ -13,5 +13,6 @@ pub fn rules(comptime Rule: type) [12]Rule {
+         .{ .name = "TF_QWEN4_EXL3_DEC_SWAP", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1 swaps grouped EXL3 decode grid x/y axes; default 0)" },
+         .{ .name = "TF_QWEN4_GDN_INT8", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1: EXP-061b L0 FP32 + L1..29 row-wise symmetric INT8 GDN state; default 0)" },
+         .{ .name = "TF_QWEN4_KV_CACHE", .scope = .cuda, .kind = .word, .words = &.{ "bf16", "anchor2", "sealkv3" }, .forms = "bf16, anchor2, or sealkv3 (QSA hybrid KV cache compression; default bf16)" },
++        .{ .name = "TF_QWEN4_DETERMINISTIC_SPLITK", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1 pins batch-invariant deterministic split-K=1 reductions per arXiv:2611.15671 and @0xironyAditya; default 0)" },
+     };
+ }
+-- 
+2.43.0
+

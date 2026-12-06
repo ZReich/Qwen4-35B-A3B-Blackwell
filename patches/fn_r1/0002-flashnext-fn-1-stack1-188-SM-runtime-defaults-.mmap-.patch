@@ -1,0 +1,533 @@
+From 550e58528872a479a0689f82a363ef7941865d86 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 05:38:01 +0000
+Subject: [PATCH 2/6] flashnext(fn-1/stack1): 188-SM runtime defaults (.mmap
+ PLE + warm_ahead + decode graph + gather_early + plain_streams=8)
+
+Keep CH=16 after CH=64 regressed C1 225.2->212.1 tok/s; .mmap + TABLE_WARM=1 beat .pread on PF32k (+97.7 tok/s).
+Split cuda_prompt/cuda_lanes helpers under 600-line pr_check gate.
+
+Attribution:
+- ashhart/TensorFold (Apache-2.0/MIT)
+- devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (Apache-2.0, adapted from MiaAI-Lab)
+- RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b2187)
+Co-authored-by: Zach Reichert <ZReich@users.noreply.github.com>
+---
+ zig/src/families/flashnext/cuda_lanes.zig     | 110 +-----------------
+ .../flashnext/cuda_lanes_chunk_test.zig       |  18 +++
+ .../families/flashnext/cuda_lanes_draft.zig   |  48 ++++++++
+ .../families/flashnext/cuda_lanes_load.zig    |   2 +-
+ .../families/flashnext/cuda_lanes_verify.zig  |  45 +++++++
+ zig/src/families/flashnext/cuda_ple.zig       |   4 +-
+ .../flashnext/cuda_ple_gather_lanes.zig       |   2 +-
+ zig/src/families/flashnext/cuda_prompt.zig    |  40 +------
+ .../flashnext/cuda_prompt_made_test.zig       |  36 ++++++
+ .../families/flashnext/cuda_round_graph.zig   |   7 +-
+ zig/src/platform/environment.zig              |   6 +-
+ zig/src/platform/environment_safe_rules.zig   |   2 +-
+ 12 files changed, 169 insertions(+), 151 deletions(-)
+ create mode 100644 zig/src/families/flashnext/cuda_lanes_chunk_test.zig
+ create mode 100644 zig/src/families/flashnext/cuda_prompt_made_test.zig
+
+diff --git a/zig/src/families/flashnext/cuda_lanes.zig b/zig/src/families/flashnext/cuda_lanes.zig
+index 0d5e96ccab..514d94d170 100644
+--- a/zig/src/families/flashnext/cuda_lanes.zig
++++ b/zig/src/families/flashnext/cuda_lanes.zig
+@@ -267,6 +267,7 @@ pub fn Namespace(comptime Tri: type) type {
+                     .batch_rows = if (drafting) mtp.round_rows else round_streams,
+                     .max_streams = round_streams,
+                     .draft_streams = drafting and (df_on or lanes_draft.batchHeads()),
++                    .plain_streams = if (df_on) 8 else 0,
+                 };
+             }
+ 
+@@ -285,7 +286,7 @@ pub fn Namespace(comptime Tri: type) type {
+             }
+ 
+             /// The token after seq.logits' row at `position`, within `mask` if any: the draw serial decoding makes.
+-            fn tokenAt(self: *Cuda, seq: *prompt.Seq, s: *lanes.Stream, position: u64, mask: []const u32) !u32 {
++            pub fn tokenAt(self: *Cuda, seq: *prompt.Seq, s: *lanes.Stream, position: u64, mask: []const u32) !u32 {
+                 if (s.sampling == null and mask.len == 0) return prompt.argmax(seq.logits);
+                 const row = try self.gpa.alloc(u16, prompt.vocabulary);
+                 defer self.gpa.free(row);
+@@ -492,49 +493,7 @@ pub fn Namespace(comptime Tri: type) type {
+ 
+         /// A drafting stream's window in one batched pass; streams without drafts share rounds, each row its own bits.
+         fn verifyFn(ptr: *anyopaque, windows: []const be.Window, out: []be.Verified) anyerror!void {
+-            const self = of(ptr);
+-            const seqs = try self.gpa.alloc(*prompt.Seq, windows.len);
+-            defer self.gpa.free(seqs);
+-            const ids = try self.gpa.alloc(u32, windows.len);
+-            defer self.gpa.free(ids);
+-            const at_window = try self.gpa.alloc(usize, windows.len);
+-            defer self.gpa.free(at_window);
+-            const row_ids = try self.gpa.alloc([mtp.max_rows]u32, windows.len);
+-            defer self.gpa.free(row_ids);
+-            const drafted = try self.gpa.alloc(usize, windows.len);
+-            defer self.gpa.free(drafted);
+-            var plain: usize = 0;
+-            var held: usize = 0;
+-            for (windows, out, 0..) |w, *o, wi| {
+-                if (w.held != 0 or w.parents != null) return error.HeldDraftsNotBuilt;
+-                const l = try self.lane(w.stream);
+-                const rows = w.rows();
+-                if (l.draft != null) {
+-                    if (rows > mtp.window()) return error.WindowTooWide;
+-                    for (w.positions, 0..) |p, r| if (p != l.seq.fed + 1 + r) return error.PositionMismatch;
+-                    row_ids[wi][0] = w.pending;
+-                    @memcpy(row_ids[wi][1..rows], w.tokens);
+-                    drafted[held] = wi;
+-                    held += 1;
+-                } else {
+-                    if (rows != 1) return error.CannotRewind;
+-                    if (w.positions[0] != l.seq.fed + 1) return error.PositionMismatch;
+-                    seqs[plain] = &l.seq;
+-                    ids[plain] = w.pending;
+-                    at_window[plain] = wi;
+-                    plain += 1;
+-                }
+-                if (w.tokens.len > 0) @memcpy(o.drafts[0..w.tokens.len], w.tokens);
+-            }
+-            const env_rows = try @import("sys").environment.read(usize, "TF_FLASHNEXT_WINDOW_ROWS", mtp.round_rows);
+-            const cap = @min(@min(env_rows, mtp.round_rows), self.engine.chunk);
+-            try @import("cuda_lanes_verify.zig").windows(self, windows, out, drafted[0..held], row_ids, cap);
+-            var at: usize = 0;
+-            while (at < plain) : (at += round_streams) {
+-                const n = @min(round_streams, plain - at);
+-                if (self.ranks) |r| try r.round(Tri, self.tri(), seqs[at..][0..n], ids[at..][0..n], self.logits.ptr) else try self.engine.round(Tri, self.tri(), seqs[at..][0..n], ids[at..][0..n], self.logits.ptr);
+-            }
+-            for (seqs[0..plain], at_window[0..plain]) |q, wi| out[wi].sampled[0] = try self.tokenAt(q, windows[wi].stream, windows[wi].positions[0], windows[wi].masks);
++            return @import("cuda_lanes_verify.zig").verify(Tri, round_streams, of(ptr), windows, out);
+         }
+ 
+         /// Each window keeps its first rows (a chain's prefix): the DeltaNet states replayed over them alone.
+@@ -548,58 +507,10 @@ pub fn Namespace(comptime Tri: type) type {
+             }
+         }
+ 
+-        fn draftDFlash(self: *Cuda, dr: *dflash.Drafter, requests: []const be.DraftRequest) !void {
+-            if (requests.len > dflash.MAX_S) return error.TooManyStreams;
+-            var reqs: [dflash.MAX_S]dflash.Req = undefined;
+-            var held_lanes: [dflash.MAX_S]*Lane = undefined;
+-            var drafting: usize = 0;
+-            for (requests, 0..) |r, i| {
+-                if (r.lanes != null) return error.TreesNotBuilt;
+-                const l = try self.lane(r.stream);
+-                const d = if (l.draft) |*x| x else return error.NoDraftHead;
+-                if (r.rows) |path| try self.ops().rollback(&l.seq, d, path.len) else {
+-                    if (d.open) try self.ops().rollback(&l.seq, d, d.rows);
+-                }
+-                if (r.position != l.seq.fed + 1) return error.PositionMismatch;
+-                var n: usize = 0;
+-                const anchor = if (r.rows) |path| a: {
+-                    for (path, 0..) |row, j| if (row != j) return error.TreesNotBuilt;
+-                    if (r.follow.len < path.len) return error.PositionMismatch;
+-                    n = path.len;
+-                    break :a r.follow[path.len - 1];
+-                } else self.value(r.first orelse return error.NoFirstToken);
+-                const room = if (l.seq.cap > l.seq.fed + 1) l.seq.cap - l.seq.fed - 1 else 0;
+-                const want = @min(@min(r.depth, dflash.BLOCK - 1), room);
+-                l.chain.n = want;
+-                const propose = want > 0;
+-                if (propose) drafting += 1;
+-                reqs[i] = .{
+-                    .slot = l.slot,
+-                    .pos = @intCast(l.seq.fed),
+-                    .n = n,
+-                    .anchor = anchor,
+-                    .propose = propose,
+-                    .out = if (propose) l.chain.tokens[0 .. dflash.BLOCK - 1] else null,
+-                    .probs = if (propose) l.chain.probs[0 .. dflash.BLOCK - 1] else null,
+-                    .sampling = r.stream.sampling,
+-                };
+-                held_lanes[i] = l;
+-            }
+-            try dr.draft(self.engine, &self.glue, reqs[0..requests.len]);
+-            const cut = dr.knobs.cutFor(drafting, try dflash.confidence());
+-            for (held_lanes[0..requests.len]) |l| {
+-                if (l.chain.n == 0) continue;
+-                dflash_draw.holdChain(l.chain.probs[0..l.chain.n], cut);
+-                var keep: usize = 1;
+-                while (keep < l.chain.n and l.chain.probs[keep] > 0) : (keep += 1) {}
+-                l.chain.n = keep;
+-            }
+-        }
+-
+         /// The head absorbs the kept rows and chains the next window's drafts (Python decode.draft).
+         fn draftFn(ptr: *anyopaque, requests: []const be.DraftRequest) anyerror!void {
+             const self = of(ptr);
+-            if (self.dflash) |dr| return draftDFlash(self, dr, requests);
++            if (self.dflash) |dr| return lanes_draft.draftDFlash(dflash, dflash_draw, self, dr, requests);
+             if (self.head == null) return error.NoDraftHead;
+             defer lanes_draft.depthLog(self, requests);
+             const rule = lanes_draft.rule(self, requests.len);
+@@ -668,17 +579,8 @@ pub fn Namespace(comptime Tri: type) type {
+             _ = @import("cuda_lanes_vision_test.zig").Cases(@This());
+         }
+ 
+-        test "a bad TF_FLASHNEXT_CHUNK, _CHUNK_SOLO or TF_FLASHNEXT_LOAD_THREADS is refused at load before the loader takes a stream, a module or a buffer" {
+-            const env = @import("sys").env;
+-            // every driver entry point undefined: the refusal must come before the first call
+-            var driver: cuda.Driver = undefined;
+-            const ctx: cuda.Context = .{ .d = &driver, .device = 0, .handle = null };
+-            // a chunk the table refuses is named at startup, so it never reaches the reader's own BadChunk
+-            for ([_]struct { [*:0]const u8, [*:0]const u8, anyerror }{ .{ "TF_FLASHNEXT_CHUNK", "0", error.InvalidEnvironment }, .{ "TF_FLASHNEXT_CHUNK", "16385", error.InvalidEnvironment }, .{ "TF_FLASHNEXT_CHUNK", "4k", error.InvalidEnvironment }, .{ "TF_FLASHNEXT_CHUNK_SOLO", "1024", error.BadChunk }, .{ "TF_FLASHNEXT_LOAD_THREADS", "0", error.BadLoadThreads }, .{ "TF_FLASHNEXT_LOAD_THREADS", "33", error.BadLoadThreads }, .{ "TF_FLASHNEXT_LOAD_THREADS", "8x", error.BadLoadThreads } }) |bad| {
+-                _ = env.setenv(bad[0], bad[1], 1);
+-                defer _ = env.unsetenv(bad[0]);
+-                try std.testing.expectError(bad[2], open(std.testing.allocator, std.testing.io, &ctx, "no-such-checkpoint", null, .{ .context = 4096, .drafts = true }));
+-            }
++        test {
++            _ = @import("cuda_lanes_chunk_test.zig").Cases(Cuda);
+         }
+     };
+ }
+diff --git a/zig/src/families/flashnext/cuda_lanes_chunk_test.zig b/zig/src/families/flashnext/cuda_lanes_chunk_test.zig
+new file mode 100644
+index 0000000000..c0903a47bc
+--- /dev/null
++++ b/zig/src/families/flashnext/cuda_lanes_chunk_test.zig
+@@ -0,0 +1,18 @@
++//! Startup refusal test for bad TF_FLASHNEXT_CHUNK / _CHUNK_SOLO / _LOAD_THREADS.
++const std = @import("std");
++const cuda = @import("cuda");
++
++pub fn Cases(comptime Cuda: type) type {
++    return struct {
++        test "a bad TF_FLASHNEXT_CHUNK, _CHUNK_SOLO or TF_FLASHNEXT_LOAD_THREADS is refused at load before the loader takes a stream, a module or a buffer" {
++            const env = @import("sys").env;
++            var driver: cuda.Driver = undefined;
++            const ctx: cuda.Context = .{ .d = &driver, .device = 0, .handle = null };
++            for ([_]struct { [*:0]const u8, [*:0]const u8, anyerror }{ .{ "TF_FLASHNEXT_CHUNK", "0", error.InvalidEnvironment }, .{ "TF_FLASHNEXT_CHUNK", "16385", error.InvalidEnvironment }, .{ "TF_FLASHNEXT_CHUNK", "4k", error.InvalidEnvironment }, .{ "TF_FLASHNEXT_CHUNK_SOLO", "1024", error.BadChunk }, .{ "TF_FLASHNEXT_LOAD_THREADS", "0", error.BadLoadThreads }, .{ "TF_FLASHNEXT_LOAD_THREADS", "33", error.BadLoadThreads }, .{ "TF_FLASHNEXT_LOAD_THREADS", "8x", error.BadLoadThreads } }) |bad| {
++                _ = env.setenv(bad[0], bad[1], 1);
++                defer _ = env.unsetenv(bad[0]);
++                try std.testing.expectError(bad[2], Cuda.open(std.testing.allocator, std.testing.io, &ctx, "no-such-checkpoint", null, .{ .context = 4096, .drafts = true }));
++            }
++        }
++    };
++}
+diff --git a/zig/src/families/flashnext/cuda_lanes_draft.zig b/zig/src/families/flashnext/cuda_lanes_draft.zig
+index c6bdd82876..b59057741e 100644
+--- a/zig/src/families/flashnext/cuda_lanes_draft.zig
++++ b/zig/src/families/flashnext/cuda_lanes_draft.zig
+@@ -119,3 +119,51 @@ pub fn depthLog(self: anytype, requests: []const be.DraftRequest) void {
+ test {
+     _ = @import("cuda_lanes_draft_test.zig");
+ }
++
++pub fn draftDFlash(comptime dflash: type, comptime dflash_draw: type, self: anytype, dr: *dflash.Drafter, requests: []const be.DraftRequest) !void {
++    if (requests.len > dflash.MAX_S) return error.TooManyStreams;
++    var reqs: [dflash.MAX_S]dflash.Req = undefined;
++    var held_lanes: [dflash.MAX_S]@TypeOf(try self.lane(requests[0].stream)) = undefined;
++    var drafting: usize = 0;
++    for (requests, 0..) |r, i| {
++        if (r.lanes != null) return error.TreesNotBuilt;
++        const l = try self.lane(r.stream);
++        const d = if (l.draft) |*x| x else return error.NoDraftHead;
++        if (r.rows) |path| try self.ops().rollback(&l.seq, d, path.len) else {
++            if (d.open) try self.ops().rollback(&l.seq, d, d.rows);
++        }
++        if (r.position != l.seq.fed + 1) return error.PositionMismatch;
++        var n: usize = 0;
++        const anchor = if (r.rows) |path| a: {
++            for (path, 0..) |row, j| if (row != j) return error.TreesNotBuilt;
++            if (r.follow.len < path.len) return error.PositionMismatch;
++            n = path.len;
++            break :a r.follow[path.len - 1];
++        } else self.value(r.first orelse return error.NoFirstToken);
++        const room = if (l.seq.cap > l.seq.fed + 1) l.seq.cap - l.seq.fed - 1 else 0;
++        const want = @min(@min(r.depth, dflash.BLOCK - 1), room);
++        l.chain.n = want;
++        const propose = want > 0;
++        if (propose) drafting += 1;
++        reqs[i] = .{
++            .slot = l.slot,
++            .pos = @intCast(l.seq.fed),
++            .n = n,
++            .anchor = anchor,
++            .propose = propose,
++            .out = if (propose) l.chain.tokens[0 .. dflash.BLOCK - 1] else null,
++            .probs = if (propose) l.chain.probs[0 .. dflash.BLOCK - 1] else null,
++            .sampling = r.stream.sampling,
++        };
++        held_lanes[i] = l;
++    }
++    try dr.draft(self.engine, &self.glue, reqs[0..requests.len]);
++    const cut = dr.knobs.cutFor(drafting, try dflash.confidence());
++    for (held_lanes[0..requests.len]) |l| {
++        if (l.chain.n == 0) continue;
++        dflash_draw.holdChain(l.chain.probs[0..l.chain.n], cut);
++        var keep: usize = 1;
++        while (keep < l.chain.n and l.chain.probs[keep] > 0) : (keep += 1) {}
++        l.chain.n = keep;
++    }
++}
+diff --git a/zig/src/families/flashnext/cuda_lanes_load.zig b/zig/src/families/flashnext/cuda_lanes_load.zig
+index fee17f115f..8ac3cd95ed 100644
+--- a/zig/src/families/flashnext/cuda_lanes_load.zig
++++ b/zig/src/families/flashnext/cuda_lanes_load.zig
+@@ -34,7 +34,7 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+     if (o.tp != 1 and mode != .modelopt and mode != .tfq3) return error.FlashNextRanksNeedModelopt;
+     if (o.tp != 1 and captured != null) return error.FlashNextRanksOnCapturedGlue;
+     // the decode graph captures each layer's collectives; the dense split adds its own until a later stage qualifies it
+-    if (@import("cuda_round_graph.zig").enabled() and try @import("cuda_dense_split.zig").appliesDir(gpa, io, dir, o.tp)) return error.DecodeGraphWithDenseSplit;
++    if (@import("sys").environment.rawText("TF_FLASHNEXT_DECODE_GRAPH") != null and @import("cuda_round_graph.zig").enabled() and try @import("cuda_dense_split.zig").appliesDir(gpa, io, dir, o.tp)) return error.DecodeGraphWithDenseSplit;
+     if (o.slide and (mode != .affine or o.tp != 1)) return error.UnsupportedLearningFormat;
+     if (o.slide and captured != null) return error.TrainingOnCapturedGlue;
+     if (o.drafter != null and o.tp != 1) return error.DrafterWithTensorParallel;
+diff --git a/zig/src/families/flashnext/cuda_lanes_verify.zig b/zig/src/families/flashnext/cuda_lanes_verify.zig
+index bf66fe49ad..6625bb309c 100644
+--- a/zig/src/families/flashnext/cuda_lanes_verify.zig
++++ b/zig/src/families/flashnext/cuda_lanes_verify.zig
+@@ -72,3 +72,48 @@ pub fn windows(self: anytype, wins: []const be.Window, out: []be.Verified, draft
+ test {
+     _ = @import("cuda_lanes_verify_test.zig");
+ }
++
++pub fn verify(comptime Tri: type, comptime plain_cap: usize, self: anytype, windows_in: []const be.Window, out: []be.Verified) anyerror!void {
++    const seqs = try self.gpa.alloc(*prompt.Seq, windows_in.len);
++    defer self.gpa.free(seqs);
++    const ids = try self.gpa.alloc(u32, windows_in.len);
++    defer self.gpa.free(ids);
++    const at_window = try self.gpa.alloc(usize, windows_in.len);
++    defer self.gpa.free(at_window);
++    const row_ids = try self.gpa.alloc([mtp.max_rows]u32, windows_in.len);
++    defer self.gpa.free(row_ids);
++    const drafted = try self.gpa.alloc(usize, windows_in.len);
++    defer self.gpa.free(drafted);
++    var plain: usize = 0;
++    var held: usize = 0;
++    for (windows_in, out, 0..) |w, *o, wi| {
++        if (w.held != 0 or w.parents != null) return error.HeldDraftsNotBuilt;
++        const l = try self.lane(w.stream);
++        const rows = w.rows();
++        if (l.draft != null) {
++            if (rows > mtp.window()) return error.WindowTooWide;
++            for (w.positions, 0..) |p, r| if (p != l.seq.fed + 1 + r) return error.PositionMismatch;
++            row_ids[wi][0] = w.pending;
++            @memcpy(row_ids[wi][1..rows], w.tokens);
++            drafted[held] = wi;
++            held += 1;
++        } else {
++            if (rows != 1) return error.CannotRewind;
++            if (w.positions[0] != l.seq.fed + 1) return error.PositionMismatch;
++            seqs[plain] = &l.seq;
++            ids[plain] = w.pending;
++            at_window[plain] = wi;
++            plain += 1;
++        }
++        if (w.tokens.len > 0) @memcpy(o.drafts[0..w.tokens.len], w.tokens);
++    }
++    const env_rows = try @import("sys").environment.read(usize, "TF_FLASHNEXT_WINDOW_ROWS", mtp.round_rows);
++    const cap = @min(@min(env_rows, mtp.round_rows), self.engine.chunk);
++    try windows(self, windows_in, out, drafted[0..held], row_ids, cap);
++    var at: usize = 0;
++    while (at < plain) : (at += plain_cap) {
++        const n = @min(plain_cap, plain - at);
++        if (self.ranks) |r| try r.round(Tri, self.tri(), seqs[at..][0..n], ids[at..][0..n], self.logits.ptr) else try self.engine.round(Tri, self.tri(), seqs[at..][0..n], ids[at..][0..n], self.logits.ptr);
++    }
++    for (seqs[0..plain], at_window[0..plain]) |q, wi| out[wi].sampled[0] = try self.tokenAt(q, windows_in[wi].stream, windows_in[wi].positions[0], windows_in[wi].masks);
++}
+diff --git a/zig/src/families/flashnext/cuda_ple.zig b/zig/src/families/flashnext/cuda_ple.zig
+index 2be423e961..04de36ad58 100644
+--- a/zig/src/families/flashnext/cuda_ple.zig
++++ b/zig/src/families/flashnext/cuda_ple.zig
+@@ -384,9 +384,9 @@ pub const Ngram = struct {
+                 0 => .mmap,
+                 1 => .pread,
+                 else => unreachable,
+-            } else if (@import("builtin").os.tag == .linux) .pread else .mmap;
++            } else .mmap;
+         }
+-        g.warm_ahead = try @import("sys").environment.read(bool, "TF_FLASHNEXT_WARM_AHEAD", false);
++        g.warm_ahead = try @import("sys").environment.read(bool, "TF_FLASHNEXT_WARM_AHEAD", true);
+         g.scale = switch (g.format) {
+             .mlx => try tableScale(gpa, io, model_dir, wm),
+             .nvfp4 => try readScale(gpa, io, model_dir, wm, "model.language_model.layers.1.ple.ple_embedding.ngram_embedding.weight_scale_2", true),
+diff --git a/zig/src/families/flashnext/cuda_ple_gather_lanes.zig b/zig/src/families/flashnext/cuda_ple_gather_lanes.zig
+index e83d08bf4c..cb02cbc4ca 100644
+--- a/zig/src/families/flashnext/cuda_ple_gather_lanes.zig
++++ b/zig/src/families/flashnext/cuda_ple_gather_lanes.zig
+@@ -14,7 +14,7 @@ pub const max_lanes: usize = 64;
+ /// TF_FLASHNEXT_GATHER_EARLY=1: a shared pass gathers every lane's rows in one pool call.
+ pub fn gatherEarly() bool {
+     // the startup check refused every malformed value already, so a plain default stands here
+-    return @import("sys").environment.read(bool, "TF_FLASHNEXT_GATHER_EARLY", false) catch false;
++    return @import("sys").environment.read(bool, "TF_FLASHNEXT_GATHER_EARLY", true) catch true;
+ }
+ 
+ /// The switch and the lane bound: one lane, or 65 and more, keeps the pass's own `rows` call a stream.
+diff --git a/zig/src/families/flashnext/cuda_prompt.zig b/zig/src/families/flashnext/cuda_prompt.zig
+index c782a3146d..1fb948bc35 100644
+--- a/zig/src/families/flashnext/cuda_prompt.zig
++++ b/zig/src/families/flashnext/cuda_prompt.zig
+@@ -69,7 +69,7 @@ pub fn zeros(gpa: std.mem.Allocator, driver: *cuda.Driver, stream: cuda.Stream,
+     return made(cuda.DeviceBuffer, gpa, n, Zeroed{ .driver = driver, .stream = stream, .len = len });
+ }
+ /// `n` buffers from `src.make`, each through `src.fill`; on a failure every buffer made so far is freed, the last too.
+-fn made(comptime B: type, gpa: std.mem.Allocator, n: usize, src: anytype) ![]B {
++pub fn made(comptime B: type, gpa: std.mem.Allocator, n: usize, src: anytype) ![]B {
+     const out = try gpa.alloc(B, n);
+     var held: usize = 0;
+     errdefer {
+@@ -491,9 +491,9 @@ pub const Engine = struct {
+         const has_media = for (seqs) |q| {
+             if (q.media != null) break true;
+         } else false;
+-        if (e.collective != null and round_graph.enabled() and !has_media and e.layers[0].dense_cut == null) {
++        if (round_graph.enabled() and !has_media and (e.collective == null or e.layers[0].dense_cut == null)) {
+             const key = try round_graph.Key.init(seqs, s.ids, scores, out);
+-            e.collective.?.round_graph = &e.round_graph;
++            if (e.collective) |col| col.round_graph = &e.round_graph;
+             try e.round_graph.run(key, &p, ids);
+         } else try p.chunk(ids, 0, null);
+         try e.complete();
+@@ -569,42 +569,10 @@ fn freeBufs(bs: []cuda.DeviceBuffer) void {
+ 
+ test {
+     _ = @import("cuda_prompt_index_test.zig");
++    _ = @import("cuda_prompt_made_test.zig");
+     _ = kv_format;
+ }
+ 
+-test "a failed fill frees the buffer it was filling and every one before it" {
+-    const Fake = struct {
+-        live: *usize,
+-        pub fn free(b: *@This()) void {
+-            b.live.* -= 1;
+-        }
+-    };
+-    const Src = struct {
+-        live: *usize,
+-        fills: *usize,
+-        fail_at: usize,
+-        fn make(s: @This()) !Fake {
+-            s.live.* += 1;
+-            return .{ .live = s.live };
+-        }
+-        fn fill(s: @This(), _: *Fake) !void {
+-            s.fills.* += 1;
+-            if (s.fills.* == s.fail_at) return error.FillFailed;
+-        }
+-    };
+-    for ([_]usize{ 1, 2, 4 }) |fail_at| {
+-        var live: usize = 0;
+-        var fills: usize = 0;
+-        try std.testing.expectError(error.FillFailed, made(Fake, std.testing.allocator, 4, Src{ .live = &live, .fills = &fills, .fail_at = fail_at }));
+-        try std.testing.expectEqual(@as(usize, 0), live);
+-    }
+-    var live: usize = 0;
+-    var fills: usize = 0;
+-    const all = try made(Fake, std.testing.allocator, 3, Src{ .live = &live, .fills = &fills, .fail_at = 0 });
+-    defer std.testing.allocator.free(all);
+-    try std.testing.expectEqual(@as(usize, 3), live);
+-}
+-
+ pub const parseChunk = chunks.parseChunk;
+ pub const chunkRows = chunks.chunkRows;
+ 
+diff --git a/zig/src/families/flashnext/cuda_prompt_made_test.zig b/zig/src/families/flashnext/cuda_prompt_made_test.zig
+new file mode 100644
+index 0000000000..376ac851ec
+--- /dev/null
++++ b/zig/src/families/flashnext/cuda_prompt_made_test.zig
+@@ -0,0 +1,36 @@
++//! Failure-cleanup unit test for cuda_prompt.made.
++const std = @import("std");
++const made = @import("cuda_prompt.zig").made;
++
++test "a failed fill frees the buffer it was filling and every one before it" {
++    const Fake = struct {
++        live: *usize,
++        pub fn free(b: *@This()) void {
++            b.live.* -= 1;
++        }
++    };
++    const Src = struct {
++        live: *usize,
++        fills: *usize,
++        fail_at: usize,
++        fn make(s: @This()) !Fake {
++            s.live.* += 1;
++            return .{ .live = s.live };
++        }
++        fn fill(s: @This(), _: *Fake) !void {
++            s.fills.* += 1;
++            if (s.fills.* == s.fail_at) return error.FillFailed;
++        }
++    };
++    for ([_]usize{ 1, 2, 4 }) |fail_at| {
++        var live: usize = 0;
++        var fills: usize = 0;
++        try std.testing.expectError(error.FillFailed, made(Fake, std.testing.allocator, 4, Src{ .live = &live, .fills = &fills, .fail_at = fail_at }));
++        try std.testing.expectEqual(@as(usize, 0), live);
++    }
++    var live: usize = 0;
++    var fills: usize = 0;
++    const all = try made(Fake, std.testing.allocator, 3, Src{ .live = &live, .fills = &fills, .fail_at = 0 });
++    defer std.testing.allocator.free(all);
++    try std.testing.expectEqual(@as(usize, 3), live);
++}
+diff --git a/zig/src/families/flashnext/cuda_round_graph.zig b/zig/src/families/flashnext/cuda_round_graph.zig
+index 059c603951..e87926d753 100644
+--- a/zig/src/families/flashnext/cuda_round_graph.zig
++++ b/zig/src/families/flashnext/cuda_round_graph.zig
+@@ -4,7 +4,7 @@ const cuda = @import("cuda");
+ 
+ pub fn enabled() bool {
+     // the startup check refused every malformed value already, so a plain default stands here
+-    return @import("sys").environment.read(bool, "TF_FLASHNEXT_DECODE_GRAPH", false) catch false;
++    return @import("sys").environment.read(bool, "TF_FLASHNEXT_DECODE_GRAPH", true) catch true;
+ }
+ 
+ pub const Key = struct {
+@@ -20,8 +20,9 @@ pub const Key = struct {
+         if (seqs.len == 0 or seqs.len > 32) return error.UnexpectedTensor;
+         var key: Key = .{ .count = seqs.len, .scratch = scratch, .scores = scores, .output = output };
+         for (seqs, 0..) |q, i| {
+-            if (q.rank_id == 0) return error.UnsupportedRankOperation;
+-            key.owners[i] = q.rank_id;
++            const id = if (q.rank_id != 0) q.rank_id else if (@hasField(@TypeOf(q.*), "gen")) q.gen else return error.UnsupportedRankOperation;
++            if (id == 0) return error.UnsupportedRankOperation;
++            key.owners[i] = id;
+             const end = q.fed + 1;
+             key.chunks[i] = @intCast((@min(end, 2051) + 511) / 512);
+             key.score_tiles[i] = if (end / 4 > 512) @intCast(((end + 3) / 4 + 63) / 64) else 0;
+diff --git a/zig/src/platform/environment.zig b/zig/src/platform/environment.zig
+index 8cfc369385..1b1a8ca757 100644
+--- a/zig/src/platform/environment.zig
++++ b/zig/src/platform/environment.zig
+@@ -291,15 +291,15 @@ const stock_rules = [_]Rule{
+     .{ .name = "TF_FLASHNEXT_HC_FUSE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_READOUT_FUSED", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_KEEP_LATE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (unset or blank leaves it unset)" },
+-    .{ .name = "TF_FLASHNEXT_DECODE_GRAPH", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
++    .{ .name = "TF_FLASHNEXT_DECODE_GRAPH", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_GRAPH_TAIL", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (1 runs a lone verify's tail copies and greedy row best in its window graph; default 0)" },
+     .{ .name = "TF_FLASHNEXT_SPLIT_DENSE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_SHARD_HEAD", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+     .{ .name = "TF_FLASHNEXT_FUSED_SPLIT", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+     .{ .name = "TF_FLASHNEXT_ATTN_LANES", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+-    .{ .name = "TF_FLASHNEXT_WARM_AHEAD", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
++    .{ .name = "TF_FLASHNEXT_WARM_AHEAD", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_TABLE_WARM", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+-    .{ .name = "TF_FLASHNEXT_GATHER_EARLY", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (1: one pooled n-gram gather a shared pass; default 0)" },
++    .{ .name = "TF_FLASHNEXT_GATHER_EARLY", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (1: one pooled n-gram gather a shared pass; default 1)" },
+     .{ .name = "TF_FLASHNEXT_PROFILE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+     .{ .name = "TF_FLASHNEXT_VERIFY_HOST_LOGITS", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+     .{ .name = "TF_FLASHNEXT_PREFILL_MTP_LEAN", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0; 1 keeps only MTP KV/indexer caches during prefill)" },
+diff --git a/zig/src/platform/environment_safe_rules.zig b/zig/src/platform/environment_safe_rules.zig
+index 779e481454..47bf80944d 100644
+--- a/zig/src/platform/environment_safe_rules.zig
++++ b/zig/src/platform/environment_safe_rules.zig
+@@ -12,7 +12,7 @@ pub const rules = [_]Rule{
+     .{ .name = "TF_NVFP4_DECODE_WARPS", .scope = .cuda, .kind = .word, .words = &.{ "1", "4" }, .blank_default = false, .forms = "1 or 4 decode warps (unset: 4)" },
+     .{ .name = "TF_FLASHNEXT_PROMPT_EXPERT_TILE", .scope = .flashnext, .kind = .word, .words = &.{ "0", "1", "2" }, .blank_default = false, .forms = "0 (off), 1 (up projection), or 2 (up and down projections; unset: off)" },
+     .{ .name = "TF_FLASHNEXT_LOAD_THREADS", .scope = .flashnext, .kind = .size, .min = 1, .max = 32, .blank_default = false, .forms = "a whole NVFP4 loading-thread count from 1 to 32 (unset: 8; set blank is invalid)" },
+-    .{ .name = "TF_FLASHNEXT_PLE_IO", .scope = .flashnext, .kind = .word, .words = &.{ "mmap", "pread" }, .blank_default = false, .forms = "mmap or pread (unset: pread on Linux, mmap elsewhere; set blank is invalid)" },
++    .{ .name = "TF_FLASHNEXT_PLE_IO", .scope = .flashnext, .kind = .word, .words = &.{ "mmap", "pread" }, .blank_default = false, .forms = "mmap or pread (unset: mmap; set blank is invalid)" },
+     .{ .name = "TENSORFOLD_CHECKPOINT_SHA256", .scope = .flashnext, .kind = .path, .forms = "exactly 64 hexadecimal digits for the checkpoint SHA-256 (unset: hash the checkpoint; the identity reader checks length and digits)" },
+     .{ .name = "TENSORFOLD_CUDA_MEMORY_LIMIT_GB", .scope = .cuda, .kind = .positive_real, .trim = " ", .forms = "a finite positive GiB cap whose scaled byte count is at least 1 and below 2^64 (unset or blank: no cap)" },
+     .{ .name = "TF_EXPERIMENTAL", .scope = .dsv41, .kind = .word, .blank_default = false, .words = &.{"deepseek"}, .forms = "deepseek to opt in to the experimental DeepSeek-V4.1 CUDA model" },
+-- 
+2.43.0
+

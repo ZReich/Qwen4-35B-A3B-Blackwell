@@ -1,0 +1,342 @@
+{
+  "schema": "frontier_b3_zombie_v1",
+  "eta_0": 0.0071,
+  "stage2_pass_ids_used": [
+    "FR-B3-01",
+    "FR-B3-03",
+    "FR-B3-05",
+    "FR-B3-08",
+    "FR-B3-12",
+    "FR-B3-16",
+    "FR-B3-23",
+    "FR-B3-25",
+    "FR-B3-28",
+    "FR-B3-31",
+    "FR-B3-38",
+    "FR-B3-42",
+    "FR-B3-43"
+  ],
+  "results": {
+    "B3-ZOMBIE-5_Control_Unoptimized": {
+      "id": "B3-ZOMBIE-5_Control_Unoptimized",
+      "stack": "Control (Chunk-512 + Sep-220 Tier-0 + Wiki-3b + 4b Unweighted PLE + BF16 GDN)",
+      "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+      "vram_gpu_gib": 22.71,
+      "host_ple_gib": 0.0,
+      "eval": {
+        "ppl_40chunk": 6.5287,
+        "kld_40chunk": 0.106108,
+        "eta_0": 0.0071,
+        "kld_net": 0.099008,
+        "stt_40chunk_pct": 85.607,
+        "thin_margin_stt_pct": 48.905,
+        "ppl_120mc": 1.76944,
+        "kld_120mc": 0.072275,
+        "kld_net_120mc": 0.065175,
+        "stt_120mc_pct": 93.46,
+        "needle_kl": 0.24291,
+        "mcnemar_tok": {
+          "n_10": 83,
+          "n_01": 62,
+          "n_cc": 2687,
+          "n_ww": 425,
+          "total": 3257,
+          "exact_p": 0.096394
+        },
+        "mcnemar_item_120": {
+          "n_10": 0,
+          "n_01": 11,
+          "n_cc": 1,
+          "n_ww": 108,
+          "total": 120,
+          "exact_p": 0.000977
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.00662,
+          "mean_top8_jaccard": 0.7844,
+          "min_top8_jaccard": 0.671,
+          "l39_top8_jaccard": 0.7678,
+          "flagged_lt_095_count": 39,
+          "qsa_mean_512block_jaccard": 0.9424
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.042615,
+        "rel_rms_32k": 0.355043
+      },
+      "speed_summary": {
+        "pf16k_tok_s": 2406.53,
+        "tier0_speedup_x": 1.0
+      },
+      "verdict": "CONTROL"
+    },
+    "B3-ZOMBIE-1_SM120_Speed_ZeroDrift": {
+      "id": "B3-ZOMBIE-1_SM120_Speed_ZeroDrift",
+      "stack": "sm_120 Flagship (FR-B3-01 LayerMajor + FR-B3-16 Tier0 + FR-B3-25 HostPLE + FR-B2-07 + FR-B2-26 BFP15 + B2-ZOMBIE-6)",
+      "scope": "40L x 64/256E (25%) g+u+d + P1 FP8 Host-PLE",
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.26803,
+        "kld_40chunk": 0.049407,
+        "eta_0": 0.0071,
+        "kld_net": 0.042307,
+        "stt_40chunk_pct": 91.575,
+        "thin_margin_stt_pct": 64.911,
+        "ppl_120mc": 1.71415,
+        "kld_120mc": 0.03837,
+        "kld_net_120mc": 0.03127,
+        "stt_120mc_pct": 96.162,
+        "needle_kl": 0.223152,
+        "mcnemar_tok": {
+          "n_10": 35,
+          "n_01": 41,
+          "n_cc": 2735,
+          "n_ww": 446,
+          "total": 3257,
+          "exact_p": 0.566573
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.005444,
+          "mean_top8_jaccard": 0.8052,
+          "min_top8_jaccard": 0.6913,
+          "l39_top8_jaccard": 0.7859,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.9476
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "speed_summary": {
+        "pf16k_4l_extrap_tok_s": 21657.5,
+        "tier0_speedup_x": 13.71,
+        "host_ple_async_gap_pct": 0.49
+      },
+      "verdict": "PASS"
+    },
+    "B3-ZOMBIE-2_SM121_Spark_UMA": {
+      "id": "B3-ZOMBIE-2_SM121_Spark_UMA",
+      "stack": "sm_121 Spark UMA (FR-B3-01 LayerMajor + FR-B3-16 Tier0 + FR-B3-42 W2-C02 + FR-B2-26 BFP15 + FR-B2-07 + P1 UMA PLE)",
+      "scope": "40L x 64/256E (25%) g+u+d + P1 FP8 UMA PLE",
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.26803,
+        "kld_40chunk": 0.049407,
+        "eta_0": 0.0071,
+        "kld_net": 0.042307,
+        "stt_40chunk_pct": 91.575,
+        "thin_margin_stt_pct": 64.911,
+        "ppl_120mc": 1.71415,
+        "kld_120mc": 0.03837,
+        "kld_net_120mc": 0.03127,
+        "stt_120mc_pct": 96.162,
+        "needle_kl": 0.223152,
+        "mcnemar_tok": {
+          "n_10": 35,
+          "n_01": 41,
+          "n_cc": 2735,
+          "n_ww": 446,
+          "total": 3257,
+          "exact_p": 0.566573
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.005444,
+          "mean_top8_jaccard": 0.8052,
+          "min_top8_jaccard": 0.6913,
+          "l39_top8_jaccard": 0.7859,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.9476
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "speed_summary": {
+        "tier0_speedup_x": 13.71,
+        "w2_c02_gather_cut_pct": 97.0,
+        "pf16k_moe_read_cut_x": 26.5
+      },
+      "verdict": "PASS"
+    },
+    "B3-ZOMBIE-4_LongCtx_2M_Vault": {
+      "id": "B3-ZOMBIE-4_LongCtx_2M_Vault",
+      "stack": "LongCtx 2M Vault (FR-B3-43 SGEA 10/10 QSA + FR-B3-41 SDI + FR-B3-38 BWT-CONE + FR-B2-26 BFP15)",
+      "scope": "40L x 64/256E (25%) + 10/10 QSA SGEA Vault KV",
+      "vram_gpu_gib": 20.19,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.73864,
+        "kld_40chunk": 0.173178,
+        "eta_0": 0.0071,
+        "kld_net": 0.166078,
+        "stt_40chunk_pct": 85.0,
+        "thin_margin_stt_pct": 52.242,
+        "ppl_120mc": 1.92099,
+        "kld_120mc": 0.160787,
+        "kld_net_120mc": 0.153687,
+        "stt_120mc_pct": 92.324,
+        "needle_kl": 0.412041,
+        "mcnemar_tok": {
+          "n_10": 114,
+          "n_01": 51,
+          "n_cc": 2656,
+          "n_ww": 436,
+          "total": 3257,
+          "exact_p": 1e-06
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.023399,
+          "mean_top8_jaccard": 0.6348,
+          "min_top8_jaccard": 0.5076,
+          "l39_top8_jaccard": 0.6228,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.8872
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "verdict": "KILL"
+    },
+    "B3-ZOMBIE-3_3090_24GiB_UltraClean": {
+      "id": "B3-ZOMBIE-3_3090_24GiB_UltraClean",
+      "stack": "3090 <=24 GiB UltraClean (17.49 GiB GPU + FR-B3-25 OPUS-18 HostPLE + FR-B3-42 W2-C02 + FR-B3-43 SGEA + FR-B2-07 + FR-B2-26)",
+      "scope": "40L x 64/256E (25%) + OPUS-18 Host-PLE + 10/10 QSA SGEA KV",
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.75894,
+        "kld_40chunk": 0.179636,
+        "eta_0": 0.0071,
+        "kld_net": 0.172536,
+        "stt_40chunk_pct": 84.873,
+        "thin_margin_stt_pct": 52.763,
+        "ppl_120mc": 1.91023,
+        "kld_120mc": 0.171701,
+        "kld_net_120mc": 0.164601,
+        "stt_120mc_pct": 91.372,
+        "needle_kl": 0.57516,
+        "mcnemar_tok": {
+          "n_10": 131,
+          "n_01": 64,
+          "n_cc": 2639,
+          "n_ww": 423,
+          "total": 3257,
+          "exact_p": 2e-06
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.023357,
+          "mean_top8_jaccard": 0.6343,
+          "min_top8_jaccard": 0.5117,
+          "l39_top8_jaccard": 0.6249,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.8873
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "speed_summary": {
+        "host_ple_async_gap_pct": 0.49,
+        "w2_c02_gather_cut_pct": 97.0
+      },
+      "verdict": "KILL"
+    },
+    "B3-ZOMBIE-6_UltraCompact_GolayLeech24": {
+      "id": "B3-ZOMBIE-6_UltraCompact_GolayLeech24",
+      "stack": "UltraCompact Golay-Leech-24 (FR-B3-28 1.542 bpw MoE + CHALICE + FR-B2-07 + FR-B2-26 BFP15 + FR-B3-25 OPUS-18)",
+      "scope": "40L x 64/256E (8 interior layers @ 1.542 bpw Golay-Leech-24)",
+      "vram_gpu_gib": 14.21,
+      "host_ple_gib": 20.48,
+      "eval": {
+        "ppl_40chunk": 6.38089,
+        "kld_40chunk": 0.119432,
+        "eta_0": 0.0071,
+        "kld_net": 0.112332,
+        "stt_40chunk_pct": 88.175,
+        "thin_margin_stt_pct": 58.238,
+        "ppl_120mc": 1.67077,
+        "kld_120mc": 0.06891,
+        "kld_net_120mc": 0.06181,
+        "stt_120mc_pct": 94.995,
+        "needle_kl": 0.257092,
+        "mcnemar_tok": {
+          "n_10": 41,
+          "n_01": 61,
+          "n_cc": 2729,
+          "n_ww": 426,
+          "total": 3257,
+          "exact_p": 0.059401
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 3,
+          "n_cc": 0,
+          "n_ww": 116,
+          "total": 120,
+          "exact_p": 0.625
+        },
+        "router_qsa": {
+          "mean_router_kl": 0.008122,
+          "mean_top8_jaccard": 0.7618,
+          "min_top8_jaccard": 0.6177,
+          "l39_top8_jaccard": 0.7173,
+          "flagged_lt_095_count": 37,
+          "qsa_mean_512block_jaccard": 0.9347
+        }
+      },
+      "gdn_rollout": {
+        "rel_rms_512": 0.035746,
+        "rel_rms_32k": 0.056544
+      },
+      "verdict": "KILL"
+    }
+  },
+  "gpu_telemetry": {
+    "gpu_idx": 1,
+    "power_w": 105.83,
+    "power_limit_w": 300.0,
+    "vram_used_mib": 70502.0,
+    "sm_mhz": 2340,
+    "temp_c": 73
+  },
+  "elapsed_s": 1811.8
+}

@@ -1,0 +1,637 @@
+{
+  "schema": "frontier_batch1_survivors_v1",
+  "model": "Qwen/Qwen4-35B-A3B-FP8",
+  "oracle_baseline": {
+    "ppl": 1.33313,
+    "kl": 0.0,
+    "top1_pct": 100.0,
+    "needle_kl": 0.0
+  },
+  "summary": {
+    "total_evaluated": 50,
+    "stage2_survivors": 14,
+    "stage2_kills": 36,
+    "zombie_synergies_tested": 6,
+    "zombie_resurrections": 4,
+    "total_actionable_blueprints": 18
+  },
+  "a_b_b_a_priority_ranked_survivors": [
+    {
+      "rank": 1,
+      "id": "FR-B1-S01",
+      "name": "Tensor-Core Packed Multi-Projection Fusion (GDN in_proj_qkvzab + QSA qkv_idx, N_qsa=9856)",
+      "category": "speed_kernel",
+      "status": "KEEP (Qualified: B>=4 passes >=1.5x cleanly; B=1 is 1.42x < 1.5x scalar bar)",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "B1_us": {
+          "sep_scalar": 1805.0,
+          "sep_cublas": 1549.4,
+          "packed_cublas": 1272.3,
+          "speedup_vs_scalar": 1.42,
+          "speedup_vs_sep_cublas": 1.22,
+          "max_abs_diff": 0.003906
+        },
+        "B4_us": {
+          "sep_scalar": 3983.7,
+          "sep_cublas": 2270.8,
+          "packed_cublas": 1273.9,
+          "speedup_vs_scalar": 3.13,
+          "speedup_vs_sep_cublas": 1.78,
+          "max_abs_diff": 0.003906
+        },
+        "B8_us": {
+          "sep_scalar": 7348.6,
+          "sep_cublas": 2277.5,
+          "packed_cublas": 1275.5,
+          "speedup_vs_scalar": 5.76,
+          "speedup_vs_sep_cublas": 1.79,
+          "max_abs_diff": 0.015625
+        },
+        "B16_us": {
+          "sep_scalar": 13635.1,
+          "sep_cublas": 2287.5,
+          "packed_cublas": 1279.5,
+          "speedup_vs_scalar": 10.66,
+          "speedup_vs_sep_cublas": 1.79,
+          "max_abs_diff": 0.015625
+        }
+      },
+      "caveats": "Measured with true N_qsa=9856 ([8192, 512, 512, 640]). Scalar baseline runs for b in range(B) serially per CTA; B=1 (1.42x) is below 1.5x scalar bar, while B>=4 passes cleanly (3.13x-10.66x vs scalar, 1.78x-1.79x vs separate cuBLAS).",
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/qwen4_projection.cu",
+        "TensorFold/zig/src/families/qwen4/cuda_gdn.zig",
+        "TensorFold/zig/src/families/qwen4/cuda_attention.zig"
+      ],
+      "shared_gu_in_notes": "N/A (dense projections; does not alter MoE suh).",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 2,
+      "id": "FR-B1-S07",
+      "name": "GDN conv1d(k=4) + SiLU + L2-Norm Epilogue Fusion with L2-Pinned Circular Ring",
+      "category": "speed_kernel",
+      "status": "KEEP",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "B1_us": {
+          "sep": 613.2,
+          "fused": 32.8,
+          "speedup": 18.7,
+          "max_abs_diff": 0.0
+        },
+        "B4_us": {
+          "sep": 714.0,
+          "fused": 34.8,
+          "speedup": 20.5,
+          "max_abs_diff": 0.0
+        },
+        "B8_us": {
+          "sep": 733.3,
+          "fused": 38.9,
+          "speedup": 18.84,
+          "max_abs_diff": 0.0
+        },
+        "B16_us": {
+          "sep": 758.8,
+          "fused": 45.4,
+          "speedup": 16.71,
+          "max_abs_diff": 0.00049
+        }
+      },
+      "caveats": "Microbenchmark compares 1 fused Triton kernel (ring_idx fixed to 0, L2-norming all 8192 Q+K channels) against 7 unfused eager PyTorch ops; TensorFold A-B-B-A baseline is fused qwen4_gdn_chain.",
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/qwen4_gdn.cu",
+        "TensorFold/zig/src/families/qwen4/cuda_gdn.zig"
+      ],
+      "shared_gu_in_notes": "N/A (GDN prologue/ring).",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 3,
+      "id": "FR-B1-S14",
+      "name": "Fused QSA Single-Pass Chunks+Merge+OutputGate Kernel (-30 Launches/tok)",
+      "category": "speed_kernel",
+      "status": "KEEP",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "B1_us": {
+          "sep": 1077.7,
+          "fused": 675.4,
+          "speedup": 1.6,
+          "max_abs_diff": 0.0
+        },
+        "B4_us": {
+          "sep": 5274.7,
+          "fused": 685.3,
+          "speedup": 7.7,
+          "max_abs_diff": 1e-05
+        },
+        "B8_us": {
+          "sep": 11139.9,
+          "fused": 727.1,
+          "speedup": 15.32,
+          "max_abs_diff": 1e-05
+        },
+        "B16_us": {
+          "sep": 23053.2,
+          "fused": 1160.3,
+          "speedup": 19.87,
+          "max_abs_diff": 1e-05
+        }
+      },
+      "caveats": "Baseline run_sep materializes repeat_interleave(8) in HBM, amplifying B16 speedup (19.87x); realistic fused TensorFold baseline comparison is closer to B1 (1.60x) + eliminating 30 launches/tok.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/cuda_attention.zig",
+        "TensorFold/zig/kernels/cuda/flashnext_attn.cu"
+      ],
+      "shared_gu_in_notes": "N/A (QSA attention).",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 4,
+      "id": "FR-B1-S16",
+      "name": "Shared-Expert Slot-256 Grouped-GEMM Epilogue Fusion (q4_mix Removal)",
+      "category": "speed_kernel",
+      "status": "KEEP",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "B1_us": {
+          "sep": 2859.5,
+          "slot9": 2465.0,
+          "speedup": 1.16,
+          "max_abs_diff": 0.001953
+        },
+        "B4_us": {
+          "sep": 3021.9,
+          "slot9": 2529.8,
+          "speedup": 1.19,
+          "max_abs_diff": 0.001953
+        },
+        "B8_us": {
+          "sep": 3022.2,
+          "slot9": 2530.9,
+          "speedup": 1.19,
+          "max_abs_diff": 0.003906
+        },
+        "B16_us": {
+          "sep": 3038.4,
+          "slot9": 2522.0,
+          "speedup": 1.2,
+          "max_abs_diff": 0.003906
+        }
+      },
+      "caveats": "Verified max_abs_diff <= 0.003906 (< 0.0156 bar) on pre-selected [9, ...] tensors rather than dynamic 256E grouped.Plan gather/scatter.",
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/qwen4_moe_route.cuh",
+        "TensorFold/zig/src/families/qwen4/cuda_fp8_experts.zig"
+      ],
+      "shared_gu_in_notes": "When MoE is EXL3, keep shared_expert separate (or use FR-B1-S23 fork-stream overlap) unless shared_expert is packed in matching shared_gu_in format.",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 5,
+      "id": "FR-B1-S25",
+      "name": "Fused HC Combine + RMSNorm + Dynamic Block-128 FP8 Activation Quantizer",
+      "category": "speed_kernel_and_quant",
+      "status": "KEEP",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "B1_us": {
+          "sep": 187.8,
+          "fused": 125.4,
+          "speedup": 1.5,
+          "max_abs_diff": 0.122852
+        },
+        "B4_us": {
+          "sep": 192.5,
+          "fused": 127.0,
+          "speedup": 1.52,
+          "max_abs_diff": 0.22102
+        },
+        "B8_us": {
+          "sep": 192.4,
+          "fused": 127.0,
+          "speedup": 1.52,
+          "max_abs_diff": 0.238523
+        },
+        "B16_us": {
+          "sep": 195.8,
+          "fused": 129.0,
+          "speedup": 1.52,
+          "max_abs_diff": 0.247903
+        },
+        "full_model_quality": {
+          "ppl": 1.32949,
+          "kl": 0.004893,
+          "top1_pct": 99.3,
+          "needle_kl": 0.012178
+        }
+      },
+      "caveats": "Kernel max_abs_diff=0.123..0.248 comes from single 1-ULP FP8 E4M3 rounding step (32/448 * amax) between BF16 intermediate vs FP32 fused output; full-model KL=0.004893 <= 0.015.",
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/qwen4_hc.cu",
+        "TensorFold/zig/src/families/qwen4/cuda_hc.zig"
+      ],
+      "shared_gu_in_notes": "Emits block-128 FP8 activations + scale_inv directly for downstream FP8 GEMMs.",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 6,
+      "id": "FR-B1-S09",
+      "name": "Zero-Copy Speculative K<=16 GDN Verification (Single State Load)",
+      "category": "speed_kernel",
+      "status": "KEEP",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "K8": {
+          "B1_speedup": 2.09,
+          "B4_speedup": 2.28,
+          "B8_speedup": 2.23,
+          "max_abs_diff": 0.00024
+        },
+        "K16": {
+          "B1_speedup": 2.23,
+          "B4_speedup": 2.41,
+          "B8_speedup": 2.32,
+          "max_abs_diff": 0.00049
+        }
+      },
+      "caveats": "Implemented as register-tiled sequential loop over K_LEN (single state load/writeback) rather than explicit KxK WY T matrix; max_abs_diff <= 0.00049 reflects 1-ULP BF16 output cast rounding.",
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/qwen4_gdn.cu",
+        "TensorFold/zig/src/families/qwen4/cuda_gdn.zig",
+        "TensorFold/zig/src/families/qwen4/lanes_adapter.zig"
+      ],
+      "shared_gu_in_notes": "N/A (GDN verify kernel).",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 7,
+      "id": "FR-B1-S23",
+      "name": "CUDA-Graph Fork-Stream Overlap of shared_expert Behind Router + Plan",
+      "category": "scheduling",
+      "status": "KEEP",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "B1_speedup": 1.12,
+        "B4_speedup": 1.18,
+        "B8_speedup": 1.17,
+        "B16_speedup": 1.17,
+        "max_abs_diff": 0.0
+      },
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/cuda_fp8_experts.zig",
+        "TensorFold/zig/src/families/qwen4/cuda_gpu.zig"
+      ],
+      "shared_gu_in_notes": "Ideal companion when routed MoE is EXL3 (keeps shared_expert in FP8/BF16 overlapped behind router).",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 8,
+      "id": "FR-B1-S21",
+      "name": "Multi-Stream Data-Independent Overlap Behind 32-CTA GDN (C>=2 Concurrent Requests Only)",
+      "category": "scheduling",
+      "status": "KEEP (Qualified: C>=2 concurrent data-independent overlap only; B=1 single-req GDN->Router KILLED due to data dependency)",
+      "platforms": [
+        "sm_120"
+      ],
+      "measured_metrics": {
+        "gdn_ctas": 32,
+        "b1_single_req_gdn_to_router": "KILLED (illegal data dependency; S18 proved pre-GDN recall 67.99%)",
+        "c2_gdn_gdn_seq_us": 293.5,
+        "c2_gdn_gdn_overlap_us": 153.7,
+        "c2_gdn_gdn_speedup": 1.909,
+        "c2_gdn_req1_router_seq_us": 210.2,
+        "c2_gdn_req1_router_overlap_us": 152.6,
+        "c2_gdn_req1_router_speedup": 1.377
+      },
+      "caveats": "Single-request B=1 GDN -> HC+mlp.gate overlap is illegal due to data dependency. Valid speedup (1.38x-1.91x) applies strictly to data-independent C>=2 concurrent request streams behind 32-CTA GDN (SPLIT_V=128) on 188-SM sm_120.",
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/qwen4_gdn.cu",
+        "TensorFold/zig/src/cuda/launch.zig"
+      ],
+      "shared_gu_in_notes": "N/A.",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 9,
+      "id": "FR-B1-S22",
+      "name": "sm_121 UMA Zero-Copy GPU-Direct Coalesced PLE Gather + Gate",
+      "category": "speed_kernel",
+      "status": "KEEP (Stage-1 pinned host proxy; awaits sm_121 Spark A-B-B-A)",
+      "platforms": [
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "B1_speedup_pinned_proxy": 4.59,
+        "B4_speedup_pinned_proxy": 2.6,
+        "B8_speedup_pinned_proxy": 2.75,
+        "B16_speedup_pinned_proxy": 2.95
+      },
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/qwen4_ple.cu",
+        "TensorFold/zig/src/families/qwen4/cuda_ple.zig"
+      ],
+      "shared_gu_in_notes": "Stage-1 pinned coalescing passed on sm_120; queue for Stage-2 A-B-B-A on spark-1/spark-2 sm_121.",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 10,
+      "id": "FR-B1-Q06",
+      "name": "VocabBand-Head (16K+Specials>=248044 FP8 + 49K INT4 + 182.5K 2.5-bit Tri-Band lm_head)",
+      "category": "quantization",
+      "status": "KEEP",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "ppl": 1.33592,
+        "kl": 0.001533,
+        "top1_pct": 99.77,
+        "needle_kl": 0.000675,
+        "active_mb_tok": 204.01,
+        "active_mb_tok_with_specials_pinned": 204.4,
+        "vram_saved_gib": 0.757,
+        "active_bw_saved_gb_tok_vs_bf16": 0.8131,
+        "active_bw_saved_gb_tok_vs_fp8": 0.3045
+      },
+      "caveats": "Explicitly pins special & control token IDs >= 248044 (248044..248319: BOS/EOS/chat/tool/multimodal) in Band-0 FP8 rather than assuming ascending ID = frequency.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/weights.zig",
+        "TensorFold/zig/src/families/qwen4/cuda_gpu.zig"
+      ],
+      "shared_gu_in_notes": "N/A (lm_head).",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 11,
+      "id": "FR-B1-Q13",
+      "name": "DownProj-ShrinkLDLQ (Ledoit-Wolf Pooled SwiGLU Hessian Shrinkage for F=512 Experts)",
+      "category": "quantization_exl3",
+      "status": "KEEP",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "rare_experts_tested": 16,
+        "heldout_mse_cut_pct": 36.07,
+        "runtime_overhead_pct": 0.0
+      },
+      "caveats": "Re-measured under fixed true backward LDLQ (j=127..0, L_unit^T feedback) on real L23 rare experts (4..25 tokens); genuine +36.07% MSE cut >> 4% Stage-1 bar.",
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py"
+      ],
+      "shared_gu_in_notes": "100% shared_gu_in compliant (operates strictly on down_proj input Hessian, preserving byte-identical gate_proj/up_proj suh).",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 12,
+      "id": "FR-B1-Q12",
+      "name": "SwiGLU-PairScale (Jacobian-Weighted Row Bit Allocation Under shared_gu_in)",
+      "category": "quantization_exl3",
+      "status": "KEEP (Flipped from KILL after fixing LDLQ Cholesky bug)",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "experts_tested": 16,
+        "heldout_mse_cut_pct": 14.74,
+        "runtime_overhead_pct": 0.0
+      },
+      "caveats": "Earlier -23.22% kill was caused by buggy forward LDLQ Cholesky feedback. Re-measured with true backward LDLQ (j=127..0), achieves +14.74% SwiGLU MSE cut > 5% Stage-1 bar at identical 2.50 bpw avg.",
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py"
+      ],
+      "shared_gu_in_notes": "100% shared_gu_in compliant (keeps identical suh=H128 across gate_proj and up_proj).",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 13,
+      "id": "FR-B1-S08",
+      "name": "GDN Online Low-Rank Factored State (r=16..32)",
+      "category": "state_compression",
+      "status": "KEEP",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "energy_top16_pct": 99.35,
+        "energy_top32_pct": 99.86,
+        "rank16": {
+          "ppl": 1.34029,
+          "kl": 0.002609,
+          "top1_pct": 100.0,
+          "needle_kl": 0.009777
+        },
+        "rank32": {
+          "ppl": 1.32435,
+          "kl": 0.003194,
+          "top1_pct": 100.0,
+          "needle_kl": 0.01356
+        }
+      },
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/qwen4_gdn.cu",
+        "TensorFold/zig/src/families/qwen4/state.zig"
+      ],
+      "shared_gu_in_notes": "Cuts multi-batch GDN state VRAM/BW 2x-4x (best paired with high-concurrency B>=8 serving).",
+      "attribution": "100% original in-house"
+    },
+    {
+      "rank": 14,
+      "id": "FR-B1-Q19",
+      "name": "ShExp-WH-NVFP4 (Interior L3..38 shared_expert NVFP4, L0..2+L39 FP8)",
+      "category": "quantization",
+      "status": "PASS (Global <=0.015; missed tight <=0.002 bar at KL=0.00429, RTN NVFP4 proxy)",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "measured_metrics": {
+        "ppl": 1.33944,
+        "kl": 0.00429,
+        "top1_pct": 99.06,
+        "needle_kl": 0.010411,
+        "vram_saved_gib": 0.163
+      },
+      "caveats": "Missed tight Stage-1 bar (KL <= 0.002) using RTN NVFP4 proxy (KL=0.00429); passes global <=0.015 bar and is verified as a component of ZOMBIE-1 (KL=0.014509).",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/cuda_gpu.zig"
+      ],
+      "shared_gu_in_notes": "PASS (Global <=0.015; missed tight <=0.002 bar at KL=0.00429, RTN NVFP4 proxy); verified as a component of ZOMBIE-1 (KL=0.014509).",
+      "attribution": "100% original in-house"
+    }
+  ],
+  "zombie_synergy_winners": [
+    {
+      "id": "ZOMBIE-1",
+      "name": "Selective RMSNorm-FisherSmooth NVFP4 (GDN V/Z/out + ShExp L3..38 + QSA NoPE/V/O) + Protected FP8 (HC + L0..2 + GDN Q/K + QSA 64d RoPE)",
+      "status": "WIN (Batch-2 Re-Gate Required: <0.0005 KL margin)",
+      "resurrected_from": [
+        "FR-B1-Q24",
+        "FR-B1-Q17",
+        "FR-B1-Q21",
+        "FR-B1-Q19"
+      ],
+      "measured_metrics": {
+        "ppl": 1.31547,
+        "kl": 0.014509,
+        "top1_pct": 98.59,
+        "needle_kl": 0.012428
+      },
+      "exact_vram_gib": 1.2005,
+      "vram_saved_gib_vs_bf16": 2.0495,
+      "active_bw_saved_gb_tok_vs_bf16": 2.2006,
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/quant.zig",
+        "TensorFold/zig/src/families/qwen4/cuda_gdn.zig",
+        "TensorFold/zig/src/families/qwen4/cuda_attention.zig",
+        "TensorFold/zig/src/families/qwen4/cuda_gpu.zig"
+      ],
+      "shared_gu_in_notes": "N/A (412 dense projections; 703.07M FP8 + 1,041.76M NVFP4 = 1.2005 GiB vs 3.2500 GiB BF16). KL=0.01451 has <0.0005 margin vs 0.015 bar and will be re-gated in Batch 2 on >=400-chunk KLD_net + McNemar.",
+      "attribution": "100% original derivation (citing SmoothQuant concept for channel scaling)"
+    },
+    {
+      "id": "ZOMBIE-2",
+      "name": "Tri-Band Embed-Tokens (16K+Specials>=248044 FP8 + 48K INT6 + 184K NVFP4)",
+      "status": "PASS (Global <=0.015; Batch-2 Re-Gate Required: <0.0002 NeedleKL margin)",
+      "resurrected_from": [
+        "FR-B1-Q08"
+      ],
+      "measured_metrics": {
+        "ppl": 1.33234,
+        "kl": 0.004132,
+        "top1_pct": 99.3,
+        "needle_kl": 0.014808
+      },
+      "exact_vram_gib": 0.301,
+      "vram_saved_gib": 0.647,
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "notes": "Passes global <=0.015 / >=98% bar; missed Q08 ultra-tight 0.003/99.5% bar. Explicitly pins special/control tokens >=248044 in Band-0 FP8. NeedleKL=0.01481 has <0.0005 margin and will be re-gated in Batch 2 on >=400-chunk KLD_net + McNemar.",
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/weights.zig",
+        "TensorFold/zig/src/families/qwen4/cuda_gpu.zig"
+      ],
+      "shared_gu_in_notes": "N/A (embed_tokens row gather; 0.301 GiB w/ 0.25 bpp INT6 group scales, saving 0.647 GiB vs 0.947 GiB BF16).",
+      "attribution": "100% original in-house"
+    },
+    {
+      "id": "ZOMBIE-3",
+      "name": "Hybrid GDN State: S06 Fast-Forget Ring (g<0.50) + Q16 INT6 (0.50..0.80) + INT8 (>0.80) + L0 FP32",
+      "status": "WIN",
+      "resurrected_from": [
+        "FR-B1-S06",
+        "FR-B1-Q16"
+      ],
+      "measured_metrics": {
+        "ppl": 1.3315,
+        "kl": 0.002611,
+        "top1_pct": 99.5,
+        "needle_kl": 0.010721
+      },
+      "notes": "Beats INT8_L0FP32 KL (0.002611 vs 0.002665) while shrinking state BW ~25%.",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/qwen4_gdn.cu",
+        "TensorFold/zig/src/families/qwen4/cuda_gdn.zig",
+        "TensorFold/zig/src/families/qwen4/state.zig"
+      ],
+      "shared_gu_in_notes": "N/A (GDN recurrent state compression).",
+      "attribution": "100% original in-house"
+    },
+    {
+      "id": "ZOMBIE-5",
+      "name": "MTP(t+1) -> SAM16(min_len=2) Arbiter on Structured JSON Tool-Call Generation",
+      "status": "WIN",
+      "resurrected_from": [
+        "FR-B1-S20"
+      ],
+      "measured_metrics": {
+        "base_tok_per_round": 3.828,
+        "arbiter_tok_per_round": 4.269,
+        "delta_tok_per_round": 0.442
+      },
+      "notes": "Clears +0.25 tok/rnd bar (+0.442, 100% lossless) on non-copy JSON tool calls.",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/lanes_adapter.zig",
+        "TensorFold/zig/src/families/qwen4/engine.zig"
+      ],
+      "shared_gu_in_notes": "N/A (CPU lossless draft arbiter).",
+      "attribution": "100% original in-house"
+    }
+  ],
+  "composite_24gib_blueprint": {
+    "status": "VALIDATED_SUBSYSTEMS_WITH_EXL3_QTIP_AND_BATCH2_REGATE",
+    "z6_scalar_proxy_e2e_measurement": {
+      "moe_avg_bpw": 2.76875,
+      "moe_exact_gib": 10.3828,
+      "estimated_vram_gib": 21.02,
+      "ppl": 1.42661,
+      "kl": 0.09498,
+      "top1_pct": 94.13,
+      "needle_kl": 0.148402,
+      "caveats": "ZOMBIE-6 left gdn_out in FP8 without FisherSmooth and used an un-trellised scalar WHT MoE proxy at 2.76875 bpw avg (10.3828 GiB).",
+      "diagnosis": "Scalar WHT proxy without real LDLQ + QTIP 256D trellis caused ~0.08 KL out of 0.095; real exl3-fast-quant (QTIP 256D + FR-B1-Q12 SwiGLU-PairScale + FR-B1-Q13 ShrinkLDLQ + shared_gu_in=true) is mandatory for the 2.75-3.00 bpw MoE tier."
+    },
+    "recommended_24gib_recipe_a_all_in_vram": {
+      "ple_20.48B": "FR-B1-Q01 target (Hot-8% FP8 + Cold-92% 3.125b w/ 16b packed scale+zero) = 8.381 GiB [or 8.655 GiB at 3.25 bpw w/ FP16 scale+zero]. NOTE: On 22K disjoint calib, Q01 cold-3b got KL=0.00711 / Top1=98.36% / NeedleKL=0.01760 (>0.015), so Recipe A requires >=10M-tok Zipf profiling or 4b cold tier (+2.12 GiB -> 23.07 GiB <= 24 GiB) in Batch 2.",
+      "routed_moe_32.21B": "exl3-fast-quant QTIP 256D + FR-B1-Q12 + FR-B1-Q13 ShrinkLDLQ (shared_gu_in=true, 2.75 bpw) = 10.313 GiB",
+      "dense_412_proj": "ZOMBIE-1 (Selective Smooth NVFP4 + FP8 HC/L0..2/GDN-QK/QSA-RoPE) = 1.2005 GiB (KL=0.01451, Batch-2 >=400-chunk KLD_net+McNemar re-gate)",
+      "lm_head": "FR-B1-Q06 (16K+specials>=248044 FP8 + 49K INT4 + 182.5K 2.5b) = 0.190 GiB (204.40 MB/tok, KL=0.00153, NKL=0.00068)",
+      "embed_tokens": "ZOMBIE-2 (16K+specials>=248044 FP8 + 48K INT6 + 184K NVFP4) = 0.301 GiB (KL=0.00413, NKL=0.01481, Batch-2 re-gate)",
+      "mtp_and_vit": "MTP FP8/Q4 (0.450 GiB) + --text-only ViT skip (0.00 GiB)",
+      "protected_smalls": "0.1181 GiB (63,403,136 BF16 params)",
+      "total_vram_gib_3125bpw_cold": 20.95,
+      "headroom_in_24gib_gib_3125bpw_cold": 3.05,
+      "total_vram_gib_325bpw_cold": 21.23,
+      "headroom_in_24gib_gib_325bpw_cold": 2.77
+    },
+    "recommended_24gib_recipe_b_hybrid_hot_ple": {
+      "ple_20.48B": "Hot-8% PLE in GPU VRAM (1.526 GiB) + Cold-92% FP8 on CPU DDR5 hugepages (avoids Q01 cold-3b NeedleKL loss; requires >=10M-tok Zipf table since 22K-tok S17 hit only 21.03% on unseen eval)",
+      "routed_moe_32.21B": "exl3-fast-quant QTIP 256D + FR-B1-Q12 + FR-B1-Q13 ShrinkLDLQ (shared_gu_in=true, 3.50 bpw) = 13.125 GiB",
+      "dense_plus_head_plus_embed_plus_mtp_plus_smalls": "2.260 GiB (1.201 ZOMBIE-1 + 0.190 Q06 + 0.301 ZOMBIE-2 + 0.450 MTP + 0.118 smalls)",
+      "total_vram_gib": 16.91,
+      "headroom_in_24gib_gib": 7.09
+    }
+  }
+}

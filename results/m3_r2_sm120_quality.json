@@ -1,0 +1,2069 @@
+{
+  "milestone": "M3-R2",
+  "image": "tensorfold-qwen4:m3-r2-sm120",
+  "commit": "d64efb450c111ba46f25f0809be9a5cc5327909e",
+  "http": {
+    "health_status": "ok",
+    "health_policy": "Qwen4 MoE, HF block-FP8 routed weights with bf16 activations",
+    "tool_choice_ok": true,
+    "tool_call": [
+      {
+        "id": "call_72f6b24bdb734b2883e91413",
+        "type": "function",
+        "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Tokyo\"}"
+        }
+      }
+    ],
+    "json_schema_ok": true,
+    "json_schema_obj": {
+      "answer": 42,
+      "unit": "ms"
+    }
+  },
+  "hf": {
+    "health": {
+      "status": "ok",
+      "model": "model",
+      "model_ids": [
+        "model"
+      ],
+      "max_batch_size": 3,
+      "policy": "Qwen4 MoE, HF block-FP8 routed weights with bf16 activations",
+      "warming": false,
+      "memory": {},
+      "live": {
+        "connections": 0,
+        "waiting": 0,
+        "decode_tokens_per_second": 20.5,
+        "prefill_tokens_per_second": 606.9
+      },
+      "version": "1.3.10",
+      "backend": "cuda",
+      "device": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition"
+    },
+    "hf": [
+      {
+        "id": "HF1",
+        "sha": "5912c26a4130",
+        "ref_sha": "b71c4075e328",
+        "match_qmmf0": false,
+        "text": ", I'm trying to use the new \"Add to Calendar\" feature in the"
+      },
+      {
+        "id": "HF2",
+        "sha": "56ddf35eb548",
+        "ref_sha": "8736bb013ba9",
+        "match_qmmf0": false,
+        "text": ", France, and the United States, 1944-19"
+      },
+      {
+        "id": "HF3",
+        "sha": "982fd55109c6",
+        "ref_sha": "98e9ad8ca2ad",
+        "match_qmmf0": false,
+        "text": " Paris. The capital of France is not London. Therefore, Paris is not London"
+      },
+      {
+        "id": "HF4",
+        "sha": "4a7b8b2a2001",
+        "ref_sha": "260d704307f9",
+        "match_qmmf0": false,
+        "text": " 5\n2 + 2 = 5\n2 + 2 ="
+      },
+      {
+        "id": "HF5",
+        "sha": "af860a732b5a",
+        "ref_sha": "af860a732b5a",
+        "match_qmmf0": true,
+        "text": " D E F G H I J K L M N O P Q R S"
+      },
+      {
+        "id": "HF6",
+        "sha": "47a7e0e15f63",
+        "ref_sha": "c750e2fffc70",
+        "match_qmmf0": false,
+        "text": " Jupiter. Its diameter is about 140,000 km."
+      },
+      {
+        "id": "HF7",
+        "sha": "e47136bdc526",
+        "ref_sha": "e47136bdc526",
+        "match_qmmf0": true,
+        "text": "\n\nThe Fibonacci sequence is a series of numbers where each number is the sum of"
+      }
+    ],
+    "shas": {
+      "C1": [
+        "6894ba148953"
+      ],
+      "C2": [
+        "6894ba148953",
+        "d80e3c53bdd5"
+      ],
+      "C3": [
+        "6894ba148953",
+        "d80e3c53bdd5",
+        "523e33f3a7fe"
+      ],
+      "S1": [
+        "0f77b82e05fc"
+      ],
+      "S2": [
+        "0f77b82e05fc",
+        "63d81d74280e"
+      ]
+    }
+  },
+  "parity_40chunk_vs_m3_r2a": {
+    "chunks": 40,
+    "exact_seq": 9,
+    "tok0_match": 36,
+    "tok_match_pct": 50.66,
+    "matched_toks": 1297,
+    "total_toks": 2560,
+    "diffs_count": 31,
+    "diffs_sample": [
+      {
+        "id": "C01",
+        "first_diff": 16,
+        "ref_len": 64,
+        "cand_len": 64
+      },
+      {
+        "id": "C03",
+        "first_diff": 2,
+        "ref_len": 64,
+        "cand_len": 64
+      },
+      {
+        "id": "C06",
+        "first_diff": 38,
+        "ref_len": 64,
+        "cand_len": 64
+      },
+      {
+        "id": "C07",
+        "first_diff": 0,
+        "ref_len": 64,
+        "cand_len": 64
+      },
+      {
+        "id": "C08",
+        "first_diff": 11,
+        "ref_len": 64,
+        "cand_len": 64
+      },
+      {
+        "id": "C10",
+        "first_diff": 13,
+        "ref_len": 64,
+        "cand_len": 64
+      },
+      {
+        "id": "C12",
+        "first_diff": 32,
+        "ref_len": 64,
+        "cand_len": 64
+      },
+      {
+        "id": "C13",
+        "first_diff": 28,
+        "ref_len": 64,
+        "cand_len": 64
+      },
+      {
+        "id": "C14",
+        "first_diff": 6,
+        "ref_len": 64,
+        "cand_len": 64
+      },
+      {
+        "id": "C15",
+        "first_diff": 14,
+        "ref_len": 64,
+        "cand_len": 64
+      }
+    ]
+  },
+  "eval": {
+    "model": "Qwen4-35B-A3B-FP8",
+    "thinking": false,
+    "math_ok": 10,
+    "math_total": 10,
+    "math_acc": 100.0,
+    "code_ok": 5,
+    "code_total": 5,
+    "code_pass1": 100.0,
+    "tokens_per_solve": 304.4,
+    "hard20_ok": 18,
+    "hard20_total": 20,
+    "hard20_acc": 90.0,
+    "hard20_math_ok": 12,
+    "hard20_code_ok": 6,
+    "hard20_tokens": 12530,
+    "math_details": [
+      {
+        "idx": 1,
+        "got": "679",
+        "want": "679",
+        "ok": true,
+        "tokens": 176,
+        "dt": 2.08
+      },
+      {
+        "idx": 2,
+        "got": "200",
+        "want": "200",
+        "ok": true,
+        "tokens": 397,
+        "dt": 4.68
+      },
+      {
+        "idx": 3,
+        "got": "48",
+        "want": "48",
+        "ok": true,
+        "tokens": 268,
+        "dt": 3.23
+      },
+      {
+        "idx": 4,
+        "got": "463",
+        "want": "463",
+        "ok": true,
+        "tokens": 564,
+        "dt": 6.7
+      },
+      {
+        "idx": 5,
+        "got": "20",
+        "want": "20",
+        "ok": true,
+        "tokens": 690,
+        "dt": 7.91
+      },
+      {
+        "idx": 6,
+        "got": "2",
+        "want": "2",
+        "ok": true,
+        "tokens": 438,
+        "dt": 5.22
+      },
+      {
+        "idx": 7,
+        "got": "6",
+        "want": "6",
+        "ok": true,
+        "tokens": 149,
+        "dt": 1.93
+      },
+      {
+        "idx": 8,
+        "got": "-17",
+        "want": "-17",
+        "ok": true,
+        "tokens": 564,
+        "dt": 6.0
+      },
+      {
+        "idx": 9,
+        "got": "240",
+        "want": "240",
+        "ok": true,
+        "tokens": 373,
+        "dt": 4.58
+      },
+      {
+        "idx": 10,
+        "got": "3",
+        "want": "3",
+        "ok": true,
+        "tokens": 218,
+        "dt": 2.7
+      }
+    ],
+    "code_details": [
+      {
+        "idx": 1,
+        "ok": true,
+        "tokens": 104,
+        "dt": 1.35
+      },
+      {
+        "idx": 2,
+        "ok": true,
+        "tokens": 152,
+        "dt": 1.78
+      },
+      {
+        "idx": 3,
+        "ok": true,
+        "tokens": 128,
+        "dt": 1.61
+      },
+      {
+        "idx": 4,
+        "ok": true,
+        "tokens": 172,
+        "dt": 2.11
+      },
+      {
+        "idx": 5,
+        "ok": true,
+        "tokens": 173,
+        "dt": 2.14
+      }
+    ],
+    "hard20_details": [
+      {
+        "id": "P01_mod_tower",
+        "kind": "math",
+        "got": "43",
+        "want": "43",
+        "ok": true,
+        "tokens": 569,
+        "dt": 6.55
+      },
+      {
+        "id": "P02_derangement_constrained",
+        "kind": "math",
+        "got": "212",
+        "want": "212",
+        "ok": true,
+        "tokens": 596,
+        "dt": 7.17
+      },
+      {
+        "id": "P03_diophantine_grid",
+        "kind": "math",
+        "got": "12",
+        "want": "12",
+        "ok": true,
+        "tokens": 1118,
+        "dt": 12.8
+      },
+      {
+        "id": "P04_trailing_zeros_product",
+        "kind": "math",
+        "got": "56",
+        "want": "56",
+        "ok": true,
+        "tokens": 879,
+        "dt": 9.54
+      },
+      {
+        "id": "P05_binom_mod",
+        "kind": "math",
+        "got": "1",
+        "want": "1",
+        "ok": true,
+        "tokens": 271,
+        "dt": 3.25
+      },
+      {
+        "id": "P06_fibonacci_gcd",
+        "kind": "math",
+        "got": "40",
+        "want": "40",
+        "ok": true,
+        "tokens": 553,
+        "dt": 6.46
+      },
+      {
+        "id": "P07_grid_avoid_center",
+        "kind": "math",
+        "got": "299",
+        "want": "299",
+        "ok": true,
+        "tokens": 1138,
+        "dt": 13.39
+      },
+      {
+        "id": "P08_rec_func_python",
+        "kind": "math",
+        "got": "2341",
+        "want": "2341",
+        "ok": true,
+        "tokens": 631,
+        "dt": 7.75
+      },
+      {
+        "id": "P09_subset_sum_mod",
+        "kind": "math",
+        "got": "1376",
+        "want": "1376",
+        "ok": true,
+        "tokens": 1104,
+        "dt": 12.45
+      },
+      {
+        "id": "P10_xor_cycle",
+        "kind": "math",
+        "got": "26",
+        "want": "26",
+        "ok": true,
+        "tokens": 1534,
+        "dt": 17.88
+      },
+      {
+        "id": "P11_expected_coin",
+        "kind": "math",
+        "got": "10",
+        "want": "10",
+        "ok": true,
+        "tokens": 976,
+        "dt": 11.3
+      },
+      {
+        "id": "P12_divisor_sum_sq",
+        "kind": "math",
+        "got": "84",
+        "want": "84",
+        "ok": true,
+        "tokens": 680,
+        "dt": 8.14
+      },
+      {
+        "id": "C1_interval_union_k",
+        "kind": "code",
+        "ok": true,
+        "tokens": 134,
+        "dt": 1.87
+      },
+      {
+        "id": "C2_expr_eval_pow_unary",
+        "kind": "code",
+        "ok": true,
+        "tokens": 789,
+        "dt": 8.71
+      },
+      {
+        "id": "C3_topo_lex_smallest",
+        "kind": "code",
+        "ok": true,
+        "tokens": 196,
+        "dt": 2.62
+      },
+      {
+        "id": "C4_regex_star_dot_plus",
+        "kind": "code",
+        "ok": false,
+        "tokens": 670,
+        "dt": 7.6
+      },
+      {
+        "id": "C5_min_window_subseq",
+        "kind": "code",
+        "ok": true,
+        "tokens": 158,
+        "dt": 2.08
+      },
+      {
+        "id": "C6_lru_ttl_cache",
+        "kind": "code",
+        "ok": false,
+        "tokens": 234,
+        "dt": 2.82
+      },
+      {
+        "id": "C7_eval_rpn",
+        "kind": "code",
+        "ok": true,
+        "tokens": 128,
+        "dt": 1.58
+      },
+      {
+        "id": "C8_shortest_path",
+        "kind": "code",
+        "ok": true,
+        "tokens": 172,
+        "dt": 2.11
+      }
+    ]
+  },
+  "needle": {
+    "results": [
+      {
+        "label": "needle_135000",
+        "target_tokens": 135000,
+        "prompt_tokens": 135279,
+        "cached_tokens": 16,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 57.235,
+        "prefill_tok_s": 2363.28,
+        "decode_tok_s": 72.04,
+        "total_seconds": 57.4
+      },
+      {
+        "label": "needle_262000",
+        "target_tokens": 262000,
+        "prompt_tokens": 262556,
+        "cached_tokens": 16,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 114.618,
+        "prefill_tok_s": 2290.56,
+        "decode_tok_s": 68.93,
+        "total_seconds": 171.78
+      }
+    ]
+  },
+  "exact": {
+    "status": "pass",
+    "flips": 0,
+    "total_comparisons": 30,
+    "rows": [
+      {
+        "prompt": "quicksort-raw",
+        "kind": "cold_vs_warm",
+        "sha": "528655befc68483e7c643563c72ad683f7a6d9cb8d05e749e2fe61a98a7968bb",
+        "equal": true
+      },
+      {
+        "prompt": "quicksort-raw",
+        "kind": "draft_true_vs_false",
+        "sha": "528655befc68483e7c643563c72ad683f7a6d9cb8d05e749e2fe61a98a7968bb",
+        "equal": true
+      },
+      {
+        "prompt": "quicksort-raw",
+        "kind": "serial_vs_conc_s3_0",
+        "sha": "528655befc68483e7c643563c72ad683f7a6d9cb8d05e749e2fe61a98a7968bb",
+        "equal": true
+      },
+      {
+        "prompt": "quicksort-raw",
+        "kind": "serial_vs_conc_s3_1",
+        "sha": "528655befc68483e7c643563c72ad683f7a6d9cb8d05e749e2fe61a98a7968bb",
+        "equal": true
+      },
+      {
+        "prompt": "quicksort-raw",
+        "kind": "serial_vs_conc_s3_2",
+        "sha": "528655befc68483e7c643563c72ad683f7a6d9cb8d05e749e2fe61a98a7968bb",
+        "equal": true
+      },
+      {
+        "prompt": "rust-reverse-words",
+        "kind": "cold_vs_warm",
+        "sha": "143e61816b6af1c1bf705c811bb78c25ab6a233dace58bd84cd1502a47cae11f",
+        "equal": true
+      },
+      {
+        "prompt": "rust-reverse-words",
+        "kind": "draft_true_vs_false",
+        "sha": "143e61816b6af1c1bf705c811bb78c25ab6a233dace58bd84cd1502a47cae11f",
+        "equal": true
+      },
+      {
+        "prompt": "rust-reverse-words",
+        "kind": "serial_vs_conc_s3_0",
+        "sha": "143e61816b6af1c1bf705c811bb78c25ab6a233dace58bd84cd1502a47cae11f",
+        "equal": true
+      },
+      {
+        "prompt": "rust-reverse-words",
+        "kind": "serial_vs_conc_s3_1",
+        "sha": "143e61816b6af1c1bf705c811bb78c25ab6a233dace58bd84cd1502a47cae11f",
+        "equal": true
+      },
+      {
+        "prompt": "rust-reverse-words",
+        "kind": "serial_vs_conc_s3_2",
+        "sha": "143e61816b6af1c1bf705c811bb78c25ab6a233dace58bd84cd1502a47cae11f",
+        "equal": true
+      },
+      {
+        "prompt": "sql-window",
+        "kind": "cold_vs_warm",
+        "sha": "6dd5f724d05b42cb847536d7beb5de48fb7145b1611516e796767bfa2005f85f",
+        "equal": true
+      },
+      {
+        "prompt": "sql-window",
+        "kind": "draft_true_vs_false",
+        "sha": "6dd5f724d05b42cb847536d7beb5de48fb7145b1611516e796767bfa2005f85f",
+        "equal": true
+      },
+      {
+        "prompt": "sql-window",
+        "kind": "serial_vs_conc_s3_0",
+        "sha": "6dd5f724d05b42cb847536d7beb5de48fb7145b1611516e796767bfa2005f85f",
+        "equal": true
+      },
+      {
+        "prompt": "sql-window",
+        "kind": "serial_vs_conc_s3_1",
+        "sha": "6dd5f724d05b42cb847536d7beb5de48fb7145b1611516e796767bfa2005f85f",
+        "equal": true
+      },
+      {
+        "prompt": "sql-window",
+        "kind": "serial_vs_conc_s3_2",
+        "sha": "6dd5f724d05b42cb847536d7beb5de48fb7145b1611516e796767bfa2005f85f",
+        "equal": true
+      },
+      {
+        "prompt": "prose-det",
+        "kind": "cold_vs_warm",
+        "sha": "5c40e5235a849a7dab718e609ee80f4b4945bfe12441f90937aa6dc68ec511a4",
+        "equal": true
+      },
+      {
+        "prompt": "prose-det",
+        "kind": "draft_true_vs_false",
+        "sha": "5c40e5235a849a7dab718e609ee80f4b4945bfe12441f90937aa6dc68ec511a4",
+        "equal": true
+      },
+      {
+        "prompt": "prose-det",
+        "kind": "serial_vs_conc_s3_0",
+        "sha": "5c40e5235a849a7dab718e609ee80f4b4945bfe12441f90937aa6dc68ec511a4",
+        "equal": true
+      },
+      {
+        "prompt": "prose-det",
+        "kind": "serial_vs_conc_s3_1",
+        "sha": "5c40e5235a849a7dab718e609ee80f4b4945bfe12441f90937aa6dc68ec511a4",
+        "equal": true
+      },
+      {
+        "prompt": "prose-det",
+        "kind": "serial_vs_conc_s3_2",
+        "sha": "5c40e5235a849a7dab718e609ee80f4b4945bfe12441f90937aa6dc68ec511a4",
+        "equal": true
+      },
+      {
+        "prompt": "math-det",
+        "kind": "cold_vs_warm",
+        "sha": "8716c399d9af76e311d80ace6772e00eb120d3802f975fd05dea3e936c3534d1",
+        "equal": true
+      },
+      {
+        "prompt": "math-det",
+        "kind": "draft_true_vs_false",
+        "sha": "8716c399d9af76e311d80ace6772e00eb120d3802f975fd05dea3e936c3534d1",
+        "equal": true
+      },
+      {
+        "prompt": "math-det",
+        "kind": "serial_vs_conc_s3_0",
+        "sha": "8716c399d9af76e311d80ace6772e00eb120d3802f975fd05dea3e936c3534d1",
+        "equal": true
+      },
+      {
+        "prompt": "math-det",
+        "kind": "serial_vs_conc_s3_1",
+        "sha": "8716c399d9af76e311d80ace6772e00eb120d3802f975fd05dea3e936c3534d1",
+        "equal": true
+      },
+      {
+        "prompt": "math-det",
+        "kind": "serial_vs_conc_s3_2",
+        "sha": "8716c399d9af76e311d80ace6772e00eb120d3802f975fd05dea3e936c3534d1",
+        "equal": true
+      },
+      {
+        "prompt": "json-det",
+        "kind": "cold_vs_warm",
+        "sha": "5701a0ba54d3743dfb147bbfd7b18d829e5992e8ef5ec00c232722ba41755fcb",
+        "equal": true
+      },
+      {
+        "prompt": "json-det",
+        "kind": "draft_true_vs_false",
+        "sha": "5701a0ba54d3743dfb147bbfd7b18d829e5992e8ef5ec00c232722ba41755fcb",
+        "equal": true
+      },
+      {
+        "prompt": "json-det",
+        "kind": "serial_vs_conc_s3_0",
+        "sha": "5701a0ba54d3743dfb147bbfd7b18d829e5992e8ef5ec00c232722ba41755fcb",
+        "equal": true
+      },
+      {
+        "prompt": "json-det",
+        "kind": "serial_vs_conc_s3_1",
+        "sha": "5701a0ba54d3743dfb147bbfd7b18d829e5992e8ef5ec00c232722ba41755fcb",
+        "equal": true
+      },
+      {
+        "prompt": "json-det",
+        "kind": "serial_vs_conc_s3_2",
+        "sha": "5701a0ba54d3743dfb147bbfd7b18d829e5992e8ef5ec00c232722ba41755fcb",
+        "equal": true
+      }
+    ]
+  },
+  "power": {
+    "samples": 659,
+    "avg_w": 194.67,
+    "max_w": 220.02
+  },
+  "screening_arms": {
+    "arm_a_safe": {
+      "env": {
+        "TF_QWEN4_DENSE_FP8": "safe",
+        "TF_QWEN4_HEAD_FP8": 0,
+        "TF_QWEN4_GDN_FP4": "off"
+      },
+      "status": "KEEP_LOCKED_DEFAULT",
+      "eval": {
+        "model": "Qwen4-35B-A3B-FP8",
+        "thinking": false,
+        "math_ok": 10,
+        "math_total": 10,
+        "math_acc": 100.0,
+        "code_ok": 5,
+        "code_total": 5,
+        "code_pass1": 100.0,
+        "tokens_per_solve": 304.4,
+        "hard20_ok": 18,
+        "hard20_total": 20,
+        "hard20_acc": 90.0,
+        "hard20_math_ok": 12,
+        "hard20_code_ok": 6,
+        "hard20_tokens": 12530,
+        "math_details": [
+          {
+            "idx": 1,
+            "got": "679",
+            "want": "679",
+            "ok": true,
+            "tokens": 176,
+            "dt": 2.08
+          },
+          {
+            "idx": 2,
+            "got": "200",
+            "want": "200",
+            "ok": true,
+            "tokens": 397,
+            "dt": 4.68
+          },
+          {
+            "idx": 3,
+            "got": "48",
+            "want": "48",
+            "ok": true,
+            "tokens": 268,
+            "dt": 3.24
+          },
+          {
+            "idx": 4,
+            "got": "463",
+            "want": "463",
+            "ok": true,
+            "tokens": 564,
+            "dt": 6.71
+          },
+          {
+            "idx": 5,
+            "got": "20",
+            "want": "20",
+            "ok": true,
+            "tokens": 690,
+            "dt": 7.91
+          },
+          {
+            "idx": 6,
+            "got": "2",
+            "want": "2",
+            "ok": true,
+            "tokens": 438,
+            "dt": 5.22
+          },
+          {
+            "idx": 7,
+            "got": "6",
+            "want": "6",
+            "ok": true,
+            "tokens": 149,
+            "dt": 1.94
+          },
+          {
+            "idx": 8,
+            "got": "-17",
+            "want": "-17",
+            "ok": true,
+            "tokens": 564,
+            "dt": 6.0
+          },
+          {
+            "idx": 9,
+            "got": "240",
+            "want": "240",
+            "ok": true,
+            "tokens": 373,
+            "dt": 4.58
+          },
+          {
+            "idx": 10,
+            "got": "3",
+            "want": "3",
+            "ok": true,
+            "tokens": 218,
+            "dt": 2.7
+          }
+        ],
+        "code_details": [
+          {
+            "idx": 1,
+            "ok": true,
+            "tokens": 104,
+            "dt": 1.35
+          },
+          {
+            "idx": 2,
+            "ok": true,
+            "tokens": 152,
+            "dt": 1.78
+          },
+          {
+            "idx": 3,
+            "ok": true,
+            "tokens": 128,
+            "dt": 1.61
+          },
+          {
+            "idx": 4,
+            "ok": true,
+            "tokens": 172,
+            "dt": 2.11
+          },
+          {
+            "idx": 5,
+            "ok": true,
+            "tokens": 173,
+            "dt": 2.14
+          }
+        ],
+        "hard20_details": [
+          {
+            "id": "P01_mod_tower",
+            "kind": "math",
+            "got": "43",
+            "want": "43",
+            "ok": true,
+            "tokens": 569,
+            "dt": 6.55
+          },
+          {
+            "id": "P02_derangement_constrained",
+            "kind": "math",
+            "got": "212",
+            "want": "212",
+            "ok": true,
+            "tokens": 596,
+            "dt": 7.17
+          },
+          {
+            "id": "P03_diophantine_grid",
+            "kind": "math",
+            "got": "12",
+            "want": "12",
+            "ok": true,
+            "tokens": 1118,
+            "dt": 12.81
+          },
+          {
+            "id": "P04_trailing_zeros_product",
+            "kind": "math",
+            "got": "56",
+            "want": "56",
+            "ok": true,
+            "tokens": 879,
+            "dt": 9.53
+          },
+          {
+            "id": "P05_binom_mod",
+            "kind": "math",
+            "got": "1",
+            "want": "1",
+            "ok": true,
+            "tokens": 271,
+            "dt": 3.25
+          },
+          {
+            "id": "P06_fibonacci_gcd",
+            "kind": "math",
+            "got": "40",
+            "want": "40",
+            "ok": true,
+            "tokens": 553,
+            "dt": 6.46
+          },
+          {
+            "id": "P07_grid_avoid_center",
+            "kind": "math",
+            "got": "299",
+            "want": "299",
+            "ok": true,
+            "tokens": 1138,
+            "dt": 13.39
+          },
+          {
+            "id": "P08_rec_func_python",
+            "kind": "math",
+            "got": "2341",
+            "want": "2341",
+            "ok": true,
+            "tokens": 631,
+            "dt": 7.75
+          },
+          {
+            "id": "P09_subset_sum_mod",
+            "kind": "math",
+            "got": "1376",
+            "want": "1376",
+            "ok": true,
+            "tokens": 1104,
+            "dt": 12.46
+          },
+          {
+            "id": "P10_xor_cycle",
+            "kind": "math",
+            "got": "26",
+            "want": "26",
+            "ok": true,
+            "tokens": 1534,
+            "dt": 17.9
+          },
+          {
+            "id": "P11_expected_coin",
+            "kind": "math",
+            "got": "10",
+            "want": "10",
+            "ok": true,
+            "tokens": 976,
+            "dt": 11.29
+          },
+          {
+            "id": "P12_divisor_sum_sq",
+            "kind": "math",
+            "got": "84",
+            "want": "84",
+            "ok": true,
+            "tokens": 680,
+            "dt": 8.14
+          },
+          {
+            "id": "C1_interval_union_k",
+            "kind": "code",
+            "ok": true,
+            "tokens": 134,
+            "dt": 1.88
+          },
+          {
+            "id": "C2_expr_eval_pow_unary",
+            "kind": "code",
+            "ok": true,
+            "tokens": 789,
+            "dt": 8.71
+          },
+          {
+            "id": "C3_topo_lex_smallest",
+            "kind": "code",
+            "ok": true,
+            "tokens": 196,
+            "dt": 2.62
+          },
+          {
+            "id": "C4_regex_star_dot_plus",
+            "kind": "code",
+            "ok": false,
+            "tokens": 670,
+            "dt": 7.6
+          },
+          {
+            "id": "C5_min_window_subseq",
+            "kind": "code",
+            "ok": true,
+            "tokens": 158,
+            "dt": 2.08
+          },
+          {
+            "id": "C6_lru_ttl_cache",
+            "kind": "code",
+            "ok": false,
+            "tokens": 234,
+            "dt": 2.82
+          },
+          {
+            "id": "C7_eval_rpn",
+            "kind": "code",
+            "ok": true,
+            "tokens": 128,
+            "dt": 1.59
+          },
+          {
+            "id": "C8_shortest_path",
+            "kind": "code",
+            "ok": true,
+            "tokens": 172,
+            "dt": 2.11
+          }
+        ]
+      },
+      "decode": {
+        "label": "P2_ARM_A",
+        "C1": 82.51,
+        "C2": 144.6,
+        "C3": 181.48,
+        "S1": 85.73,
+        "S2": 136.12,
+        "DEC_GEO": 120.37,
+        "C1_SHA": "6894ba148953",
+        "C1_ALL_SHAS": [
+          "6894ba148953",
+          "6894ba148953",
+          "6894ba148953"
+        ]
+      },
+      "prefill": {
+        "label": "P2_ARM_A_PF",
+        "PREFILL": {
+          "32768": {
+            "tok_s": 2368.9,
+            "prompt_tokens": 32827,
+            "runs_tok_s": [
+              2377.2,
+              2361.99,
+              2368.9
+            ]
+          }
+        }
+      }
+    },
+    "arm_a2_all": {
+      "env": {
+        "TF_QWEN4_DENSE_FP8": "all",
+        "TF_QWEN4_HEAD_FP8": 0,
+        "TF_QWEN4_GDN_FP4": "off"
+      },
+      "status": "KILLED",
+      "reason": "Hard-20 dropped 18/20 -> 16/20 (C2/C4/C5/C6 fail) and DEC_GEO slower (119.26 vs 120.37 tok/s)",
+      "eval": {
+        "model": "Qwen4-35B-A3B-FP8",
+        "thinking": false,
+        "math_ok": 10,
+        "math_total": 10,
+        "math_acc": 100.0,
+        "code_ok": 5,
+        "code_total": 5,
+        "code_pass1": 100.0,
+        "tokens_per_solve": 267.1,
+        "hard20_ok": 16,
+        "hard20_total": 20,
+        "hard20_acc": 80.0,
+        "hard20_math_ok": 12,
+        "hard20_code_ok": 4,
+        "hard20_tokens": 12949,
+        "math_details": [
+          {
+            "idx": 1,
+            "got": "679",
+            "want": "679",
+            "ok": true,
+            "tokens": 155,
+            "dt": 1.86
+          },
+          {
+            "idx": 2,
+            "got": "200",
+            "want": "200",
+            "ok": true,
+            "tokens": 395,
+            "dt": 4.74
+          },
+          {
+            "idx": 3,
+            "got": "48",
+            "want": "48",
+            "ok": true,
+            "tokens": 258,
+            "dt": 3.14
+          },
+          {
+            "idx": 4,
+            "got": "463",
+            "want": "463",
+            "ok": true,
+            "tokens": 564,
+            "dt": 6.79
+          },
+          {
+            "idx": 5,
+            "got": "20",
+            "want": "20",
+            "ok": true,
+            "tokens": 405,
+            "dt": 4.93
+          },
+          {
+            "idx": 6,
+            "got": "2",
+            "want": "2",
+            "ok": true,
+            "tokens": 487,
+            "dt": 5.54
+          },
+          {
+            "idx": 7,
+            "got": "6",
+            "want": "6",
+            "ok": true,
+            "tokens": 142,
+            "dt": 1.89
+          },
+          {
+            "idx": 8,
+            "got": "-17",
+            "want": "-17",
+            "ok": true,
+            "tokens": 349,
+            "dt": 3.64
+          },
+          {
+            "idx": 9,
+            "got": "240",
+            "want": "240",
+            "ok": true,
+            "tokens": 102,
+            "dt": 1.39
+          },
+          {
+            "idx": 10,
+            "got": "3",
+            "want": "3",
+            "ok": true,
+            "tokens": 421,
+            "dt": 5.02
+          }
+        ],
+        "code_details": [
+          {
+            "idx": 1,
+            "ok": true,
+            "tokens": 104,
+            "dt": 1.43
+          },
+          {
+            "idx": 2,
+            "ok": true,
+            "tokens": 152,
+            "dt": 1.8
+          },
+          {
+            "idx": 3,
+            "ok": true,
+            "tokens": 128,
+            "dt": 1.63
+          },
+          {
+            "idx": 4,
+            "ok": true,
+            "tokens": 175,
+            "dt": 2.17
+          },
+          {
+            "idx": 5,
+            "ok": true,
+            "tokens": 169,
+            "dt": 2.12
+          }
+        ],
+        "hard20_details": [
+          {
+            "id": "P01_mod_tower",
+            "kind": "math",
+            "got": "43",
+            "want": "43",
+            "ok": true,
+            "tokens": 499,
+            "dt": 5.83
+          },
+          {
+            "id": "P02_derangement_constrained",
+            "kind": "math",
+            "got": "212",
+            "want": "212",
+            "ok": true,
+            "tokens": 886,
+            "dt": 10.43
+          },
+          {
+            "id": "P03_diophantine_grid",
+            "kind": "math",
+            "got": "12",
+            "want": "12",
+            "ok": true,
+            "tokens": 920,
+            "dt": 10.49
+          },
+          {
+            "id": "P04_trailing_zeros_product",
+            "kind": "math",
+            "got": "56",
+            "want": "56",
+            "ok": true,
+            "tokens": 1287,
+            "dt": 14.0
+          },
+          {
+            "id": "P05_binom_mod",
+            "kind": "math",
+            "got": "1",
+            "want": "1",
+            "ok": true,
+            "tokens": 1253,
+            "dt": 14.15
+          },
+          {
+            "id": "P06_fibonacci_gcd",
+            "kind": "math",
+            "got": "40",
+            "want": "40",
+            "ok": true,
+            "tokens": 533,
+            "dt": 6.74
+          },
+          {
+            "id": "P07_grid_avoid_center",
+            "kind": "math",
+            "got": "299",
+            "want": "299",
+            "ok": true,
+            "tokens": 944,
+            "dt": 10.66
+          },
+          {
+            "id": "P08_rec_func_python",
+            "kind": "math",
+            "got": "2341",
+            "want": "2341",
+            "ok": true,
+            "tokens": 645,
+            "dt": 7.84
+          },
+          {
+            "id": "P09_subset_sum_mod",
+            "kind": "math",
+            "got": "1376",
+            "want": "1376",
+            "ok": true,
+            "tokens": 996,
+            "dt": 11.33
+          },
+          {
+            "id": "P10_xor_cycle",
+            "kind": "math",
+            "got": "26",
+            "want": "26",
+            "ok": true,
+            "tokens": 781,
+            "dt": 8.94
+          },
+          {
+            "id": "P11_expected_coin",
+            "kind": "math",
+            "got": "10",
+            "want": "10",
+            "ok": true,
+            "tokens": 1088,
+            "dt": 12.53
+          },
+          {
+            "id": "P12_divisor_sum_sq",
+            "kind": "math",
+            "got": "84",
+            "want": "84",
+            "ok": true,
+            "tokens": 259,
+            "dt": 3.48
+          },
+          {
+            "id": "C1_interval_union_k",
+            "kind": "code",
+            "ok": true,
+            "tokens": 145,
+            "dt": 1.87
+          },
+          {
+            "id": "C2_expr_eval_pow_unary",
+            "kind": "code",
+            "ok": false,
+            "tokens": 1023,
+            "dt": 12.0
+          },
+          {
+            "id": "C3_topo_lex_smallest",
+            "kind": "code",
+            "ok": true,
+            "tokens": 224,
+            "dt": 3.04
+          },
+          {
+            "id": "C4_regex_star_dot_plus",
+            "kind": "code",
+            "ok": false,
+            "tokens": 789,
+            "dt": 7.84
+          },
+          {
+            "id": "C5_min_window_subseq",
+            "kind": "code",
+            "ok": false,
+            "tokens": 157,
+            "dt": 2.15
+          },
+          {
+            "id": "C6_lru_ttl_cache",
+            "kind": "code",
+            "ok": false,
+            "tokens": 217,
+            "dt": 2.6
+          },
+          {
+            "id": "C7_eval_rpn",
+            "kind": "code",
+            "ok": true,
+            "tokens": 128,
+            "dt": 1.6
+          },
+          {
+            "id": "C8_shortest_path",
+            "kind": "code",
+            "ok": true,
+            "tokens": 175,
+            "dt": 2.17
+          }
+        ]
+      },
+      "decode": {
+        "label": "P2_ARM_A2",
+        "C1": 81.91,
+        "C2": 143.68,
+        "C3": 180.79,
+        "S1": 84.26,
+        "S2": 134.56,
+        "DEC_GEO": 119.26,
+        "C1_SHA": "f766213b5277",
+        "C1_ALL_SHAS": [
+          "f766213b5277",
+          "f766213b5277",
+          "f766213b5277"
+        ]
+      },
+      "prefill": {
+        "label": "P2_ARM_A2_PF",
+        "PREFILL": {
+          "32768": {
+            "tok_s": 2431.69,
+            "prompt_tokens": 32828,
+            "runs_tok_s": [
+              2444.65,
+              2429.55,
+              2431.69
+            ]
+          }
+        }
+      }
+    },
+    "arm_b_head_fp8": {
+      "env": {
+        "TF_QWEN4_DENSE_FP8": "safe",
+        "TF_QWEN4_HEAD_FP8": 1,
+        "TF_QWEN4_GDN_FP4": "off"
+      },
+      "status": "KILLED",
+      "reason": "Hard-20 dropped 18/20 -> 17/20 (P03=32 fail) and 40-chunk exact_seq dropped 9/40 -> 6/40",
+      "eval": {
+        "model": "Qwen4-35B-A3B-FP8",
+        "thinking": false,
+        "math_ok": 10,
+        "math_total": 10,
+        "math_acc": 100.0,
+        "code_ok": 5,
+        "code_total": 5,
+        "code_pass1": 100.0,
+        "tokens_per_solve": 309.5,
+        "hard20_ok": 17,
+        "hard20_total": 20,
+        "hard20_acc": 85.0,
+        "hard20_math_ok": 11,
+        "hard20_code_ok": 6,
+        "hard20_tokens": 13411,
+        "math_details": [
+          {
+            "idx": 1,
+            "got": "679",
+            "want": "679",
+            "ok": true,
+            "tokens": 176,
+            "dt": 2.03
+          },
+          {
+            "idx": 2,
+            "got": "200",
+            "want": "200",
+            "ok": true,
+            "tokens": 425,
+            "dt": 4.85
+          },
+          {
+            "idx": 3,
+            "got": "48",
+            "want": "48",
+            "ok": true,
+            "tokens": 258,
+            "dt": 3.04
+          },
+          {
+            "idx": 4,
+            "got": "463",
+            "want": "463",
+            "ok": true,
+            "tokens": 564,
+            "dt": 6.54
+          },
+          {
+            "idx": 5,
+            "got": "20",
+            "want": "20",
+            "ok": true,
+            "tokens": 709,
+            "dt": 7.8
+          },
+          {
+            "idx": 6,
+            "got": "2",
+            "want": "2",
+            "ok": true,
+            "tokens": 457,
+            "dt": 5.21
+          },
+          {
+            "idx": 7,
+            "got": "6",
+            "want": "6",
+            "ok": true,
+            "tokens": 149,
+            "dt": 1.9
+          },
+          {
+            "idx": 8,
+            "got": "-17",
+            "want": "-17",
+            "ok": true,
+            "tokens": 564,
+            "dt": 5.85
+          },
+          {
+            "idx": 9,
+            "got": "240",
+            "want": "240",
+            "ok": true,
+            "tokens": 390,
+            "dt": 4.66
+          },
+          {
+            "idx": 10,
+            "got": "3",
+            "want": "3",
+            "ok": true,
+            "tokens": 218,
+            "dt": 2.63
+          }
+        ],
+        "code_details": [
+          {
+            "idx": 1,
+            "ok": true,
+            "tokens": 104,
+            "dt": 1.32
+          },
+          {
+            "idx": 2,
+            "ok": true,
+            "tokens": 152,
+            "dt": 1.74
+          },
+          {
+            "idx": 3,
+            "ok": true,
+            "tokens": 128,
+            "dt": 1.57
+          },
+          {
+            "idx": 4,
+            "ok": true,
+            "tokens": 172,
+            "dt": 2.06
+          },
+          {
+            "idx": 5,
+            "ok": true,
+            "tokens": 177,
+            "dt": 2.13
+          }
+        ],
+        "hard20_details": [
+          {
+            "id": "P01_mod_tower",
+            "kind": "math",
+            "got": "43",
+            "want": "43",
+            "ok": true,
+            "tokens": 569,
+            "dt": 6.38
+          },
+          {
+            "id": "P02_derangement_constrained",
+            "kind": "math",
+            "got": "212",
+            "want": "212",
+            "ok": true,
+            "tokens": 630,
+            "dt": 7.34
+          },
+          {
+            "id": "P03_diophantine_grid",
+            "kind": "math",
+            "got": "32",
+            "want": "12",
+            "ok": false,
+            "tokens": 1038,
+            "dt": 11.08
+          },
+          {
+            "id": "P04_trailing_zeros_product",
+            "kind": "math",
+            "got": "56",
+            "want": "56",
+            "ok": true,
+            "tokens": 700,
+            "dt": 7.84
+          },
+          {
+            "id": "P05_binom_mod",
+            "kind": "math",
+            "got": "1",
+            "want": "1",
+            "ok": true,
+            "tokens": 281,
+            "dt": 3.26
+          },
+          {
+            "id": "P06_fibonacci_gcd",
+            "kind": "math",
+            "got": "40",
+            "want": "40",
+            "ok": true,
+            "tokens": 423,
+            "dt": 4.82
+          },
+          {
+            "id": "P07_grid_avoid_center",
+            "kind": "math",
+            "got": "299",
+            "want": "299",
+            "ok": true,
+            "tokens": 1138,
+            "dt": 12.98
+          },
+          {
+            "id": "P08_rec_func_python",
+            "kind": "math",
+            "got": "2341",
+            "want": "2341",
+            "ok": true,
+            "tokens": 631,
+            "dt": 7.55
+          },
+          {
+            "id": "P09_subset_sum_mod",
+            "kind": "math",
+            "got": "1376",
+            "want": "1376",
+            "ok": true,
+            "tokens": 1120,
+            "dt": 12.11
+          },
+          {
+            "id": "P10_xor_cycle",
+            "kind": "math",
+            "got": "26",
+            "want": "26",
+            "ok": true,
+            "tokens": 1547,
+            "dt": 17.4
+          },
+          {
+            "id": "P11_expected_coin",
+            "kind": "math",
+            "got": "10",
+            "want": "10",
+            "ok": true,
+            "tokens": 1122,
+            "dt": 12.44
+          },
+          {
+            "id": "P12_divisor_sum_sq",
+            "kind": "math",
+            "got": "84",
+            "want": "84",
+            "ok": true,
+            "tokens": 597,
+            "dt": 7.07
+          },
+          {
+            "id": "C1_interval_union_k",
+            "kind": "code",
+            "ok": true,
+            "tokens": 134,
+            "dt": 1.8
+          },
+          {
+            "id": "C2_expr_eval_pow_unary",
+            "kind": "code",
+            "ok": true,
+            "tokens": 758,
+            "dt": 8.29
+          },
+          {
+            "id": "C3_topo_lex_smallest",
+            "kind": "code",
+            "ok": true,
+            "tokens": 196,
+            "dt": 2.55
+          },
+          {
+            "id": "C4_regex_star_dot_plus",
+            "kind": "code",
+            "ok": false,
+            "tokens": 669,
+            "dt": 7.29
+          },
+          {
+            "id": "C5_min_window_subseq",
+            "kind": "code",
+            "ok": true,
+            "tokens": 1323,
+            "dt": 10.08
+          },
+          {
+            "id": "C6_lru_ttl_cache",
+            "kind": "code",
+            "ok": false,
+            "tokens": 235,
+            "dt": 3.21
+          },
+          {
+            "id": "C7_eval_rpn",
+            "kind": "code",
+            "ok": true,
+            "tokens": 128,
+            "dt": 1.55
+          },
+          {
+            "id": "C8_shortest_path",
+            "kind": "code",
+            "ok": true,
+            "tokens": 172,
+            "dt": 2.06
+          }
+        ]
+      },
+      "decode": {
+        "label": "P2_ARM_B",
+        "C1": 84.73,
+        "C2": 148.06,
+        "C3": 185.43,
+        "S1": 88.13,
+        "S2": 139.06,
+        "DEC_GEO": 123.31,
+        "C1_SHA": "6894ba148953",
+        "C1_ALL_SHAS": [
+          "6894ba148953",
+          "6894ba148953",
+          "6894ba148953"
+        ]
+      },
+      "prefill": {
+        "label": "P2_ARM_B_PF",
+        "PREFILL": {
+          "32768": {
+            "tok_s": 2415.9,
+            "prompt_tokens": 32827,
+            "runs_tok_s": [
+              2415.9,
+              2424.48,
+              2411.37
+            ]
+          }
+        }
+      }
+    },
+    "arm_c_gdn_fp4": {
+      "env": {
+        "TF_QWEN4_DENSE_FP8": "safe",
+        "TF_QWEN4_HEAD_FP8": 0,
+        "TF_QWEN4_GDN_FP4": "convert"
+      },
+      "status": "KILLED_DEFAULT_OFF",
+      "reason": "Hard-20 dropped 18/20 -> 16/20 (P07=434, P09=1366 fail) and 40-chunk exact_seq collapsed 9/40 -> 3/40; checkpoint/convert hooks kept behind TF_QWEN4_GDN_FP4=off",
+      "eval": {
+        "model": "Qwen4-35B-A3B-FP8",
+        "thinking": false,
+        "math_ok": 10,
+        "math_total": 10,
+        "math_acc": 100.0,
+        "code_ok": 5,
+        "code_total": 5,
+        "code_pass1": 100.0,
+        "tokens_per_solve": 267.7,
+        "hard20_ok": 16,
+        "hard20_total": 20,
+        "hard20_acc": 80.0,
+        "hard20_math_ok": 10,
+        "hard20_code_ok": 6,
+        "hard20_tokens": 12936,
+        "math_details": [
+          {
+            "idx": 1,
+            "got": "679",
+            "want": "679",
+            "ok": true,
+            "tokens": 158,
+            "dt": 1.83
+          },
+          {
+            "idx": 2,
+            "got": "200",
+            "want": "200",
+            "ok": true,
+            "tokens": 352,
+            "dt": 3.93
+          },
+          {
+            "idx": 3,
+            "got": "48",
+            "want": "48",
+            "ok": true,
+            "tokens": 258,
+            "dt": 3.03
+          },
+          {
+            "idx": 4,
+            "got": "463",
+            "want": "463",
+            "ok": true,
+            "tokens": 559,
+            "dt": 6.51
+          },
+          {
+            "idx": 5,
+            "got": "20",
+            "want": "20",
+            "ok": true,
+            "tokens": 351,
+            "dt": 4.12
+          },
+          {
+            "idx": 6,
+            "got": "2",
+            "want": "2",
+            "ok": true,
+            "tokens": 589,
+            "dt": 6.57
+          },
+          {
+            "idx": 7,
+            "got": "6",
+            "want": "6",
+            "ok": true,
+            "tokens": 128,
+            "dt": 1.71
+          },
+          {
+            "idx": 8,
+            "got": "-17",
+            "want": "-17",
+            "ok": true,
+            "tokens": 343,
+            "dt": 3.44
+          },
+          {
+            "idx": 9,
+            "got": "240",
+            "want": "240",
+            "ok": true,
+            "tokens": 340,
+            "dt": 4.03
+          },
+          {
+            "idx": 10,
+            "got": "3",
+            "want": "3",
+            "ok": true,
+            "tokens": 207,
+            "dt": 2.51
+          }
+        ],
+        "code_details": [
+          {
+            "idx": 1,
+            "ok": true,
+            "tokens": 104,
+            "dt": 1.32
+          },
+          {
+            "idx": 2,
+            "ok": true,
+            "tokens": 152,
+            "dt": 1.74
+          },
+          {
+            "idx": 3,
+            "ok": true,
+            "tokens": 128,
+            "dt": 1.58
+          },
+          {
+            "idx": 4,
+            "ok": true,
+            "tokens": 175,
+            "dt": 2.11
+          },
+          {
+            "idx": 5,
+            "ok": true,
+            "tokens": 171,
+            "dt": 2.08
+          }
+        ],
+        "hard20_details": [
+          {
+            "id": "P01_mod_tower",
+            "kind": "math",
+            "got": "43",
+            "want": "43",
+            "ok": true,
+            "tokens": 425,
+            "dt": 4.67
+          },
+          {
+            "id": "P02_derangement_constrained",
+            "kind": "math",
+            "got": "212",
+            "want": "212",
+            "ok": true,
+            "tokens": 1903,
+            "dt": 20.56
+          },
+          {
+            "id": "P03_diophantine_grid",
+            "kind": "math",
+            "got": "12",
+            "want": "12",
+            "ok": true,
+            "tokens": 882,
+            "dt": 10.45
+          },
+          {
+            "id": "P04_trailing_zeros_product",
+            "kind": "math",
+            "got": "56",
+            "want": "56",
+            "ok": true,
+            "tokens": 837,
+            "dt": 8.87
+          },
+          {
+            "id": "P05_binom_mod",
+            "kind": "math",
+            "got": "1",
+            "want": "1",
+            "ok": true,
+            "tokens": 911,
+            "dt": 9.73
+          },
+          {
+            "id": "P06_fibonacci_gcd",
+            "kind": "math",
+            "got": "40",
+            "want": "40",
+            "ok": true,
+            "tokens": 518,
+            "dt": 6.22
+          },
+          {
+            "id": "P07_grid_avoid_center",
+            "kind": "math",
+            "got": "434",
+            "want": "299",
+            "ok": false,
+            "tokens": 758,
+            "dt": 8.55
+          },
+          {
+            "id": "P08_rec_func_python",
+            "kind": "math",
+            "got": "2341",
+            "want": "2341",
+            "ok": true,
+            "tokens": 1053,
+            "dt": 11.17
+          },
+          {
+            "id": "P09_subset_sum_mod",
+            "kind": "math",
+            "got": "1366",
+            "want": "1376",
+            "ok": false,
+            "tokens": 828,
+            "dt": 9.64
+          },
+          {
+            "id": "P10_xor_cycle",
+            "kind": "math",
+            "got": "26",
+            "want": "26",
+            "ok": true,
+            "tokens": 777,
+            "dt": 9.09
+          },
+          {
+            "id": "P11_expected_coin",
+            "kind": "math",
+            "got": "10",
+            "want": "10",
+            "ok": true,
+            "tokens": 1022,
+            "dt": 11.27
+          },
+          {
+            "id": "P12_divisor_sum_sq",
+            "kind": "math",
+            "got": "84",
+            "want": "84",
+            "ok": true,
+            "tokens": 260,
+            "dt": 3.37
+          },
+          {
+            "id": "C1_interval_union_k",
+            "kind": "code",
+            "ok": true,
+            "tokens": 134,
+            "dt": 1.69
+          },
+          {
+            "id": "C2_expr_eval_pow_unary",
+            "kind": "code",
+            "ok": false,
+            "tokens": 1033,
+            "dt": 11.9
+          },
+          {
+            "id": "C3_topo_lex_smallest",
+            "kind": "code",
+            "ok": true,
+            "tokens": 198,
+            "dt": 2.67
+          },
+          {
+            "id": "C4_regex_star_dot_plus",
+            "kind": "code",
+            "ok": true,
+            "tokens": 565,
+            "dt": 6.2
+          },
+          {
+            "id": "C5_min_window_subseq",
+            "kind": "code",
+            "ok": true,
+            "tokens": 302,
+            "dt": 3.66
+          },
+          {
+            "id": "C6_lru_ttl_cache",
+            "kind": "code",
+            "ok": false,
+            "tokens": 227,
+            "dt": 2.73
+          },
+          {
+            "id": "C7_eval_rpn",
+            "kind": "code",
+            "ok": true,
+            "tokens": 128,
+            "dt": 1.55
+          },
+          {
+            "id": "C8_shortest_path",
+            "kind": "code",
+            "ok": true,
+            "tokens": 175,
+            "dt": 2.1
+          }
+        ]
+      },
+      "decode": {
+        "label": "P2_ARM_C",
+        "C1": 84.32,
+        "C2": 147.26,
+        "C3": 184.04,
+        "S1": 82.43,
+        "S2": 137.65,
+        "DEC_GEO": 120.99,
+        "C1_SHA": "bd9c24d0d9d0",
+        "C1_ALL_SHAS": [
+          "bd9c24d0d9d0",
+          "bd9c24d0d9d0",
+          "bd9c24d0d9d0"
+        ]
+      },
+      "prefill": {
+        "label": "P2_ARM_C_PF",
+        "PREFILL": {
+          "32768": {
+            "tok_s": 2374.57,
+            "prompt_tokens": 32827,
+            "runs_tok_s": [
+              2370.01,
+              2374.57,
+              2375.33
+            ]
+          }
+        }
+      }
+    }
+  },
+  "p02_sensitivity_note": "P02_derangement_constrained (pt=85, temperature=0.0, enable_thinking=False, want=212) exhibits pre-existing prompt-cut/qwen4_gdn_wy.cu boundary sensitivity under default TF_QWEN4_GDN_WY=1 (not an EXP-054 regression): cold cached=0 with prompt cache ON splits [0..16] FP32 GDN + [16..85] TF32 WY and outputs 221 (ct=1693; also 221 with ct=1525 under TF_QWEN4_QMMF=0), --prompt-cache-gib 0 runs [0..85] unsplit WY and outputs 257 (ct=1648), and cached=16 (eval_hard20.py or after Say OK., Math 02, P01) restores the 16-token snapshot + [16..85] WY and outputs 212 (ct=596). Empirical TF_QWEN4_GDN_WY=0 diagnostic on tensorfold-qwen4:m3-r2-sm120 eliminated the cache-path split completely (cached=0 cache ON, --prompt-cache-gib 0, and cached=16 all produced bit-identical sha=3a02b370dd51, ct=2048, got=6 at max_tokens=2048), confirming qwen4_gdn_wy.cu as the split cause while queueing full P02/GDN_WY precision remediation for Round 3.",
+  "hf4_raw_completion_note": "Raw /v1/completions HF4 ('2 + 2 =', max_tokens=16, temperature=0.0, seed=42) returns ' 5\\n2 + 2 = 5\\n2 + 2 =' (sha=4a7b8b2a2001) under TF_QWEN4_QMMF=1 (pre-existing from Commit 1 m3-r2a 321825bca) vs ' 4\\nA. \\u5bf9 B. \\u9519\\n\\nA' (sha=260d704307f9) under TF_QWEN4_QMMF=0, while /v1/chat/completions '2 + 2 =' on m3-r2-sm120 (QMMF=1) returns '4' (sha=3089c4642213).",
+  "qsa_scores_4x4_probe": {
+    "status": "PASS",
+    "kernel": "fn_qsa_scores_4x4 (zig/kernels/cuda/flashnext_attn.cu, -O3 -arch=sm_120)",
+    "cases": 8,
+    "rows_tested": [1, 5, 17, 65, 129],
+    "pos0_offsets_tested": [0, 14, 19, 1018, 1020, 2045, 4096],
+    "top_values_tested": [4, 64, 512],
+    "active_elements_checked": 220523,
+    "masked_elements_checked": 136149,
+    "mask_violations": 0,
+    "guard_violations": 0,
+    "global_max_abs_err": 8.383158e-07,
+    "global_rel_L2": 5.087471e-08
+  },
+  "needle_135k_262k_note": "worker_r2's 135k and 262k runs recorded cached_tokens=16 because an earlier short prompt ('Say OK.', pt=26) on the same container had been cached at chunk=16 (sharing the BOS/chat-template prefix), NOT because calibrate_tokens() hit the cache; a fresh container verification (challenger_r2_fix) passed 135k at cached_tokens=0 (found=yes, key=gilded-prism-4557, 2346.37 tok/s)."
+}

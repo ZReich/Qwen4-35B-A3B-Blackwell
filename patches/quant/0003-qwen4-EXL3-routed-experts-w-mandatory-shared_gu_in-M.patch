@@ -1,0 +1,857 @@
+From 55bc84a15f4ab75f0d96e50763b69a403530dfb2 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 16:15:33 +0000
+Subject: [PATCH 3/8] qwen4: EXL3 routed experts w/ mandatory shared_gu_in,
+ MXFP8 prefill, dec_si/dec_down_nk decode
+
+---
+ zig/kernels/cuda/qwen4_hc.cu                 |  19 +
+ zig/src/families/qwen4/cuda_exl3_experts.zig | 569 +++++++++++++++++++
+ zig/src/families/qwen4/cuda_gpu.zig          |  16 +
+ zig/src/families/qwen4/engine.zig            |  12 +-
+ zig/src/families/qwen4/moe_quant.zig         |  56 ++
+ zig/src/families/qwen4/quant_mixed_test.zig  |  60 ++
+ 6 files changed, 730 insertions(+), 2 deletions(-)
+ create mode 100644 zig/src/families/qwen4/cuda_exl3_experts.zig
+
+diff --git a/zig/kernels/cuda/qwen4_hc.cu b/zig/kernels/cuda/qwen4_hc.cu
+index dfaa5310e..95036e07b 100644
+--- a/zig/kernels/cuda/qwen4_hc.cu
++++ b/zig/kernels/cuda/qwen4_hc.cu
+@@ -98,6 +98,25 @@ extern "C" __global__ void __launch_bounds__(256) q4_add_shared_bf16(
+     out[at] = tf_wo_round(base + sig * tf_wo_bf(shared[at]));
+ }
+ 
++// Combine slot-major FP32 routed outputs [rows, slots, d] with BF16 weights and gated shared residual.
++extern "C" __global__ void __launch_bounds__(128) q4_mix_f32_slots(
++    const float* __restrict__ experts_f32, const unsigned short* __restrict__ weights,
++    const unsigned short* __restrict__ shared, const unsigned short* __restrict__ gate,
++    unsigned short* __restrict__ out, unsigned d) {
++    const unsigned x = blockIdx.x * blockDim.x + threadIdx.x, row = blockIdx.y;
++    if (x >= d) return;
++    float sum = 0.0f;
++    for (unsigned j = 0; j < q4_top; ++j) {
++        const unsigned slot = row * q4_top + j;
++        sum += experts_f32[(unsigned long long)slot * d + x] * tf_wo_bf(weights[slot]);
++    }
++    const unsigned i = row * d + x;
++    const float gf = tf_wo_bf(gate[row]);
++    const float ge = tf_glue::tf_exp(-fabsf(gf));
++    const float sig = (gf < 0.0f ? ge : 1.0f) / (1.0f + ge);
++    out[i] = tf_wo_round(sum + sig * tf_wo_bf(shared[i]));
++}
++
+ // Dense activation preserves the BF16 SiLU node before the up product.
+ template<int CONTROL>
+ __device__ __forceinline__ void qwen4_dense_run(const unsigned short* gate,const unsigned short* up,unsigned short* out,int width,int repeat) {
+diff --git a/zig/src/families/qwen4/cuda_exl3_experts.zig b/zig/src/families/qwen4/cuda_exl3_experts.zig
+new file mode 100644
+index 000000000..2456f8fcc
+--- /dev/null
++++ b/zig/src/families/qwen4/cuda_exl3_experts.zig
+@@ -0,0 +1,569 @@
++//! EXL3 routed experts for Qwen4-MoE: enforces shared_gu_in and dispatches Blackwell MXFP8 / dec_si / dec_down_nk.
++const std = @import("std");
++const cfg = @import("config.zig");
++const moe = @import("moe_quant.zig");
++const native = @import("cuda_experts.zig");
++
++pub const uses = moe.usesExl3;
++pub const bytes = moe.exl3Bytes;
++
++const DownFuse = extern struct {
++    cnt: u64,
++    wts: u64,
++    out: u64,
++    band: i32,
++    items: i32,
++    wts_bf16: i32,
++    _pad: i32 = 0,
++};
++
++comptime {
++    if (@sizeOf(DownFuse) != 40) @compileError("DownFuse ABI mismatch");
++}
++
++pub fn Experts(comptime C: type) type {
++    const Ex = C.exl3_experts;
++    const Router = C.grouped.Router;
++    const Plan = C.grouped.Plan;
++    return struct {
++        const Self = @This();
++        const LayerBuf = struct {
++            gate_trellis: C.DeviceBuffer,
++            up_trellis: C.DeviceBuffer,
++            down_trellis: C.DeviceBuffer,
++            gate_ptrs: C.DeviceBuffer,
++            up_ptrs: C.DeviceBuffer,
++            down_ptrs: C.DeviceBuffer,
++            gate_k2: C.DeviceBuffer,
++            up_k2: C.DeviceBuffer,
++            down_k2: C.DeviceBuffer,
++            suh_gu: C.DeviceBuffer,
++            svh_g: C.DeviceBuffer,
++            svh_u: C.DeviceBuffer,
++            suh_d: C.DeviceBuffer,
++            svh_d: C.DeviceBuffer,
++            codebook: Ex.Codebook,
++            uniform_k2_gu: u32,
++            uniform_k2_d: u32,
++            dims: usize,
++            width: usize,
++            experts: usize,
++
++            fn free(l: *LayerBuf) void {
++                l.gate_trellis.free();
++                l.up_trellis.free();
++                l.down_trellis.free();
++                l.gate_ptrs.free();
++                l.up_ptrs.free();
++                l.down_ptrs.free();
++                l.gate_k2.free();
++                l.up_k2.free();
++                l.down_k2.free();
++                l.suh_gu.free();
++                l.svh_g.free();
++                l.svh_u.free();
++                l.suh_d.free();
++                l.svh_d.free();
++            }
++
++            fn view(l: *const LayerBuf) Ex.Layer {
++                return .{
++                    .gate = l.gate_ptrs.ptr,
++                    .up = l.up_ptrs.ptr,
++                    .down = l.down_ptrs.ptr,
++                    .gate_k2 = l.gate_k2.ptr,
++                    .up_k2 = l.up_k2.ptr,
++                    .down_k2 = l.down_k2.ptr,
++                    .suh_g = l.suh_gu.ptr,
++                    .suh_u = l.suh_gu.ptr,
++                    .svh_g = l.svh_g.ptr,
++                    .svh_u = l.svh_u.ptr,
++                    .suh_d = l.suh_d.ptr,
++                    .svh_d = l.svh_d.ptr,
++                    .experts = l.experts,
++                    .dims = l.dims,
++                    .width = l.width,
++                    .codebook = l.codebook,
++                    .uniform_k2_gu = l.uniform_k2_gu,
++                    .uniform_k2_d = l.uniform_k2_d,
++                    .mixed_gu = if (l.uniform_k2_gu == 0) 1 else 0,
++                    .mixed_d = if (l.uniform_k2_d == 0) 1 else 0,
++                    .shared_input = true,
++                    .shared_gu_in = true,
++                    .act_mode = 1,
++                };
++            }
++        };
++
++        const Mxfp8 = struct {
++            mod: C.Module,
++            quant_x: C.Function,
++            gu_q_k4: C.Function,
++            gu_q_k6: C.Function,
++            gu_q_k8: C.Function,
++            dn_fuse_k4: C.Function,
++            dn_fuse_k6: C.Function,
++            dn_fuse_k8: C.Function,
++            buf: C.DeviceBuffer,
++            xsc: u64,
++            xd_q: u64,
++            xd_sc: u64,
++            fuse_cnt: u64,
++            fuse_cnt_words: usize,
++        };
++
++        a: std.mem.Allocator,
++        ex: Ex.Experts,
++        router_mod: C.Module,
++        router: Router,
++        route: C.Function,
++        add_shared: C.Function,
++        mix_f32: C.Function,
++        rot_rows: C.Function,
++        dec_1_si: C.Function,
++        dec_1t_si: C.Function,
++        dec_1: C.Function,
++        dec_1t: C.Function,
++        dec_down_nk_1: C.Function,
++        dec_down_nk_1t: C.Function,
++        plan_buf: C.DeviceBuffer,
++        plan: Plan,
++        sc_buf: C.DeviceBuffer,
++        ex_sc: Ex.Scratch,
++        mxfp8: ?Mxfp8,
++        layers: []LayerBuf,
++        rows: usize,
++        experts_n: usize,
++        use_mxfp8: bool,
++        dec_swap: bool,
++        use_down_nk: bool,
++
++        pub fn load(a: std.mem.Allocator, reader: anytype, g: anytype, rows: usize, budget: usize, p: *cfg.Problem) !Self {
++            try moe.geometry(g.c);
++            if (rows == 0 or rows > 128 or g.c.hidden % 256 != 0 or g.c.intermediate % 128 != 0)
++                return p.reject("EXL3 expert launch geometry");
++            try moe.validateExl3SharedGu(reader, g.c, p);
++            const need = try bytes(reader, g.c, rows);
++            if (need > budget) return error.Qwen4WeightsDoNotFit;
++            try g.backend.enter();
++            const d = g.backend.driver;
++            const cap = try d.currentCapability();
++            var ex = try Ex.Experts.load(d);
++            errdefer ex.unload();
++            var router_mod = try C.Module.load(d, C.kernels.experts);
++            errdefer router_mod.unload();
++            const router = try Router.resolve(router_mod);
++            const act = g.activation.?.module;
++            const route = try act.function("q4_route");
++            const add_shared = try act.function("q4_add_shared_bf16");
++            const mix_f32 = try act.function("q4_mix_f32_slots");
++            const rot_rows = try ex.mod.function("tf_exl3_experts_rot_rows");
++            const dec_1_si = try ex.mod.function("tf_exl3_grouped_dec_1_si");
++            const dec_1t_si = try ex.mod.function("tf_exl3_grouped_dec_1t_si");
++            const dec_1 = try ex.mod.function("tf_exl3_grouped_dec_1");
++            const dec_1t = try ex.mod.function("tf_exl3_grouped_dec_1t");
++            const dec_down_nk_1 = try ex.mod.function("tf_exl3_grouped_dec_down_nk_1");
++            const dec_down_nk_1t = try ex.mod.function("tf_exl3_grouped_dec_down_nk_1t");
++            const plan_bytes = try moe.fp8PlanBytes(rows, g.c.experts);
++            var plan_buf = try C.DeviceBuffer.alloc(d, plan_bytes);
++            errdefer plan_buf.free();
++            const plan = try initPlan(plan_buf.ptr, rows, g.c.experts);
++            const dummy_layer = Ex.Layer{
++                .gate = 0,
++                .up = 0,
++                .down = 0,
++                .gate_k2 = 0,
++                .up_k2 = 0,
++                .down_k2 = 0,
++                .suh_g = 0,
++                .suh_u = 0,
++                .svh_g = 0,
++                .svh_u = 0,
++                .suh_d = 0,
++                .svh_d = 0,
++                .experts = g.c.experts,
++                .dims = g.c.hidden,
++                .width = g.c.intermediate,
++                .codebook = .mcg,
++                .shared_input = true,
++                .shared_gu_in = true,
++                .act_mode = 1,
++            };
++            const sc_bytes = try Ex.scratchBytes(dummy_layer, rows, moe.top);
++            var sc_buf = try C.DeviceBuffer.alloc(d, sc_bytes);
++            errdefer sc_buf.free();
++            const ex_sc = try Ex.scratch(sc_buf.ptr, dummy_layer, rows, moe.top);
++            const use_mxfp8 = cap >= 120 and g.runtime.exl3_mxfp8 and C.kernels.exl3_mxfp8.len > 0;
++            var mxfp8: ?Mxfp8 = if (use_mxfp8) try initMxfp8(d, rows, g.c.intermediate, g.c.hidden) else null;
++            errdefer if (mxfp8) |*m| {
++                m.buf.free();
++                m.mod.unload();
++            };
++            const layers = try a.alloc(LayerBuf, g.c.layers);
++            errdefer a.free(layers);
++            var loaded: usize = 0;
++            errdefer for (layers[0..loaded]) |*l| l.free();
++            for (layers, 0..) |*l, layer_idx| {
++                l.* = try loadLayer(a, d, reader, g.c, layer_idx);
++                loaded += 1;
++            }
++            const use_down_nk = g.runtime.exl3_dec_down_nk orelse (cap == 121);
++            return .{
++                .a = a,
++                .ex = ex,
++                .router_mod = router_mod,
++                .router = router,
++                .route = route,
++                .add_shared = add_shared,
++                .mix_f32 = mix_f32,
++                .rot_rows = rot_rows,
++                .dec_1_si = dec_1_si,
++                .dec_1t_si = dec_1t_si,
++                .dec_1 = dec_1,
++                .dec_1t = dec_1t,
++                .dec_down_nk_1 = dec_down_nk_1,
++                .dec_down_nk_1t = dec_down_nk_1t,
++                .plan_buf = plan_buf,
++                .plan = plan,
++                .sc_buf = sc_buf,
++                .ex_sc = ex_sc,
++                .mxfp8 = mxfp8,
++                .layers = layers,
++                .rows = rows,
++                .experts_n = g.c.experts,
++                .use_mxfp8 = use_mxfp8,
++                .dec_swap = g.runtime.exl3_dec_swap,
++                .use_down_nk = use_down_nk,
++            };
++        }
++
++        fn initMxfp8(d: *const C.Driver, rows: usize, width: usize, dims: usize) !Mxfp8 {
++            var mod = try C.Module.load(d, C.kernels.exl3_mxfp8);
++            errdefer mod.unload();
++            const pairs = rows * moe.top;
++            const s_xsc = align256(rows);
++            const s_xd_q = align256(pairs * width);
++            const s_xd_sc = align256(pairs * (width / 128));
++            const fuse_words = rows * (dims / 256);
++            const s_cnt = align256(fuse_words * 4);
++            var buf = try C.DeviceBuffer.alloc(d, s_xsc + s_xd_q + s_xd_sc + s_cnt);
++            errdefer buf.free();
++            return .{
++                .mod = mod,
++                .quant_x = try mod.function("tf_exl3_quant_x_row_perm16"),
++                .gu_q_k4 = try mod.function("tf_exl3_prompt_gu_mxfp8_q_k4"),
++                .gu_q_k6 = try mod.function("tf_exl3_prompt_gu_mxfp8_q_k6"),
++                .gu_q_k8 = try mod.function("tf_exl3_prompt_gu_mxfp8_q_k8"),
++                .dn_fuse_k4 = try mod.function("tf_exl3_prompt_down_mxfp8_k4_fuse"),
++                .dn_fuse_k6 = try mod.function("tf_exl3_prompt_down_mxfp8_k6_fuse"),
++                .dn_fuse_k8 = try mod.function("tf_exl3_prompt_down_mxfp8_k8_fuse"),
++                .buf = buf,
++                .xsc = buf.ptr,
++                .xd_q = buf.ptr + s_xsc,
++                .xd_sc = buf.ptr + s_xsc + s_xd_q,
++                .fuse_cnt = buf.ptr + s_xsc + s_xd_q + s_xd_sc,
++                .fuse_cnt_words = fuse_words,
++            };
++        }
++
++        fn align256(n: usize) usize {
++            return std.mem.alignForward(usize, n, 256);
++        }
++
++        fn initPlan(base: u64, rows: usize, count: usize) !Plan {
++            const pairs = try std.math.mul(usize, rows, moe.top);
++            const items = try std.math.add(usize, @min(pairs, count), pairs / 16);
++            const nblk = (pairs + 1023) / 1024;
++            var off: usize = 0;
++            const sizes = [_]usize{
++                try std.math.mul(usize, pairs, 4),
++                try std.math.mul(usize, items, 12),
++                8,
++                try std.math.mul(usize, pairs, 4),
++                try std.math.mul(usize, try std.math.mul(usize, nblk, count), 4),
++            };
++            var addrs: [5]u64 = undefined;
++            for (sizes, 0..) |sz, i| {
++                addrs[i] = base + off;
++                off += align256(sz);
++            }
++            return .{ .members = addrs[0], .items = addrs[1], .counts = addrs[2], .rank = addrs[3], .hist = addrs[4] };
++        }
++
++        const PackedProj = struct { buf: C.DeviceBuffer, ptrs: C.DeviceBuffer, k2: C.DeviceBuffer, uniform_k2: u32, is_mul1: bool };
++
++        fn packProj(a: std.mem.Allocator, d: *const C.Driver, reader: anytype, pre: []const u8, layer: usize, count: usize, proj: []const u8) !PackedProj {
++            var sb: [256]u8 = undefined;
++            var total: usize = 0;
++            var uniform: ?u32 = null;
++            var mixed = false;
++            var any_mul1 = false;
++            for (0..count) |exp| {
++                const key = try std.fmt.bufPrint(&sb, "{s}layers.{d}.mlp.experts.{d}.{s}.trellis", .{ pre, layer, exp, proj });
++                const meta = reader.header.get(key) orelse return error.Qwen4MissingTensor;
++                const k2: u32 = @intCast(meta.shape[2] / 8);
++                if (uniform) |u| {
++                    if (u != k2) mixed = true;
++                } else uniform = k2;
++                const mul1_key = try std.fmt.bufPrint(&sb, "{s}layers.{d}.mlp.experts.{d}.{s}.mul1", .{ pre, layer, exp, proj });
++                if (reader.header.contains(mul1_key)) any_mul1 = true;
++                total += align256((meta.end - meta.begin));
++            }
++            var buf = try C.DeviceBuffer.alloc(d, total);
++            errdefer buf.free();
++            const host_ptrs = try a.alloc(u64, count);
++            defer a.free(host_ptrs);
++            const host_k2 = try a.alloc(i32, count);
++            defer a.free(host_k2);
++            var off: usize = 0;
++            for (0..count) |exp| {
++                const key = try std.fmt.bufPrint(&sb, "{s}layers.{d}.mlp.experts.{d}.{s}.trellis", .{ pre, layer, exp, proj });
++                const t = try reader.get(key);
++                buf.upload(off, t.bytes) catch |err| return drained(d, err);
++                host_ptrs[exp] = buf.ptr + off;
++                host_k2[exp] = @intCast(t.shape[2] / 8);
++                off += align256(t.bytes.len);
++            }
++            var ptrs_dev = try C.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(host_ptrs));
++            errdefer ptrs_dev.free();
++            const k2_dev = try C.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(host_k2));
++            return .{ .buf = buf, .ptrs = ptrs_dev, .k2 = k2_dev, .uniform_k2 = if (mixed) 0 else uniform orelse 0, .is_mul1 = any_mul1 };
++        }
++
++        fn packVecs(a: std.mem.Allocator, d: *const C.Driver, reader: anytype, pre: []const u8, layer: usize, count: usize, proj: []const u8, tail: []const u8, elems: usize) !C.DeviceBuffer {
++            const host = try a.alloc(u8, count * elems * 2);
++            defer a.free(host);
++            var sb: [256]u8 = undefined;
++            for (0..count) |exp| {
++                const key = try std.fmt.bufPrint(&sb, "{s}layers.{d}.mlp.experts.{d}.{s}.{s}", .{ pre, layer, exp, proj, tail });
++                const t = try reader.get(key);
++                @memcpy(host[exp * elems * 2 ..][0 .. elems * 2], t.bytes);
++            }
++            return try C.DeviceBuffer.fromHost(d, host);
++        }
++
++        fn loadLayer(a: std.mem.Allocator, d: *const C.Driver, reader: anytype, c: *const cfg.Config, layer: usize) !LayerBuf {
++            const pre = reader.namespace.prefix();
++            var sb: [256]u8 = undefined;
++            const suh0 = try reader.get(try std.fmt.bufPrint(&sb, "{s}layers.{d}.mlp.experts.0.gate_proj.suh", .{ pre, layer }));
++            var suh_gu = try C.DeviceBuffer.fromHost(d, suh0.bytes);
++            errdefer suh_gu.free();
++            var pg = try packProj(a, d, reader, pre, layer, c.experts, "gate_proj");
++            errdefer {
++                pg.buf.free();
++                pg.ptrs.free();
++                pg.k2.free();
++            }
++            var pu = try packProj(a, d, reader, pre, layer, c.experts, "up_proj");
++            errdefer {
++                pu.buf.free();
++                pu.ptrs.free();
++                pu.k2.free();
++            }
++            var pd = try packProj(a, d, reader, pre, layer, c.experts, "down_proj");
++            errdefer {
++                pd.buf.free();
++                pd.ptrs.free();
++                pd.k2.free();
++            }
++            var svh_g = try packVecs(a, d, reader, pre, layer, c.experts, "gate_proj", "svh", c.intermediate);
++            errdefer svh_g.free();
++            var svh_u = try packVecs(a, d, reader, pre, layer, c.experts, "up_proj", "svh", c.intermediate);
++            errdefer svh_u.free();
++            var suh_d = try packVecs(a, d, reader, pre, layer, c.experts, "down_proj", "suh", c.intermediate);
++            errdefer suh_d.free();
++            const svh_d = try packVecs(a, d, reader, pre, layer, c.experts, "down_proj", "svh", c.hidden);
++            const k2_gu: u32 = if (pg.uniform_k2 != 0 and pg.uniform_k2 == pu.uniform_k2) pg.uniform_k2 else 0;
++            const cb: Ex.Codebook = if (pg.is_mul1 or pu.is_mul1 or pd.is_mul1) .mul1 else .mcg;
++            return .{
++                .gate_trellis = pg.buf,
++                .up_trellis = pu.buf,
++                .down_trellis = pd.buf,
++                .gate_ptrs = pg.ptrs,
++                .up_ptrs = pu.ptrs,
++                .down_ptrs = pd.ptrs,
++                .gate_k2 = pg.k2,
++                .up_k2 = pu.k2,
++                .down_k2 = pd.k2,
++                .suh_gu = suh_gu,
++                .svh_g = svh_g,
++                .svh_u = svh_u,
++                .suh_d = suh_d,
++                .svh_d = svh_d,
++                .codebook = cb,
++                .uniform_k2_gu = k2_gu,
++                .uniform_k2_d = pd.uniform_k2,
++                .dims = c.hidden,
++                .width = c.intermediate,
++                .experts = c.experts,
++            };
++        }
++
++        fn drained(d: *const C.Driver, err: anyerror) anyerror {
++            C.completion.drain(d, .{ .d = d, .handle = null }, "qwen4 EXL3 expert upload drain failed");
++            return err;
++        }
++
++        pub fn deinit(s: *Self) void {
++            for (s.layers) |*l| l.free();
++            s.a.free(s.layers);
++            if (s.mxfp8) |*m| {
++                m.buf.free();
++                m.mod.unload();
++            }
++            s.sc_buf.free();
++            s.plan_buf.free();
++            s.router_mod.unload();
++            s.ex.unload();
++        }
++
++        fn mxfp8GuFn(m: *const Mxfp8, k2: u32) ?C.Function {
++            return switch (k2) {
++                4 => m.gu_q_k4,
++                6 => m.gu_q_k6,
++                8 => m.gu_q_k8,
++                else => null,
++            };
++        }
++
++        fn mxfp8DnFn(m: *const Mxfp8, k2: u32) ?C.Function {
++            return switch (k2) {
++                4 => m.dn_fuse_k4,
++                6 => m.dn_fuse_k6,
++                8 => m.dn_fuse_k8,
++                else => null,
++            };
++        }
++
++        pub fn forward(s: *const Self, g: anytype, layer: usize, x: anytype, logits: anytype, shared_gate: anytype, shared: anytype, picks: anytype, weights: anytype, acts: anytype, expert_out: anytype, y: anytype) !void {
++            const rows = x.rows;
++            const width = g.c.hidden;
++            const top = moe.top;
++            if (rows == 0 or rows > s.rows or layer >= s.layers.len) return error.Qwen4RouterShape;
++            const in = try native.bind(x, rows, width, .bf16);
++            const scores = try native.bind(logits, rows, s.experts_n, .bf16);
++            const ids = try native.bind(picks, rows, top, .i32);
++            const w = try native.bind(weights, rows, top, .bf16);
++            const gate = try native.bind(shared_gate, rows, 1, .bf16);
++            const residual = try native.bind(shared, rows, width, .bf16);
++            _ = try native.bind(acts, rows, try std.math.mul(usize, top, g.c.intermediate), .bf16);
++            const experts = try native.bind(expert_out, rows, try std.math.mul(usize, top, width), .bf16);
++            const out = try native.bind(y, rows, width, .bf16);
++            const stream = g.backend.stream;
++            try native.dispatchRoute(C, s.route, stream, scores, ids, w, rows);
++            const lb = &s.layers[layer];
++            const l = lb.view();
++            if (rows >= 16 and s.use_mxfp8 and lb.codebook == .mcg and width % 256 == 0 and g.c.intermediate % 128 == 0) {
++                if (s.mxfp8) |*mx| {
++                    if (mxfp8GuFn(mx, lb.uniform_k2_gu)) |gu_fn| {
++                        if (mxfp8DnFn(mx, lb.uniform_k2_d)) |dn_fn| {
++                            return s.forwardMxfp8(mx, gu_fn, dn_fn, &l, stream, in.addr, ids.addr, w.addr, gate.addr, residual.addr, experts.addr, out.addr, rows, width, g.c.intermediate);
++                        }
++                    }
++                }
++            }
++            const gu_proj: ?Ex.Proj = if (l.codebook == .mcg) .{
++                .f = if (s.dec_swap) s.dec_1t_si else s.dec_1_si,
++                .cols = 64,
++                .swap = s.dec_swap,
++            } else null;
++            const dn_proj: ?Ex.Proj = if (l.codebook == .mcg) (if (s.use_down_nk and rows <= 16) .{
++                .f = if (s.dec_swap) s.dec_down_nk_1t else s.dec_down_nk_1,
++                .cols = 128,
++                .swap = s.dec_swap,
++            } else .{
++                .f = if (s.dec_swap) s.dec_1t else s.dec_1,
++                .cols = 64,
++                .swap = s.dec_swap,
++            }) else null;
++            const g_sk: ?u32 = if (rows >= 2) 1 else 2;
++            const it: Ex.Items = .{
++                .router = &s.router,
++                .plan = s.plan,
++                .tile = 16,
++                .gu = gu_proj,
++                .dn = dn_proj,
++                .rot_rows = s.rot_rows,
++                .g_sk_override = g_sk,
++            };
++            try s.ex.runWith(stream, l, in.addr, width, .bf16, ids.addr, 0, rows, 0, s.ex_sc, 0, it);
++            var mix_args: C.Args = .{};
++            inline for (.{ s.ex_sc.y, w.addr, residual.addr, gate.addr, out.addr }) |ptr| mix_args.add(ptr);
++            mix_args.add(@as(u32, @intCast(width)));
++            return C.launch.launch(s.mix_f32, .{ .grid = .{ .x = @intCast((width + 127) / 128), .y = @intCast(rows) }, .block = .{ .x = 128 } }, stream, &mix_args);
++        }
++
++        fn forwardMxfp8(s: *const Self, mx: *const Mxfp8, gu_fn: C.Function, dn_fn: C.Function, l: *const Ex.Layer, stream: C.Stream, x_addr: u64, ids_addr: u64, w_addr: u64, gate_addr: u64, res_addr: u64, routed_tmp: u64, out_addr: u64, rows: usize, width: usize, inter: usize) !void {
++            const top = moe.top;
++            const pairs = rows * top;
++            const max_items = C.grouped.maxItems(pairs, s.experts_n, 64);
++            try s.router.route(stream, ids_addr, pairs, s.experts_n, 64, s.plan);
++            var rot_args: C.Args = .{};
++            rot_args.add(x_addr);
++            rot_args.add(@as(i32, @intCast(width)));
++            rot_args.add(@as(i32, @backingInt(Ex.DType.bf16)));
++            rot_args.add(l.suh_g);
++            rot_args.add(s.ex_sc.xg);
++            rot_args.add(@as(i32, @intCast(width)));
++            try C.launch.launch(s.rot_rows, .{ .grid = .{ .x = @intCast(rows), .y = @intCast(width / 128) }, .block = .{ .x = 32 } }, stream, &rot_args);
++            var qx_args: C.Args = .{};
++            qx_args.add(s.ex_sc.xg);
++            qx_args.add(s.ex_sc.xu);
++            qx_args.add(mx.xsc);
++            qx_args.add(@as(i32, @intCast(rows)));
++            qx_args.add(@as(i32, @intCast(width)));
++            try C.launch.launch(mx.quant_x, .{ .grid = .{ .x = @intCast(rows) }, .block = .{ .x = 256 } }, stream, &qx_args);
++            var gu_args: C.Args = .{};
++            gu_args.add(s.ex_sc.xu);
++            gu_args.add(mx.xsc);
++            gu_args.add(l.gate);
++            gu_args.add(l.up);
++            gu_args.add(s.plan.items);
++            gu_args.add(s.plan.counts);
++            gu_args.add(s.plan.members);
++            gu_args.add(l.svh_g);
++            gu_args.add(l.svh_u);
++            gu_args.add(l.suh_d);
++            gu_args.add(mx.xd_q);
++            gu_args.add(mx.xd_sc);
++            gu_args.add(@as(i32, @intCast(width)));
++            gu_args.add(@as(i32, @intCast(inter)));
++            gu_args.add(@as(i32, @intCast(top)));
++            gu_args.add(@as(i32, 1));
++            gu_args.add(@as(i32, @intCast(s.experts_n)));
++            gu_args.add(@as(f32, 0.0));
++            gu_args.add(@as(f32, 0.0));
++            try C.launch.launch(gu_fn, .{ .grid = .{ .x = @intCast(inter / 128), .y = @intCast(max_items) }, .block = .{ .x = 256 } }, stream, &gu_args);
++            const cnt_words = rows * (width / 256);
++            try stream.d.check(stream.d.api.cuMemsetD32Async(mx.fuse_cnt, 0, cnt_words, stream.handle), "cuMemsetD32Async");
++            const df = DownFuse{
++                .cnt = mx.fuse_cnt,
++                .wts = w_addr,
++                .out = routed_tmp,
++                .band = -@as(i32, @intCast(width / 256)),
++                .items = @intCast(max_items),
++                .wts_bf16 = 1,
++            };
++            var dn_args: C.Args = .{};
++            dn_args.add(mx.xd_q);
++            dn_args.add(mx.xd_sc);
++            dn_args.add(l.down);
++            dn_args.add(s.plan.items);
++            dn_args.add(s.plan.counts);
++            dn_args.add(s.plan.members);
++            dn_args.add(l.svh_d);
++            dn_args.add(s.ex_sc.y);
++            dn_args.add(@as(i32, @intCast(inter)));
++            dn_args.add(@as(i32, @intCast(width)));
++            dn_args.add(@as(i32, @intCast(s.experts_n)));
++            dn_args.add(df);
++            try C.launch.launch(dn_fn, .{ .grid = .{ .x = @intCast((width / 256) * max_items) }, .block = .{ .x = 256 } }, stream, &dn_args);
++            var add_args: C.Args = .{};
++            inline for (.{ routed_tmp, gate_addr, res_addr, out_addr }) |ptr| add_args.add(ptr);
++            add_args.add(@as(i32, @intCast(rows)));
++            add_args.add(@as(i32, @intCast(width)));
++            add_args.add(@as(i32, 0));
++            return C.launch.launch(s.add_shared, .{ .grid = .{ .x = @intCast((width + 255) / 256), .y = @intCast(rows) }, .block = .{ .x = 256 } }, stream, &add_args);
++        }
++    };
++}
+diff --git a/zig/src/families/qwen4/cuda_gpu.zig b/zig/src/families/qwen4/cuda_gpu.zig
+index 6d33e4424..f99830e76 100644
+--- a/zig/src/families/qwen4/cuda_gpu.zig
++++ b/zig/src/families/qwen4/cuda_gpu.zig
+@@ -10,6 +10,7 @@ pub fn Gpu(comptime C: type) type {
+     const Routed = if (@hasDecl(C, "tfq5")) @import("cuda_experts.zig").Experts(C) else void;
+     const Tfp6 = if (@hasDecl(C, "tfq6")) @import("cuda_tfq6_experts.zig").Experts(C) else void;
+     const Fp8 = if (@hasDecl(C, "experts") and @hasDecl(C, "grouped")) @import("cuda_fp8_experts.zig").Experts(C) else void;
++    const Exl3 = if (@hasDecl(C, "exl3_experts") and @hasDecl(C, "grouped")) @import("cuda_exl3_experts.zig").Experts(C) else void;
+     const Qlinear = if (@hasDecl(C, "qlinear")) @import("cuda_qlinear.zig").Runner(C) else void;
+     const Shortlist = if (@hasDecl(C, "qlinear")) @import("cuda_shortlist_gpu.zig").Head(C, B) else void;
+     const admission = @import("native_admission.zig");
+@@ -28,6 +29,7 @@ pub fn Gpu(comptime C: type) type {
+         experts: ?Routed = null,
+         tfp6: ?Tfp6 = null,
+         fp8: ?Fp8 = null,
++        exl3: ?Exl3 = null,
+         qlinear: ?Qlinear = null,
+         shortlist: ?Shortlist = null,
+         runtime: admission.RuntimeOptions = .{},
+@@ -95,6 +97,17 @@ pub fn Gpu(comptime C: type) type {
+             if (Tfp6 == void) return error.Qwen4RoutedLayer;
+             g.tfp6 = try Tfp6.load(a, io, dir, g, rows, budget, p);
+         }
++        pub fn usesExl3(reader: anytype, c: *const cfg.Config) bool {
++            return Exl3 != void and @import("cuda_exl3_experts.zig").uses(reader, c);
++        }
++        pub fn exl3Bytes(reader: anytype, c: *const cfg.Config, rows: usize) !usize {
++            if (Exl3 == void) return error.Qwen4RoutedLayer;
++            return @import("cuda_exl3_experts.zig").bytes(reader, c, rows);
++        }
++        pub fn loadExl3(g: *Self, a: std.mem.Allocator, reader: anytype, rows: usize, budget: usize, p: *cfg.Problem) !void {
++            if (Exl3 == void) return error.Qwen4RoutedLayer;
++            g.exl3 = try Exl3.load(a, reader, g, rows, budget, p);
++        }
+         pub fn usesFp8(c: *const cfg.Config) bool {
+             return Fp8 != void and c.experts > 0 and c.quant.mode == .hf_fp8;
+         }
+@@ -114,6 +127,8 @@ pub fn Gpu(comptime C: type) type {
+         pub fn expertsForward(g: *Self, layer: usize, x: Tensor, logits: Tensor, shared_gate: Tensor, shared: Tensor, picks: Tensor, weights: Tensor, acts: Tensor, expert_out: Tensor, y: Tensor) !void {
+             if (Tfp6 != void) if (g.tfp6) |*v|
+                 return v.forward(g, layer, x, logits, shared_gate, shared, picks, weights, acts, expert_out, y);
++            if (Exl3 != void) if (g.exl3) |*v|
++                return v.forward(g, layer, x, logits, shared_gate, shared, picks, weights, acts, expert_out, y);
+             if (Fp8 != void) if (g.fp8) |*v|
+                 return v.forward(g, layer, x, logits, shared_gate, shared, picks, weights, acts, expert_out, y);
+             if (Routed == void) return error.Qwen4RoutedLayer;
+@@ -123,6 +138,7 @@ pub fn Gpu(comptime C: type) type {
+             if (Routed != void) if (g.experts) |*e| e.deinit();
+             if (Tfp6 != void) if (g.tfp6) |*e| e.deinit();
+             if (Fp8 != void) if (g.fp8) |*e| e.deinit();
++            if (Exl3 != void) if (g.exl3) |*e| e.deinit();
+             if (Shortlist != void) if (g.shortlist) |*s| s.deinit();
+             if (Qlinear != void) if (g.qlinear) |*q| q.deinit();
+             inline for (.{ "lexical", "gdn", "hc", "pointwise", "activation", "projection" }) |field| if (@field(g, field)) |*k| k.module.unload();
+diff --git a/zig/src/families/qwen4/engine.zig b/zig/src/families/qwen4/engine.zig
+index 4d8c8a75d..ef29b629b 100644
+--- a/zig/src/families/qwen4/engine.zig
++++ b/zig/src/families/qwen4/engine.zig
+@@ -56,7 +56,6 @@ pub fn Engine(comptime G: type) type {
+             e.stage = .config;
+             _ = try admission.check(&e.c, G.kind, p);
+             const use_tfp6 = if (@hasDecl(G, "usesTfp6")) e.c.experts > 0 and G.usesTfp6(a, io, dir) else false;
+-            const use_fp8 = !use_tfp6 and e.c.experts > 0 and e.c.quant.mode == .hf_fp8 and @hasDecl(G, "usesFp8") and G.usesFp8(&e.c);
+             // A named packed shard must fail before opening the dense checkpoint.
+             const packed_expert_bytes: ?usize = if (use_tfp6) blk: {
+                 if (!@hasDecl(G, "tfp6Bytes")) return error.Qwen4RoutedLayer;
+@@ -64,13 +63,19 @@ pub fn Engine(comptime G: type) type {
+             } else null;
+             e.reader = try @import("reader.zig").Reader.openLayout(a, io, dir, &e.c, if (use_tfp6) .tfp6 else .safetensors, p);
+             e.stage = .reader;
++            const use_exl3 = !use_tfp6 and e.c.experts > 0 and @hasDecl(G, "usesExl3") and G.usesExl3(&e.reader, &e.c);
++            const use_fp8 = !use_tfp6 and !use_exl3 and e.c.experts > 0 and e.c.quant.mode == .hf_fp8 and @hasDecl(G, "usesFp8") and G.usesFp8(&e.c);
+             const pack_ql = G.kind == .cuda;
+             const bytes = try Placed.measureWith(a, &e.reader, &e.c, o.runtime, pack_ql, p);
++            const exl3_expert_bytes: ?usize = if (use_exl3) blk: {
++                if (!@hasDecl(G, "exl3Bytes")) return error.Qwen4RoutedLayer;
++                break :blk try G.exl3Bytes(&e.reader, &e.c, try admission.maxBatchRows(o));
++            } else null;
+             const fp8_expert_bytes: ?usize = if (use_fp8) blk: {
+                 if (!@hasDecl(G, "fp8Bytes")) return error.Qwen4RoutedLayer;
+                 break :blk try G.fp8Bytes(&e.c, try admission.maxBatchRows(o));
+             } else null;
+-            const expert_bytes = packed_expert_bytes orelse fp8_expert_bytes orelse try @import("moe_quant.zig").bytes(a, io, dir, &e.c, p);
++            const expert_bytes = packed_expert_bytes orelse exl3_expert_bytes orelse fp8_expert_bytes orelse try @import("moe_quant.zig").bytes(a, io, dir, &e.c, p);
+             const total = try std.math.add(usize, bytes, expert_bytes);
+             e.plan = if (@hasDecl(G, "planFor"))
+                 try G.planFor(b, &e.c, total, o, p)
+@@ -87,6 +92,9 @@ pub fn Engine(comptime G: type) type {
+                 if (use_tfp6) {
+                     if (!@hasDecl(G, "loadTfp6")) return error.Qwen4RoutedLayer;
+                     try e.gpu.loadTfp6(a, io, dir, e.plan.rows, expert_bytes, p);
++                } else if (use_exl3) {
++                    if (!@hasDecl(G, "loadExl3")) return error.Qwen4RoutedLayer;
++                    try e.gpu.loadExl3(a, &e.reader, e.plan.rows, expert_bytes, p);
+                 } else if (use_fp8) {
+                     if (!@hasDecl(G, "loadFp8")) return error.Qwen4RoutedLayer;
+                     try e.gpu.loadFp8(a, &e.reader, e.plan.rows, expert_bytes, p);
+diff --git a/zig/src/families/qwen4/moe_quant.zig b/zig/src/families/qwen4/moe_quant.zig
+index d49fb2a1a..864e38429 100644
+--- a/zig/src/families/qwen4/moe_quant.zig
++++ b/zig/src/families/qwen4/moe_quant.zig
+@@ -69,6 +69,62 @@ pub fn matchesQuant(a: std.mem.Allocator, io: std.Io, dir: []const u8, tag: []co
+     return std.mem.eql(u8, m.string, "fp8") or std.mem.eql(u8, m.string, "exl3") or std.mem.eql(u8, m.string, "modelopt");
+ }
+ 
++
++pub fn usesExl3(reader: anytype, c: *const cfg.Config) bool {
++    if (c.experts == 0 or c.layers == 0) return false;
++    var b: [256]u8 = undefined;
++    const key = std.fmt.bufPrint(&b, "{s}layers.0.mlp.experts.0.gate_proj.trellis", .{reader.namespace.prefix()}) catch return false;
++    return reader.header.contains(key);
++}
++
++pub fn validateExl3SharedGu(reader: anytype, c: *const cfg.Config, p: *cfg.Problem) !void {
++    const pre = reader.namespace.prefix();
++    var sb: [256]u8 = undefined;
++    for (0..c.layers) |layer| {
++        const base_name = try std.fmt.bufPrint(&sb, "{s}layers.{d}.mlp.experts.0.gate_proj.suh", .{ pre, layer });
++        const base = try reader.get(base_name);
++        for (0..c.experts) |exp| {
++            for ([_][]const u8{ "gate_proj", "up_proj" }) |proj| {
++                const key = try std.fmt.bufPrint(&sb, "{s}layers.{d}.mlp.experts.{d}.{s}.suh", .{ pre, layer, exp, proj });
++                const t = try reader.get(key);
++                if (!std.mem.eql(u8, t.bytes, base.bytes)) {
++                    _ = p.reject(key) catch {};
++                    return error.Qwen4Exl3SharedGuRequired;
++                }
++            }
++        }
++    }
++}
++
++pub fn exl3Bytes(reader: anytype, c: *const cfg.Config, rows: usize) !usize {
++    if (c.experts == 0) return 0;
++    if (c.hidden % 128 != 0 or c.intermediate % 128 != 0) return error.Qwen4RouterGeometry;
++    const pre = reader.namespace.prefix();
++    var sb: [256]u8 = undefined;
++    var total: usize = try exl3PlanBytes(rows, c.experts, c.intermediate, c.hidden);
++    const meta_per_layer = 6 * std.mem.alignForward(usize, c.experts * 8, 256) +
++        std.mem.alignForward(usize, c.hidden * 2, 256) +
++        3 * std.mem.alignForward(usize, c.experts * c.intermediate * 2, 256) +
++        std.mem.alignForward(usize, c.experts * c.hidden * 2, 256);
++    for (0..c.layers) |layer| {
++        total = try std.math.add(usize, total, meta_per_layer);
++        for ([_][]const u8{ "gate_proj", "up_proj", "down_proj" }) |proj| {
++            var proj_bytes: usize = 0;
++            for (0..c.experts) |exp| {
++                const key = try std.fmt.bufPrint(&sb, "{s}layers.{d}.mlp.experts.{d}.{s}.trellis", .{ pre, layer, exp, proj });
++                const meta = reader.header.get(key) orelse return error.Qwen4MissingTensor;
++                proj_bytes = try std.math.add(usize, proj_bytes, std.mem.alignForward(usize, (meta.end - meta.begin), 256));
++            }
++            total = try std.math.add(usize, total, std.mem.alignForward(usize, proj_bytes, 256));
++        }
++    }
++    const pairs = try std.math.mul(usize, rows, top);
++    const mxfp8_extra = 256 + std.mem.alignForward(usize, pairs * c.intermediate, 256) +
++        std.mem.alignForward(usize, pairs * (c.intermediate / 128), 256) +
++        std.mem.alignForward(usize, rows * (c.hidden / 256) * 4, 256);
++    return try std.math.add(usize, total, mxfp8_extra);
++}
++
+ pub fn exl3PlanBytes(rows: usize, count: usize, width: usize, dims: usize) !usize {
+     const pairs = try std.math.mul(usize, rows, top);
+     const items = try std.math.add(usize, @min(pairs, count), pairs / 16);
+diff --git a/zig/src/families/qwen4/quant_mixed_test.zig b/zig/src/families/qwen4/quant_mixed_test.zig
+index 86e3b9ec1..e987e51f0 100644
+--- a/zig/src/families/qwen4/quant_mixed_test.zig
++++ b/zig/src/families/qwen4/quant_mixed_test.zig
+@@ -57,3 +57,63 @@ test "Qwen4 weights: resolveRecipe discovers exl3, nvfp4, fp8g, and fp8 from saf
+     try std.testing.expectEqual(quant.Format.fp8, weights.resolveRecipe(map, "dense", .{}).format);
+     try std.testing.expectEqual(quant.Format.bf16, weights.resolveRecipe(map, "other", .{}).format);
+ }
++
++test "Qwen4 EXL3 routed experts: mandatory shared_gu_in pass and failure plus exl3Bytes" {
++    const a = std.testing.allocator;
++    const MockReader = struct {
++        const Entry = struct { dtype: st.DType, rank: u8, shape: [5]usize, len: usize };
++        const Tensor = struct { dtype: st.DType, rank: u8, shape: [5]usize, bytes: []const u8 };
++        namespace: struct {
++            pub fn prefix(_: @This()) []const u8 {
++                return "model.";
++            }
++        } = .{},
++        header: std.StringHashMapUnmanaged(st.Entry) = .empty,
++        data: std.StringHashMapUnmanaged([]const u8) = .empty,
++        pub fn get(r: *const @This(), key: []const u8) !Tensor {
++            const bytes = r.data.get(key) orelse return error.Qwen4MissingTensor;
++            const e = r.header.get(key) orelse return error.Qwen4MissingTensor;
++            return .{ .dtype = e.dtype, .rank = e.rank, .shape = e.shape, .bytes = bytes };
++        }
++    };
++    var arena = std.heap.ArenaAllocator.init(a);
++    defer arena.deinit();
++    const mem = arena.allocator();
++    var r: MockReader = .{};
++    const dims: usize = 256;
++    const width: usize = 128;
++    const shared_suh = try mem.alloc(u8, dims * 2);
++    for (shared_suh, 0..) |*b, idx| b.* = @truncate(idx *% 31 +% 7);
++    const bad_suh = try mem.dupe(u8, shared_suh);
++    bad_suh[17] ^= 0x01;
++    const dummy_trellis = try mem.alloc(u8, (dims / 16) * (width / 16) * 24 * 2);
++    var p: cfg.Problem = .{};
++    var c = try cfg.parse(a, @embedFile("fixtures/tiny-dense.json"), &p);
++    defer c.deinit();
++    c.layers = 2;
++    c.hidden = dims;
++    c.intermediate = width;
++    c.experts = 4;
++    for (0..2) |layer| for (0..4) |exp| for ([_][]const u8{ "gate_proj", "up_proj", "down_proj" }) |proj| {
++        const tr_key = try std.fmt.allocPrint(mem, "model.layers.{d}.mlp.experts.{d}.{s}.trellis", .{ layer, exp, proj });
++        try r.header.put(mem, tr_key, .{ .dtype = .i16, .rank = 3, .shape = .{ 16, 8, 24, 1, 1 }, .begin = 0, .end = dummy_trellis.len });
++        try r.data.put(mem, tr_key, dummy_trellis);
++        if (!std.mem.eql(u8, proj, "down_proj")) {
++            const suh_key = try std.fmt.allocPrint(mem, "model.layers.{d}.mlp.experts.{d}.{s}.suh", .{ layer, exp, proj });
++            try r.header.put(mem, suh_key, .{ .dtype = .f16, .rank = 1, .shape = .{ dims, 1, 1, 1, 1 }, .begin = 0, .end = shared_suh.len });
++            try r.data.put(mem, suh_key, shared_suh);
++        }
++    };
++    try std.testing.expect(moe_quant.usesExl3(&r, &c));
++    try moe_quant.validateExl3SharedGu(&r, &c, &p);
++    try std.testing.expect((try moe_quant.exl3Bytes(&r, &c, 4)) > 0);
++    const up_bad_key = "model.layers.1.mlp.experts.2.up_proj.suh";
++    try r.data.put(mem, up_bad_key, bad_suh);
++    try std.testing.expectError(error.Qwen4Exl3SharedGuRequired, moe_quant.validateExl3SharedGu(&r, &c, &p));
++    try std.testing.expectEqualStrings(up_bad_key, p.name());
++    try r.data.put(mem, up_bad_key, shared_suh);
++    const gate_bad_key = "model.layers.0.mlp.experts.3.gate_proj.suh";
++    try r.data.put(mem, gate_bad_key, bad_suh);
++    try std.testing.expectError(error.Qwen4Exl3SharedGuRequired, moe_quant.validateExl3SharedGu(&r, &c, &p));
++    try std.testing.expectEqualStrings(gate_bad_key, p.name());
++}
+-- 
+2.43.0
+

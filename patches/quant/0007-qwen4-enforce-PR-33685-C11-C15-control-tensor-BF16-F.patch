@@ -1,0 +1,135 @@
+From 02c99f84f7bfda2560c8132fa5124d5907fc42ca Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 16:35:31 +0000
+Subject: [PATCH 7/8] qwen4: enforce PR #33685 / C11 / C15 control-tensor
+ BF16/FP8 firewall
+
+---
+ zig/kernels/cuda/qwen4_gdn_int8.cu           |  2 --
+ zig/src/families/qwen4/quant.zig             | 12 ++++++++-
+ zig/src/families/qwen4/quant_mixed_test.zig  | 26 ++++++++++++++++++++
+ zig/src/families/qwen4/quant_pack.zig        | 16 +++++++++---
+ zig/src/platform/environment_qwen4_rules.zig |  2 +-
+ 5 files changed, 51 insertions(+), 7 deletions(-)
+
+diff --git a/zig/kernels/cuda/qwen4_gdn_int8.cu b/zig/kernels/cuda/qwen4_gdn_int8.cu
+index 22f67caaf..f16425565 100644
+--- a/zig/kernels/cuda/qwen4_gdn_int8.cu
++++ b/zig/kernels/cuda/qwen4_gdn_int8.cu
+@@ -102,8 +102,6 @@ extern "C" __global__ void __launch_bounds__(1024) qwen4_gdn_int8_chain(
+         load_row_i8(state_in + row_off, sc_in[hv * DV + rv], lane, s[j]);
+     }
+     const __nv_bfloat16* pz = P + C + hv * DV + (t < DV ? t : 0);
+-    const __nv_bfloat16* pb = P + C + nv * DV + hv;
+-    const __nv_bfloat16* pa = pb + nv;
+     for (int r = 0; r < rows; ++r) {
+         if (c >= 0) {
+             const float act = conv_step(P, cs, cw, r, c, C, PW, weight_flags);
+diff --git a/zig/src/families/qwen4/quant.zig b/zig/src/families/qwen4/quant.zig
+index 5efba4cd4..0cb5f068c 100644
+--- a/zig/src/families/qwen4/quant.zig
++++ b/zig/src/families/qwen4/quant.zig
+@@ -43,7 +43,7 @@ pub const Config = struct {
+             if (c.block.get("quantized_layers") != null) {
+                 if (try findLayer(block, wanted, p)) |recipe| return recipe;
+             }
+-            if (try isExcluded(c.block, wanted, p)) return .{};
++            if (isControlTensor(wanted) or try isExcluded(c.block, wanted, p)) return .{};
+             if (std.mem.endsWith(u8, wanted, "lm_head") and c.head_bits > 0) {
+                 if (c.head_bits == 8) return .{ .format = .fp8g, .group = 128 };
+                 return .{ .format = .exl3, .bits = c.head_bits };
+@@ -90,6 +90,16 @@ fn findLayer(block: f.Object, wanted: []const u8, p: *f.Problem) !?Recipe {
+     }
+     return found;
+ }
++
++fn isControlTensor(wanted: []const u8) bool {
++    for ([_][]const u8{ ".in_proj_a", ".in_proj_b", ".mlp.gate", ".shared_expert_gate", ".block_inject_weight", ".input_mix_weight_down", ".input_mix_weight_up" }) |suf| {
++        if (std.mem.endsWith(u8, wanted, suf)) return true;
++    }
++    for ([_][]const u8{ ".self_attn.indexer.", ".ple." }) |sub| {
++        if (std.mem.indexOf(u8, wanted, sub) != null) return true;
++    }
++    return false;
++}
+ fn isExcluded(block: f.Object, wanted: []const u8, p: *f.Problem) !bool {
+     for ([_][]const u8{ "ignore", "exclude_modules", "modules_to_not_convert" }) |key| if (block.get(key)) |v| {
+         if (v != .array) return p.reject(key);
+diff --git a/zig/src/families/qwen4/quant_mixed_test.zig b/zig/src/families/qwen4/quant_mixed_test.zig
+index c3fb577df..69756c512 100644
+--- a/zig/src/families/qwen4/quant_mixed_test.zig
++++ b/zig/src/families/qwen4/quant_mixed_test.zig
+@@ -186,3 +186,29 @@ test "Qwen4 H2/H3/H7: host-RAM PLE uses 0 GPU VRAM and deterministic_splitk defa
+     const same_bytes = try P.measureWith(std.testing.allocator, &reader, &c, .{ .ple_cores = 4 }, false, &p);
+     try std.testing.expectEqual(base_bytes, same_bytes);
+ }
++
++test "Qwen4 PR #33685 / C11 / C15: control tensors stay protected from low-bit quantization" {
++    const a = std.testing.allocator;
++    const pack = @import("quant_pack.zig");
++    var p: cfg.Problem = .{};
++    const json = "{\"quantization_config\":{\"quant_method\":\"exl3\",\"bits\":3,\"dense_bits\":4,\"gdn_bits\":4}}";
++    var doc = try std.json.parseFromSlice(std.json.Value, a, json, .{});
++    defer doc.deinit();
++    const q = try quant.parse(doc.value.object, doc.value.object, &p);
++    for ([_][]const u8{
++        "model.language_model.layers.0.linear_attn.in_proj_a",
++        "model.language_model.layers.0.linear_attn.in_proj_b",
++        "model.language_model.layers.0.mlp.gate",
++        "model.language_model.layers.0.mlp.shared_expert_gate",
++        "model.language_model.layers.0.attn_hyper_connection.block_inject_weight",
++        "model.language_model.layers.0.mlp_hyper_connection.input_mix_weight_down",
++        "model.language_model.layers.0.mlp_hyper_connection.input_mix_weight_up",
++        "model.language_model.layers.3.self_attn.indexer.index_qk_proj",
++        "model.language_model.layers.1.ple.key_proj",
++    }) |ctrl| {
++        try std.testing.expectEqual(quant.Format.bf16, (try q.of(ctrl, &p)).format);
++        try std.testing.expect(pack.isProtectedDense(ctrl, 2048));
++    }
++    try std.testing.expect(!pack.isProtectedDense("model.language_model.layers.0.mlp.shared_expert.gate_proj", 2048));
++    try std.testing.expect(!pack.isProtectedDense("model.language_model.layers.3.self_attn.q_proj", 2048));
++}
+diff --git a/zig/src/families/qwen4/quant_pack.zig b/zig/src/families/qwen4/quant_pack.zig
+index 3bf98b9f3..c955a8c28 100644
+--- a/zig/src/families/qwen4/quant_pack.zig
++++ b/zig/src/families/qwen4/quant_pack.zig
+@@ -209,10 +209,20 @@ pub fn decodeQ8_0Row(out_bf16: []u16, row_bytes: []const u8) !void {
+     }
+ }
+ 
++pub fn isControlTensor(name: []const u8) bool {
++    for ([_][]const u8{ ".in_proj_a", ".in_proj_b", ".mlp.gate", ".shared_expert_gate", ".block_inject_weight", ".input_mix_weight_down", ".input_mix_weight_up" }) |suf| {
++        if (std.mem.endsWith(u8, name, suf)) return true;
++    }
++    for ([_][]const u8{ ".self_attn.indexer.", ".ple." }) |sub| {
++        if (std.mem.indexOf(u8, name, sub) != null) return true;
++    }
++    return false;
++}
++
+ pub fn isProtectedDense(name: []const u8, k: usize) bool {
+-    if (k % group != 0) return true;
+-    for ([_][]const u8{ ".in_proj_a", ".in_proj_b", ".mlp.gate", ".shared_expert_gate", ".self_attn.indexer.", ".ple.", "embed_tokens", "lm_head" }) |pat| {
+-        if (std.mem.indexOf(u8, name, pat) != null or std.mem.endsWith(u8, name, pat)) return true;
++    if (k % group != 0 or isControlTensor(name)) return true;
++    for ([_][]const u8{ "embed_tokens", "lm_head" }) |suf| {
++        if (std.mem.endsWith(u8, name, suf)) return true;
+     }
+     return false;
+ }
+diff --git a/zig/src/platform/environment_qwen4_rules.zig b/zig/src/platform/environment_qwen4_rules.zig
+index 51223f487..7785da52b 100644
+--- a/zig/src/platform/environment_qwen4_rules.zig
++++ b/zig/src/platform/environment_qwen4_rules.zig
+@@ -11,7 +11,7 @@ pub fn rules(comptime Rule: type) [13]Rule {
+         .{ .name = "TF_QWEN4_EXL3_PROMPT_MXFP8", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1 on sm_120+: Blackwell MXFP8 EXL3 prompt gate/up/down_fuse; default 1 on sm_120+)" },
+         .{ .name = "TF_QWEN4_EXL3_DEC_DOWN_NK", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1: 128-col 4-N-warp L2-cached EXL3 decode down; default 1 on sm_121a, 0 on sm_120)" },
+         .{ .name = "TF_QWEN4_EXL3_DEC_SWAP", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1 swaps grouped EXL3 decode grid x/y axes; default 0)" },
+-        .{ .name = "TF_QWEN4_GDN_INT8", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1: EXP-061b L0 FP32 + L1..29 row-wise symmetric INT8 GDN state; default 0)" },
++        .{ .name = "TF_QWEN4_GDN_INT8", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1: EXP-061b L0 FP32 + L1..29 INT8 GDN state; default 0 safe F32 per Shin 2026 arXiv:2611.38968)" },
+         .{ .name = "TF_QWEN4_KV_CACHE", .scope = .cuda, .kind = .word, .words = &.{ "bf16", "anchor2", "sealkv3" }, .forms = "bf16, anchor2, or sealkv3 (QSA hybrid KV cache compression; default bf16)" },
+         .{ .name = "TF_QWEN4_DETERMINISTIC_SPLITK", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (1 pins batch-invariant deterministic split-K=1 reductions per arXiv:2611.15671 and @0xironyAditya; default 0)" },
+     };
+-- 
+2.43.0
+

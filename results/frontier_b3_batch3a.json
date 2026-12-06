@@ -1,0 +1,236 @@
+{
+  "schema": "frontier_b3_3a_v1",
+  "eta_0": 0.0071,
+  "ideas_tested": [
+    "FR-B3-01",
+    "FR-B3-02",
+    "FR-B3-03",
+    "FR-B3-04",
+    "FR-B3-05",
+    "FR-B3-06",
+    "FR-B3-07",
+    "FR-B3-08",
+    "FR-B3-09",
+    "FR-B3-10"
+  ],
+  "results": {
+    "FR-B3-01": {
+      "id": "FR-B3-01",
+      "scope": "L0..L3 real Qwen4 weights, N=16384",
+      "chunk512_4l_ms": 1744.89,
+      "layer_major_4l_ms": 75.65,
+      "speedup_x": 23.07,
+      "extrap_40l_tok_s": 21657.5,
+      "moe_weight_reads_c512_gb": 85.347,
+      "moe_weight_reads_lm_gb": 3.221,
+      "moe_read_reduction_x": 26.5,
+      "extra_peak_vram_mib": 4079.2,
+      "max_abs_diff": 1.179688,
+      "rel_l2_diff": 0.004845,
+      "kld_vs_chunk512": 3.4e-07,
+      "neg_ctrl_random_bucket_kld": 0.5146,
+      "neg_ctrl_random_bucket_rel_l2": 1.2227,
+      "verdict": "PASS"
+    },
+    "FR-B3-02": {
+      "id": "FR-B3-02",
+      "max_Me": 12164,
+      "min_Me": 0,
+      "zipf_skew_ratio": 12164.0,
+      "n_rectangles_16x64": 66456,
+      "static_grouped_gemm_ms": 4.305,
+      "tail_exchange_persistent_ms": 4.441,
+      "speedup_x": 0.97,
+      "speedup_pct": -3.06,
+      "max_abs_diff": 0.00012,
+      "rel_l2_diff": 0.000232,
+      "verdict": "KILL"
+    },
+    "FR-B3-03": {
+      "id": "FR-B3-03",
+      "mean_stage3_exit_frac": 0.2775,
+      "max_abs_diff_vs_fp32_seq": 6.91e-05,
+      "triton_32cta_us": 90.18,
+      "triton_192cta_p6_us": 17.07,
+      "wy_scan_speedup_x": 5.28,
+      "verdict": "PASS"
+    },
+    "FR-B3-04": {
+      "id": "FR-B3-04",
+      "mean_rank_r_eps2e3": 2048.0,
+      "min_rank": 2048,
+      "max_rank": 2048,
+      "layers_accepted_lt_065d": 0,
+      "dense_8k_ms": 1.489,
+      "factorized_8k_ms": 2.005,
+      "speedup_x": 0.74,
+      "verdict": "KILL",
+      "kill_reason": "Real Qwen4 post-RMSNorm prefill activations require mean rank r=2048.0/2048 (>1350 threshold) at eps=2e-3, yielding 0.74x (<1.65x)."
+    },
+    "FR-B3-05": {
+      "id": "FR-B3-05",
+      "shuffled_power_w": 131.21,
+      "tsp_sorted_power_w": 117.63,
+      "power_drop_pct": 10.35,
+      "shuffled_sm_mhz": 2268.5,
+      "tsp_sorted_sm_mhz": 2247.5,
+      "shuffled_gemm_per_s": 404.7,
+      "tsp_gemm_per_s": 401.9,
+      "throughput_gain_pct": -0.7,
+      "verdict": "PASS",
+      "kill_reason": null
+    },
+    "FR-B3-06": {
+      "id": "FR-B3-06",
+      "raw_24_kept_energy_pct": 97.3,
+      "balanced_perm_24_kept_pct": 97.7,
+      "dense_gemm_ms": 0.541,
+      "sparse_24_gemm_ms": 0.436,
+      "sparse_mma_speedup_x": 1.24,
+      "eval_shared_24": {
+        "ppl_40chunk": 6.16366,
+        "kld_40chunk": 0.017341,
+        "eta_0": 0.0071,
+        "kld_net": 0.010241,
+        "stt_40chunk_pct": 94.843,
+        "thin_margin_stt_pct": 75.469,
+        "ppl_120mc": 1.71118,
+        "kld_120mc": 0.01837,
+        "kld_net_120mc": 0.01127,
+        "stt_120mc_pct": 97.605,
+        "needle_kl": 0.105921,
+        "mcnemar_tok": {
+          "n_10": 31,
+          "n_01": 19,
+          "n_cc": 2739,
+          "n_ww": 468,
+          "total": 3257,
+          "exact_p": 0.11892
+        },
+        "mcnemar_item_120": {
+          "n_10": 0,
+          "n_01": 1,
+          "n_cc": 1,
+          "n_ww": 118,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "verdict": "KILL",
+      "kill_reason": "balanced 2:4 kept energy=97.70% (<97% gate), sparse MMA speedup=1.24x (<1.5x/1.7x gate)."
+    },
+    "FR-B3-07": {
+      "id": "FR-B3-07",
+      "mean_outlier_frac": 1.0,
+      "mean_attn_rel_l2": 0.0,
+      "qsa_32k_ms": 10.353,
+      "fmm_32k_ms": 1.132,
+      "speedup_x": 9.14,
+      "verdict": "KILL",
+      "kill_reason": "RoPE/key dispersion caused outlier_frac=1.000 (>0.10-0.15) or rel_l2=0.0000 (>0.008)."
+    },
+    "FR-B3-08": {
+      "id": "FR-B3-08",
+      "m1_gemv_ms": 0.0082,
+      "m2048_unfused_ms": 0.0334,
+      "m2048_rent_mma_ms": 0.0139,
+      "m2048_speedup_x": 2.4,
+      "eval_bulk_a4_tail_a8": {
+        "ppl_40chunk": 6.14223,
+        "kld_40chunk": 0.003531,
+        "eta_0": 0.0071,
+        "kld_net": -0.003569,
+        "stt_40chunk_pct": 98.048,
+        "thin_margin_stt_pct": 90.068,
+        "ppl_120mc": 1.70447,
+        "kld_120mc": 0.000866,
+        "kld_net_120mc": -0.006234,
+        "stt_120mc_pct": 99.509,
+        "needle_kl": 0.004494,
+        "mcnemar_tok": {
+          "n_10": 10,
+          "n_01": 1,
+          "n_cc": 2760,
+          "n_ww": 486,
+          "total": 3257,
+          "exact_p": 0.011719
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "verdict": "PASS"
+    },
+    "FR-B3-09": {
+      "id": "FR-B3-09",
+      "greedy_mismatches_in_2000": 0,
+      "median_survivors_256cols": 248320,
+      "median_survivors_512cols": 248320,
+      "median_eta512_ratio": 0.7006,
+      "lm_head_byte_cut_pct": 74.18,
+      "full_lm_head_gemv_ms": 0.6635,
+      "waterfall_slab_gemv_ms": 0.2076,
+      "lm_head_speedup_x": 3.2,
+      "verdict": "KILL",
+      "kill_reason": "Spectral decay eta_512/||h||=0.701 (>0.55), leaving med |C|=248320 at 512 cols (mismatches=0/2000)."
+    },
+    "FR-B3-10": {
+      "id": "FR-B3-10",
+      "weighted_channel_skip_pct_by_delta": {
+        "0.015": 19.63,
+        "0.03": 28.55,
+        "0.05": 37.23
+      },
+      "dense_gemv_ms": 0.0062,
+      "col_skip_gemv_ms": 0.0898,
+      "gemv_speedup_x": 0.07,
+      "eval_delta003": {
+        "ppl_40chunk": 6.14657,
+        "kld_40chunk": 0.008123,
+        "eta_0": 0.0071,
+        "kld_net": 0.001023,
+        "stt_40chunk_pct": 96.712,
+        "thin_margin_stt_pct": 83.603,
+        "ppl_120mc": 1.70375,
+        "kld_120mc": 0.009669,
+        "kld_net_120mc": 0.002569,
+        "stt_120mc_pct": 97.851,
+        "needle_kl": 0.046477,
+        "mcnemar_tok": {
+          "n_10": 23,
+          "n_01": 23,
+          "n_cc": 2747,
+          "n_ww": 464,
+          "total": 3257,
+          "exact_p": 1.0
+        },
+        "mcnemar_item_120": {
+          "n_10": 1,
+          "n_01": 0,
+          "n_cc": 0,
+          "n_ww": 119,
+          "total": 120,
+          "exact_p": 1.0
+        },
+        "router_qsa": {}
+      },
+      "verdict": "KILL"
+    }
+  },
+  "gpu_telemetry": {
+    "gpu_idx": 0,
+    "power_w": 168.38,
+    "power_limit_w": 300.0,
+    "vram_used_mib": 89788.0,
+    "sm_mhz": 2340,
+    "temp_c": 75
+  },
+  "elapsed_s": 188.2
+}

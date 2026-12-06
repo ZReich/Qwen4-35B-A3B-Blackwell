@@ -1,0 +1,1896 @@
+{
+  "milestone": "M4B-R2",
+  "id": "M4B-R2-QWEN4-35B-FP8-SM121",
+  "timestamp": "2026-12-06T03:40:00Z",
+  "model": "Qwen4-35B-A3B-FP8",
+  "hardware": {
+    "hosts": [
+      "spark-1",
+      "spark-2"
+    ],
+    "gpu": "NVIDIA GB10",
+    "arch": "sm_121",
+    "sms": 48,
+    "unified_memory_gib": 121
+  },
+  "software": {
+    "repo": "TensorFold-qwen4-sm121-m4b",
+    "base_commit": "a801362be",
+    "branch": "qwen4-blackwell-m4b-r2",
+    "head_commit": "107bc20c0",
+    "control_image": "tensorfold-qwen4:m4b-r1-sm121",
+    "control_image_id": "sha256:b913af58b8ef1a6425cadb7dfa673d87d69b47cabf579847796d19ae5dcb8a28",
+    "candidate_image": "tensorfold-qwen4:m4b-r2-sm121",
+    "candidate_image_id": "sha256:ea686da290bb11e6d3caf182c873ebf4918dae8d2936f7282c3299b1afaa7c92",
+    "patches": [
+      "patches/m4b_r2/0001-qwen4-M4B-R2-Part-A-B-unified-M3-R2a-stack-DENSE_FP8.patch",
+      "patches/m4b_r2/0002-qwen4-M4B-R2-Part-C-Patch-0094-0098-JSON-DUAL-SAM16-.patch",
+      "patches/m4b_r2/0003-qwen4-sm121-GPU-direct-FP8-PLE-gather-and-release-mm.patch",
+      "patches/m4b_r2/0004-qwen4-fix-json_copy-tokenizer-compat-fallback-and-BP.patch"
+    ],
+    "defaults": {
+      "TF_QWEN4_QMMF": 1,
+      "TF_QWEN4_QMMF_SAFE": 1,
+      "TF_QWEN4_DENSE_FP8": 2,
+      "TF_QWEN4_PLE_GPU": 2,
+      "TF_QWEN4_JSON_COPY": 1,
+      "TF_QWEN4_DIFF_MIRROR": 1,
+      "TF_QWEN4_COPY_GUARD": 1,
+      "TF_GRAPH_CACHE": 1,
+      "gdn_recurrent_state": "F32"
+    }
+  },
+  "verification_status": {
+    "pr_check": "0 error(s), 0 new lean_check (88 vs 88), 0 new import cycles (61 vs 61), 0 new cross-family edges",
+    "env_names": "862 variables read, 0 problems",
+    "ptxas_sm80_to_sm121a": "0 B stack / 0 B spills on qwen4_hc_fused.cu, qwen4_ple_gather.cu, fp8_experts.cu, flashnext_hc.cu, fn_qsa_scores_4x4/8x4, fn_shift_window, and sm_120/sm_121a qmmf.cu kernels (0 B spill stores/loads across sm_80..sm_121a)",
+    "zig_host_tests": "PASS (test-qwen4-host, test-qwen4-cuda-bodies, compile-cuda-cli)",
+    "tf_cuda_test_qwen4": "PASS",
+    "tf_cuda_test_qwen4_gdn_wy": "PASS",
+    "tf_cuda_test_kernel_contract_qwen4": "PASS (26/26 kernels gates 1-4, 67/67 controls, 0 limit problems)",
+    "greedy_toggle_exactness": {
+      "C1_SHA": "2aeb226d5eca",
+      "P02_SHA": "9b437e8bbdcb",
+      "agentic_8_tasks_sha_match": "8/8 identical across default, TF_GRAPH_CACHE=0, TF_QWEN4_PLE_GPU=0, and TF_QWEN4_JSON_COPY=0+TF_QWEN4_DIFF_MIRROR=0 (10/10 probes 0 flips)"
+    }
+  },
+  "quality_and_long_context": {
+    "eval_hard20_2048": {
+      "model": "Qwen4-35B-A3B-FP8",
+      "thinking": false,
+      "math_ok": 10,
+      "math_total": 10,
+      "math_acc": 100.0,
+      "code_ok": 5,
+      "code_total": 5,
+      "code_pass1": 100.0,
+      "tokens_per_solve": 278.1,
+      "hard20_ok": 18,
+      "hard20_total": 20,
+      "hard20_acc": 90.0,
+      "hard20_math_ok": 12,
+      "hard20_code_ok": 6,
+      "hard20_tokens": 11997,
+      "math_details": [
+        {
+          "idx": 1,
+          "got": "679",
+          "want": "679",
+          "ok": true,
+          "tokens": 151,
+          "dt": 5.44
+        },
+        {
+          "idx": 2,
+          "got": "200",
+          "want": "200",
+          "ok": true,
+          "tokens": 321,
+          "dt": 11.42
+        },
+        {
+          "idx": 3,
+          "got": "48",
+          "want": "48",
+          "ok": true,
+          "tokens": 354,
+          "dt": 11.87
+        },
+        {
+          "idx": 4,
+          "got": "463",
+          "want": "463",
+          "ok": true,
+          "tokens": 552,
+          "dt": 19.51
+        },
+        {
+          "idx": 5,
+          "got": "20",
+          "want": "20",
+          "ok": true,
+          "tokens": 713,
+          "dt": 23.93
+        },
+        {
+          "idx": 6,
+          "got": "2",
+          "want": "2",
+          "ok": true,
+          "tokens": 441,
+          "dt": 14.91
+        },
+        {
+          "idx": 7,
+          "got": "6",
+          "want": "6",
+          "ok": true,
+          "tokens": 146,
+          "dt": 5.53
+        },
+        {
+          "idx": 8,
+          "got": "-17",
+          "want": "-17",
+          "ok": true,
+          "tokens": 349,
+          "dt": 10.57
+        },
+        {
+          "idx": 9,
+          "got": "240",
+          "want": "240",
+          "ok": true,
+          "tokens": 225,
+          "dt": 8.19
+        },
+        {
+          "idx": 10,
+          "got": "3",
+          "want": "3",
+          "ok": true,
+          "tokens": 196,
+          "dt": 7.09
+        }
+      ],
+      "code_details": [
+        {
+          "idx": 1,
+          "ok": true,
+          "tokens": 103,
+          "dt": 3.94
+        },
+        {
+          "idx": 2,
+          "ok": true,
+          "tokens": 152,
+          "dt": 5.33
+        },
+        {
+          "idx": 3,
+          "ok": true,
+          "tokens": 128,
+          "dt": 4.8
+        },
+        {
+          "idx": 4,
+          "ok": true,
+          "tokens": 173,
+          "dt": 6.35
+        },
+        {
+          "idx": 5,
+          "ok": true,
+          "tokens": 167,
+          "dt": 6.14
+        }
+      ],
+      "hard20_details": [
+        {
+          "id": "P01_mod_tower",
+          "kind": "math",
+          "got": "43",
+          "want": "43",
+          "ok": true,
+          "tokens": 437,
+          "dt": 14.5
+        },
+        {
+          "id": "P02_derangement_constrained",
+          "kind": "math",
+          "got": "212",
+          "want": "212",
+          "ok": true,
+          "tokens": 572,
+          "dt": 19.83
+        },
+        {
+          "id": "P03_diophantine_grid",
+          "kind": "math",
+          "got": "12",
+          "want": "12",
+          "ok": true,
+          "tokens": 856,
+          "dt": 27.55
+        },
+        {
+          "id": "P04_trailing_zeros_product",
+          "kind": "math",
+          "got": "56",
+          "want": "56",
+          "ok": true,
+          "tokens": 398,
+          "dt": 14.01
+        },
+        {
+          "id": "P05_binom_mod",
+          "kind": "math",
+          "got": "1",
+          "want": "1",
+          "ok": true,
+          "tokens": 751,
+          "dt": 23.64
+        },
+        {
+          "id": "P06_fibonacci_gcd",
+          "kind": "math",
+          "got": "40",
+          "want": "40",
+          "ok": true,
+          "tokens": 533,
+          "dt": 18.64
+        },
+        {
+          "id": "P07_grid_avoid_center",
+          "kind": "math",
+          "got": "299",
+          "want": "299",
+          "ok": true,
+          "tokens": 925,
+          "dt": 30.94
+        },
+        {
+          "id": "P08_rec_func_python",
+          "kind": "math",
+          "got": "2341",
+          "want": "2341",
+          "ok": true,
+          "tokens": 982,
+          "dt": 32.48
+        },
+        {
+          "id": "P09_subset_sum_mod",
+          "kind": "math",
+          "got": "1376",
+          "want": "1376",
+          "ok": true,
+          "tokens": 974,
+          "dt": 33.69
+        },
+        {
+          "id": "P10_xor_cycle",
+          "kind": "math",
+          "got": "26",
+          "want": "26",
+          "ok": true,
+          "tokens": 821,
+          "dt": 26.64
+        },
+        {
+          "id": "P11_expected_coin",
+          "kind": "math",
+          "got": "10",
+          "want": "10",
+          "ok": true,
+          "tokens": 993,
+          "dt": 32.0
+        },
+        {
+          "id": "P12_divisor_sum_sq",
+          "kind": "math",
+          "got": "84",
+          "want": "84",
+          "ok": true,
+          "tokens": 264,
+          "dt": 9.7
+        },
+        {
+          "id": "C1_interval_union_k",
+          "kind": "code",
+          "ok": true,
+          "tokens": 134,
+          "dt": 5.02
+        },
+        {
+          "id": "C2_expr_eval_pow_unary",
+          "kind": "code",
+          "ok": true,
+          "tokens": 1822,
+          "dt": 46.28
+        },
+        {
+          "id": "C3_topo_lex_smallest",
+          "kind": "code",
+          "ok": true,
+          "tokens": 195,
+          "dt": 8.12
+        },
+        {
+          "id": "C4_regex_star_dot_plus",
+          "kind": "code",
+          "ok": false,
+          "tokens": 436,
+          "dt": 14.23
+        },
+        {
+          "id": "C5_min_window_subseq",
+          "kind": "code",
+          "ok": true,
+          "tokens": 316,
+          "dt": 11.23
+        },
+        {
+          "id": "C6_lru_ttl_cache",
+          "kind": "code",
+          "ok": false,
+          "tokens": 287,
+          "dt": 10.25
+        },
+        {
+          "id": "C7_eval_rpn",
+          "kind": "code",
+          "ok": true,
+          "tokens": 128,
+          "dt": 4.76
+        },
+        {
+          "id": "C8_shortest_path",
+          "kind": "code",
+          "ok": true,
+          "tokens": 173,
+          "dt": 6.27
+        }
+      ]
+    },
+    "eval_hard20_4096": {
+      "model": "Qwen4-35B-A3B-FP8",
+      "thinking": false,
+      "math_ok": 10,
+      "math_total": 10,
+      "math_acc": 100.0,
+      "code_ok": 5,
+      "code_total": 5,
+      "code_pass1": 100.0,
+      "tokens_per_solve": 278.1,
+      "hard20_ok": 18,
+      "hard20_total": 20,
+      "hard20_acc": 90.0,
+      "hard20_math_ok": 12,
+      "hard20_code_ok": 6,
+      "hard20_tokens": 11997,
+      "math_details": [
+        {
+          "idx": 1,
+          "got": "679",
+          "want": "679",
+          "ok": true,
+          "tokens": 151,
+          "dt": 5.36
+        },
+        {
+          "idx": 2,
+          "got": "200",
+          "want": "200",
+          "ok": true,
+          "tokens": 321,
+          "dt": 11.17
+        },
+        {
+          "idx": 3,
+          "got": "48",
+          "want": "48",
+          "ok": true,
+          "tokens": 354,
+          "dt": 11.6
+        },
+        {
+          "idx": 4,
+          "got": "463",
+          "want": "463",
+          "ok": true,
+          "tokens": 552,
+          "dt": 19.25
+        },
+        {
+          "idx": 5,
+          "got": "20",
+          "want": "20",
+          "ok": true,
+          "tokens": 713,
+          "dt": 23.77
+        },
+        {
+          "idx": 6,
+          "got": "2",
+          "want": "2",
+          "ok": true,
+          "tokens": 441,
+          "dt": 14.76
+        },
+        {
+          "idx": 7,
+          "got": "6",
+          "want": "6",
+          "ok": true,
+          "tokens": 146,
+          "dt": 5.48
+        },
+        {
+          "idx": 8,
+          "got": "-17",
+          "want": "-17",
+          "ok": true,
+          "tokens": 349,
+          "dt": 10.5
+        },
+        {
+          "idx": 9,
+          "got": "240",
+          "want": "240",
+          "ok": true,
+          "tokens": 225,
+          "dt": 8.1
+        },
+        {
+          "idx": 10,
+          "got": "3",
+          "want": "3",
+          "ok": true,
+          "tokens": 196,
+          "dt": 7.02
+        }
+      ],
+      "code_details": [
+        {
+          "idx": 1,
+          "ok": true,
+          "tokens": 103,
+          "dt": 3.92
+        },
+        {
+          "idx": 2,
+          "ok": true,
+          "tokens": 152,
+          "dt": 5.31
+        },
+        {
+          "idx": 3,
+          "ok": true,
+          "tokens": 128,
+          "dt": 4.76
+        },
+        {
+          "idx": 4,
+          "ok": true,
+          "tokens": 173,
+          "dt": 6.27
+        },
+        {
+          "idx": 5,
+          "ok": true,
+          "tokens": 167,
+          "dt": 6.09
+        }
+      ],
+      "hard20_details": [
+        {
+          "id": "P01_mod_tower",
+          "kind": "math",
+          "got": "43",
+          "want": "43",
+          "ok": true,
+          "tokens": 437,
+          "dt": 14.45
+        },
+        {
+          "id": "P02_derangement_constrained",
+          "kind": "math",
+          "got": "212",
+          "want": "212",
+          "ok": true,
+          "tokens": 572,
+          "dt": 19.72
+        },
+        {
+          "id": "P03_diophantine_grid",
+          "kind": "math",
+          "got": "12",
+          "want": "12",
+          "ok": true,
+          "tokens": 856,
+          "dt": 27.5
+        },
+        {
+          "id": "P04_trailing_zeros_product",
+          "kind": "math",
+          "got": "56",
+          "want": "56",
+          "ok": true,
+          "tokens": 398,
+          "dt": 13.97
+        },
+        {
+          "id": "P05_binom_mod",
+          "kind": "math",
+          "got": "1",
+          "want": "1",
+          "ok": true,
+          "tokens": 751,
+          "dt": 23.51
+        },
+        {
+          "id": "P06_fibonacci_gcd",
+          "kind": "math",
+          "got": "40",
+          "want": "40",
+          "ok": true,
+          "tokens": 533,
+          "dt": 18.62
+        },
+        {
+          "id": "P07_grid_avoid_center",
+          "kind": "math",
+          "got": "299",
+          "want": "299",
+          "ok": true,
+          "tokens": 925,
+          "dt": 30.73
+        },
+        {
+          "id": "P08_rec_func_python",
+          "kind": "math",
+          "got": "2341",
+          "want": "2341",
+          "ok": true,
+          "tokens": 982,
+          "dt": 32.44
+        },
+        {
+          "id": "P09_subset_sum_mod",
+          "kind": "math",
+          "got": "1376",
+          "want": "1376",
+          "ok": true,
+          "tokens": 974,
+          "dt": 33.49
+        },
+        {
+          "id": "P10_xor_cycle",
+          "kind": "math",
+          "got": "26",
+          "want": "26",
+          "ok": true,
+          "tokens": 821,
+          "dt": 26.55
+        },
+        {
+          "id": "P11_expected_coin",
+          "kind": "math",
+          "got": "10",
+          "want": "10",
+          "ok": true,
+          "tokens": 993,
+          "dt": 31.74
+        },
+        {
+          "id": "P12_divisor_sum_sq",
+          "kind": "math",
+          "got": "84",
+          "want": "84",
+          "ok": true,
+          "tokens": 264,
+          "dt": 9.66
+        },
+        {
+          "id": "C1_interval_union_k",
+          "kind": "code",
+          "ok": true,
+          "tokens": 134,
+          "dt": 5.02
+        },
+        {
+          "id": "C2_expr_eval_pow_unary",
+          "kind": "code",
+          "ok": true,
+          "tokens": 1822,
+          "dt": 45.89
+        },
+        {
+          "id": "C3_topo_lex_smallest",
+          "kind": "code",
+          "ok": true,
+          "tokens": 195,
+          "dt": 8.07
+        },
+        {
+          "id": "C4_regex_star_dot_plus",
+          "kind": "code",
+          "ok": false,
+          "tokens": 436,
+          "dt": 14.12
+        },
+        {
+          "id": "C5_min_window_subseq",
+          "kind": "code",
+          "ok": true,
+          "tokens": 316,
+          "dt": 11.16
+        },
+        {
+          "id": "C6_lru_ttl_cache",
+          "kind": "code",
+          "ok": false,
+          "tokens": 287,
+          "dt": 10.2
+        },
+        {
+          "id": "C7_eval_rpn",
+          "kind": "code",
+          "ok": true,
+          "tokens": 128,
+          "dt": 4.75
+        },
+        {
+          "id": "C8_shortest_path",
+          "kind": "code",
+          "ok": true,
+          "tokens": 173,
+          "dt": 6.27
+        }
+      ]
+    },
+    "needle_bench": [
+      {
+        "label": "needle_135000",
+        "target_tokens": 135000,
+        "prompt_tokens": 135279,
+        "cached_tokens": 16,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 98.091,
+        "prefill_tok_s": 1378.95,
+        "decode_tok_s": 25.88,
+        "total_seconds": 98.58
+      },
+      {
+        "label": "needle_262000",
+        "target_tokens": 262000,
+        "prompt_tokens": 262556,
+        "cached_tokens": 16,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 200.497,
+        "prefill_tok_s": 1309.45,
+        "decode_tok_s": 24.9,
+        "total_seconds": 201.23
+      }
+    ],
+    "mem_available_after_load_gib": 17,
+    "mem_available_after_262k_needle_gib": 14
+  },
+  "toggle_ablations_spark2": {
+    "default_mode2": {
+      "label": "def",
+      "geo_all": 65.2,
+      "geo_raw": 58.7,
+      "geo_json": 72.4,
+      "agg_tps": 67.2,
+      "total_ct": 2405,
+      "total_dt": 35.8,
+      "cats": {
+        "code_refactor": 77.9,
+        "edit_file_json": 71.5,
+        "write_file_json": 73.4,
+        "diff_patch": 44.3
+      },
+      "tasks": {
+        "code_refactor_py": {
+          "cat": "code_refactor",
+          "pt": 612,
+          "ct": 260,
+          "cached": 16,
+          "dt": 3.273,
+          "tps": 79.4,
+          "sha": "93850308dd0f",
+          "clen": 917,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "code_refactor_zig": {
+          "cat": "code_refactor",
+          "pt": 629,
+          "ct": 304,
+          "cached": 16,
+          "dt": 3.984,
+          "tps": 76.3,
+          "sha": "cc66e280dd63",
+          "clen": 909,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "edit_file_json_py": {
+          "cat": "edit_file_json",
+          "pt": 644,
+          "ct": 522,
+          "cached": 16,
+          "dt": 6.216,
+          "tps": 84.0,
+          "sha": "05b203e99e10",
+          "clen": 1764,
+          "esc_nl": 38,
+          "esc_qt": 76
+        },
+        "edit_file_json_zig": {
+          "cat": "edit_file_json",
+          "pt": 649,
+          "ct": 333,
+          "cached": 16,
+          "dt": 5.473,
+          "tps": 60.8,
+          "sha": "6090ba901c1d",
+          "clen": 929,
+          "esc_nl": 19,
+          "esc_qt": 0
+        },
+        "write_file_json_py": {
+          "cat": "write_file_json",
+          "pt": 630,
+          "ct": 303,
+          "cached": 16,
+          "dt": 3.943,
+          "tps": 76.8,
+          "sha": "9d84c74a6683",
+          "clen": 1067,
+          "esc_nl": 27,
+          "esc_qt": 46
+        },
+        "write_file_json_zig": {
+          "cat": "write_file_json",
+          "pt": 636,
+          "ct": 303,
+          "cached": 16,
+          "dt": 4.327,
+          "tps": 70.0,
+          "sha": "2ad7b12ad469",
+          "clen": 913,
+          "esc_nl": 28,
+          "esc_qt": 2
+        },
+        "diff_patch_py": {
+          "cat": "diff_patch",
+          "pt": 619,
+          "ct": 183,
+          "cached": 16,
+          "dt": 4.539,
+          "tps": 40.3,
+          "sha": "e3fe0eb97b1e",
+          "clen": 631,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "diff_patch_zig": {
+          "cat": "diff_patch",
+          "pt": 618,
+          "ct": 197,
+          "cached": 16,
+          "dt": 4.044,
+          "tps": 48.7,
+          "sha": "bffa1244a080",
+          "clen": 537,
+          "esc_nl": 0,
+          "esc_qt": 0
+        }
+      }
+    },
+    "tf_graph_cache_0": {
+      "label": "gc0",
+      "geo_all": 65.7,
+      "geo_raw": 59.4,
+      "geo_json": 72.7,
+      "agg_tps": 67.4,
+      "total_ct": 2405,
+      "total_dt": 35.69,
+      "cats": {
+        "code_refactor": 80.7,
+        "edit_file_json": 70.4,
+        "write_file_json": 75.0,
+        "diff_patch": 43.8
+      },
+      "tasks": {
+        "code_refactor_py": {
+          "cat": "code_refactor",
+          "pt": 612,
+          "ct": 260,
+          "cached": 16,
+          "dt": 3.002,
+          "tps": 86.6,
+          "sha": "93850308dd0f",
+          "clen": 917,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "code_refactor_zig": {
+          "cat": "code_refactor",
+          "pt": 629,
+          "ct": 304,
+          "cached": 16,
+          "dt": 4.041,
+          "tps": 75.2,
+          "sha": "cc66e280dd63",
+          "clen": 909,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "edit_file_json_py": {
+          "cat": "edit_file_json",
+          "pt": 644,
+          "ct": 522,
+          "cached": 16,
+          "dt": 6.325,
+          "tps": 82.5,
+          "sha": "05b203e99e10",
+          "clen": 1764,
+          "esc_nl": 38,
+          "esc_qt": 76
+        },
+        "edit_file_json_zig": {
+          "cat": "edit_file_json",
+          "pt": 649,
+          "ct": 333,
+          "cached": 16,
+          "dt": 5.545,
+          "tps": 60.1,
+          "sha": "6090ba901c1d",
+          "clen": 929,
+          "esc_nl": 19,
+          "esc_qt": 0
+        },
+        "write_file_json_py": {
+          "cat": "write_file_json",
+          "pt": 630,
+          "ct": 303,
+          "cached": 16,
+          "dt": 3.836,
+          "tps": 79.0,
+          "sha": "9d84c74a6683",
+          "clen": 1067,
+          "esc_nl": 27,
+          "esc_qt": 46
+        },
+        "write_file_json_zig": {
+          "cat": "write_file_json",
+          "pt": 636,
+          "ct": 303,
+          "cached": 16,
+          "dt": 4.258,
+          "tps": 71.2,
+          "sha": "2ad7b12ad469",
+          "clen": 913,
+          "esc_nl": 28,
+          "esc_qt": 2
+        },
+        "diff_patch_py": {
+          "cat": "diff_patch",
+          "pt": 619,
+          "ct": 183,
+          "cached": 16,
+          "dt": 4.607,
+          "tps": 39.7,
+          "sha": "e3fe0eb97b1e",
+          "clen": 631,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "diff_patch_zig": {
+          "cat": "diff_patch",
+          "pt": 618,
+          "ct": 197,
+          "cached": 16,
+          "dt": 4.076,
+          "tps": 48.3,
+          "sha": "bffa1244a080",
+          "clen": 537,
+          "esc_nl": 0,
+          "esc_qt": 0
+        }
+      }
+    },
+    "tf_qwen4_ple_gpu_0": {
+      "label": "ple0",
+      "geo_all": 47.9,
+      "geo_raw": 40.4,
+      "geo_json": 56.9,
+      "agg_tps": 48.4,
+      "total_ct": 2405,
+      "total_dt": 49.67,
+      "cats": {
+        "code_refactor": 44.8,
+        "edit_file_json": 53.0,
+        "write_file_json": 60.9,
+        "diff_patch": 36.4
+      },
+      "tasks": {
+        "code_refactor_py": {
+          "cat": "code_refactor",
+          "pt": 612,
+          "ct": 260,
+          "cached": 16,
+          "dt": 8.794,
+          "tps": 29.6,
+          "sha": "93850308dd0f",
+          "clen": 917,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "code_refactor_zig": {
+          "cat": "code_refactor",
+          "pt": 629,
+          "ct": 304,
+          "cached": 16,
+          "dt": 4.474,
+          "tps": 67.9,
+          "sha": "cc66e280dd63",
+          "clen": 909,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "edit_file_json_py": {
+          "cat": "edit_file_json",
+          "pt": 644,
+          "ct": 522,
+          "cached": 16,
+          "dt": 9.463,
+          "tps": 55.2,
+          "sha": "05b203e99e10",
+          "clen": 1764,
+          "esc_nl": 38,
+          "esc_qt": 76
+        },
+        "edit_file_json_zig": {
+          "cat": "edit_file_json",
+          "pt": 649,
+          "ct": 333,
+          "cached": 16,
+          "dt": 6.534,
+          "tps": 51.0,
+          "sha": "6090ba901c1d",
+          "clen": 929,
+          "esc_nl": 19,
+          "esc_qt": 0
+        },
+        "write_file_json_py": {
+          "cat": "write_file_json",
+          "pt": 630,
+          "ct": 303,
+          "cached": 16,
+          "dt": 5.003,
+          "tps": 60.6,
+          "sha": "9d84c74a6683",
+          "clen": 1067,
+          "esc_nl": 27,
+          "esc_qt": 46
+        },
+        "write_file_json_zig": {
+          "cat": "write_file_json",
+          "pt": 636,
+          "ct": 303,
+          "cached": 16,
+          "dt": 4.94,
+          "tps": 61.3,
+          "sha": "2ad7b12ad469",
+          "clen": 913,
+          "esc_nl": 28,
+          "esc_qt": 2
+        },
+        "diff_patch_py": {
+          "cat": "diff_patch",
+          "pt": 619,
+          "ct": 183,
+          "cached": 16,
+          "dt": 5.559,
+          "tps": 32.9,
+          "sha": "e3fe0eb97b1e",
+          "clen": 631,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "diff_patch_zig": {
+          "cat": "diff_patch",
+          "pt": 618,
+          "ct": 197,
+          "cached": 16,
+          "dt": 4.901,
+          "tps": 40.2,
+          "sha": "bffa1244a080",
+          "clen": 537,
+          "esc_nl": 0,
+          "esc_qt": 0
+        }
+      }
+    },
+    "copy_proposers_0": {
+      "label": "copy0",
+      "geo_all": 42.9,
+      "geo_raw": 49.8,
+      "geo_json": 36.9,
+      "agg_tps": 41.2,
+      "total_ct": 2405,
+      "total_dt": 58.44,
+      "cats": {
+        "code_refactor": 79.1,
+        "edit_file_json": 43.9,
+        "write_file_json": 31.0,
+        "diff_patch": 31.4
+      },
+      "tasks": {
+        "code_refactor_py": {
+          "cat": "code_refactor",
+          "pt": 612,
+          "ct": 260,
+          "cached": 16,
+          "dt": 3.185,
+          "tps": 81.6,
+          "sha": "93850308dd0f",
+          "clen": 917,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "code_refactor_zig": {
+          "cat": "code_refactor",
+          "pt": 629,
+          "ct": 304,
+          "cached": 16,
+          "dt": 3.97,
+          "tps": 76.6,
+          "sha": "cc66e280dd63",
+          "clen": 909,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "edit_file_json_py": {
+          "cat": "edit_file_json",
+          "pt": 644,
+          "ct": 522,
+          "cached": 16,
+          "dt": 12.152,
+          "tps": 43.0,
+          "sha": "05b203e99e10",
+          "clen": 1764,
+          "esc_nl": 38,
+          "esc_qt": 76
+        },
+        "edit_file_json_zig": {
+          "cat": "edit_file_json",
+          "pt": 649,
+          "ct": 333,
+          "cached": 16,
+          "dt": 7.405,
+          "tps": 45.0,
+          "sha": "6090ba901c1d",
+          "clen": 929,
+          "esc_nl": 19,
+          "esc_qt": 0
+        },
+        "write_file_json_py": {
+          "cat": "write_file_json",
+          "pt": 630,
+          "ct": 303,
+          "cached": 16,
+          "dt": 10.626,
+          "tps": 28.5,
+          "sha": "9d84c74a6683",
+          "clen": 1067,
+          "esc_nl": 27,
+          "esc_qt": 46
+        },
+        "write_file_json_zig": {
+          "cat": "write_file_json",
+          "pt": 636,
+          "ct": 303,
+          "cached": 16,
+          "dt": 8.998,
+          "tps": 33.7,
+          "sha": "2ad7b12ad469",
+          "clen": 913,
+          "esc_nl": 28,
+          "esc_qt": 2
+        },
+        "diff_patch_py": {
+          "cat": "diff_patch",
+          "pt": 619,
+          "ct": 183,
+          "cached": 16,
+          "dt": 6.383,
+          "tps": 28.7,
+          "sha": "e3fe0eb97b1e",
+          "clen": 631,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "diff_patch_zig": {
+          "cat": "diff_patch",
+          "pt": 618,
+          "ct": 197,
+          "cached": 16,
+          "dt": 5.723,
+          "tps": 34.4,
+          "sha": "bffa1244a080",
+          "clen": 537,
+          "esc_nl": 0,
+          "esc_qt": 0
+        }
+      }
+    }
+  },
+  "abba_4leg": {
+    "protocol": "Swapped-Host 4-Leg Fresh-Restart Pinned-Seed A-B-B-A (A1@spark-1 -> B1@spark-2 -> B2@spark-1 -> A2@spark-2, --context 524288 --parallel 3 --max-tokens 32768 --prompt-cache-gib 4)",
+    "legs": {
+      "A1_spark1_ctrl": {
+        "climb": {
+          "label": "abba_A1",
+          "C1": 28.23,
+          "C2": 47.11,
+          "C3": 58.3,
+          "S1": 28.34,
+          "S2": 44.84,
+          "DEC_GEO": 39.69,
+          "C1_SHA": "b3c531053fc1",
+          "C1_ALL_SHAS": [
+            "b3c531053fc1",
+            "b3c531053fc1",
+            "b3c531053fc1"
+          ],
+          "PREFILL": {
+            "16384": {
+              "tok_s": 1235.96,
+              "prompt_tokens": 16446,
+              "runs_tok_s": [
+                1262.66,
+                1235.96,
+                1228.84
+              ]
+            },
+            "32768": {
+              "tok_s": 1243.46,
+              "prompt_tokens": 32826,
+              "runs_tok_s": [
+                1248.25,
+                1232.58,
+                1243.46
+              ]
+            },
+            "65536": {
+              "tok_s": 1206.84,
+              "prompt_tokens": 65600,
+              "runs_tok_s": [
+                1213.99,
+                1206.84,
+                1206.68
+              ]
+            },
+            "131072": {
+              "tok_s": 1163.47,
+              "prompt_tokens": 131135,
+              "runs_tok_s": [
+                1137.77,
+                1163.47,
+                1179.54
+              ]
+            }
+          }
+        },
+        "agentic": {
+          "label": "abba_A1",
+          "geo_all": 44.0,
+          "geo_raw": 51.0,
+          "geo_json": 38.0,
+          "agg_tps": 42.1,
+          "total_ct": 2401,
+          "total_dt": 57.02,
+          "cats": {
+            "code_refactor": 80.4,
+            "edit_file_json": 46.2,
+            "write_file_json": 31.3,
+            "diff_patch": 32.3
+          },
+          "tasks": {
+            "code_refactor_py": {
+              "cat": "code_refactor",
+              "pt": 612,
+              "ct": 260,
+              "cached": 16,
+              "dt": 3.162,
+              "tps": 83.5,
+              "sha": "93850308dd0f",
+              "clen": 917,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "code_refactor_zig": {
+              "cat": "code_refactor",
+              "pt": 629,
+              "ct": 304,
+              "cached": 16,
+              "dt": 3.949,
+              "tps": 77.3,
+              "sha": "cc66e280dd63",
+              "clen": 909,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "edit_file_json_py": {
+              "cat": "edit_file_json",
+              "pt": 644,
+              "ct": 518,
+              "cached": 16,
+              "dt": 11.694,
+              "tps": 44.3,
+              "sha": "940e9a01be9a",
+              "clen": 1747,
+              "esc_nl": 38,
+              "esc_qt": 76
+            },
+            "edit_file_json_zig": {
+              "cat": "edit_file_json",
+              "pt": 649,
+              "ct": 333,
+              "cached": 16,
+              "dt": 6.937,
+              "tps": 48.1,
+              "sha": "6090ba901c1d",
+              "clen": 929,
+              "esc_nl": 19,
+              "esc_qt": 0
+            },
+            "write_file_json_py": {
+              "cat": "write_file_json",
+              "pt": 630,
+              "ct": 303,
+              "cached": 16,
+              "dt": 10.572,
+              "tps": 28.7,
+              "sha": "9d84c74a6683",
+              "clen": 1067,
+              "esc_nl": 27,
+              "esc_qt": 46
+            },
+            "write_file_json_zig": {
+              "cat": "write_file_json",
+              "pt": 636,
+              "ct": 303,
+              "cached": 16,
+              "dt": 8.909,
+              "tps": 34.0,
+              "sha": "2ad7b12ad469",
+              "clen": 913,
+              "esc_nl": 28,
+              "esc_qt": 2
+            },
+            "diff_patch_py": {
+              "cat": "diff_patch",
+              "pt": 619,
+              "ct": 183,
+              "cached": 16,
+              "dt": 6.313,
+              "tps": 29.1,
+              "sha": "e3fe0eb97b1e",
+              "clen": 631,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "diff_patch_zig": {
+              "cat": "diff_patch",
+              "pt": 618,
+              "ct": 197,
+              "cached": 16,
+              "dt": 5.488,
+              "tps": 36.0,
+              "sha": "e7c6626f9039",
+              "clen": 537,
+              "esc_nl": 0,
+              "esc_qt": 0
+            }
+          }
+        }
+      },
+      "B1_spark2_cand": {
+        "climb": {
+          "label": "abba_B1",
+          "C1": 27.98,
+          "C2": 46.68,
+          "C3": 58.04,
+          "S1": 29.41,
+          "S2": 45.11,
+          "DEC_GEO": 39.86,
+          "C1_SHA": "2aeb226d5eca",
+          "C1_ALL_SHAS": [
+            "2aeb226d5eca",
+            "2aeb226d5eca",
+            "2aeb226d5eca"
+          ],
+          "PREFILL": {
+            "16384": {
+              "tok_s": 1457.74,
+              "prompt_tokens": 16446,
+              "runs_tok_s": [
+                1461.09,
+                1457.74,
+                1416.98
+              ]
+            },
+            "32768": {
+              "tok_s": 1474.04,
+              "prompt_tokens": 32826,
+              "runs_tok_s": [
+                1477.94,
+                1474.04,
+                1473.92
+              ]
+            },
+            "65536": {
+              "tok_s": 1461.5,
+              "prompt_tokens": 65600,
+              "runs_tok_s": [
+                1460.51,
+                1462.54,
+                1461.5
+              ]
+            },
+            "131072": {
+              "tok_s": 1429.84,
+              "prompt_tokens": 131135,
+              "runs_tok_s": [
+                1430.0,
+                1429.84,
+                1414.66
+              ]
+            }
+          }
+        },
+        "agentic": {
+          "label": "abba_B1",
+          "geo_all": 69.3,
+          "geo_raw": 62.3,
+          "geo_json": 77.1,
+          "agg_tps": 70.9,
+          "total_ct": 2405,
+          "total_dt": 33.92,
+          "cats": {
+            "code_refactor": 83.2,
+            "edit_file_json": 74.2,
+            "write_file_json": 80.2,
+            "diff_patch": 46.6
+          },
+          "tasks": {
+            "code_refactor_py": {
+              "cat": "code_refactor",
+              "pt": 612,
+              "ct": 260,
+              "cached": 16,
+              "dt": 2.987,
+              "tps": 87.5,
+              "sha": "93850308dd0f",
+              "clen": 917,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "code_refactor_zig": {
+              "cat": "code_refactor",
+              "pt": 629,
+              "ct": 304,
+              "cached": 16,
+              "dt": 3.856,
+              "tps": 79.1,
+              "sha": "cc66e280dd63",
+              "clen": 909,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "edit_file_json_py": {
+              "cat": "edit_file_json",
+              "pt": 644,
+              "ct": 522,
+              "cached": 16,
+              "dt": 6.1,
+              "tps": 85.7,
+              "sha": "05b203e99e10",
+              "clen": 1764,
+              "esc_nl": 38,
+              "esc_qt": 76
+            },
+            "edit_file_json_zig": {
+              "cat": "edit_file_json",
+              "pt": 649,
+              "ct": 333,
+              "cached": 16,
+              "dt": 5.201,
+              "tps": 64.2,
+              "sha": "6090ba901c1d",
+              "clen": 929,
+              "esc_nl": 19,
+              "esc_qt": 0
+            },
+            "write_file_json_py": {
+              "cat": "write_file_json",
+              "pt": 630,
+              "ct": 303,
+              "cached": 16,
+              "dt": 3.551,
+              "tps": 85.7,
+              "sha": "9d84c74a6683",
+              "clen": 1067,
+              "esc_nl": 27,
+              "esc_qt": 46
+            },
+            "write_file_json_zig": {
+              "cat": "write_file_json",
+              "pt": 636,
+              "ct": 303,
+              "cached": 16,
+              "dt": 4.049,
+              "tps": 75.1,
+              "sha": "2ad7b12ad469",
+              "clen": 913,
+              "esc_nl": 28,
+              "esc_qt": 2
+            },
+            "diff_patch_py": {
+              "cat": "diff_patch",
+              "pt": 619,
+              "ct": 183,
+              "cached": 16,
+              "dt": 4.354,
+              "tps": 42.1,
+              "sha": "e3fe0eb97b1e",
+              "clen": 631,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "diff_patch_zig": {
+              "cat": "diff_patch",
+              "pt": 618,
+              "ct": 197,
+              "cached": 16,
+              "dt": 3.824,
+              "tps": 51.7,
+              "sha": "bffa1244a080",
+              "clen": 537,
+              "esc_nl": 0,
+              "esc_qt": 0
+            }
+          }
+        }
+      },
+      "B2_spark1_cand": {
+        "climb": {
+          "label": "abba_B2",
+          "C1": 28.41,
+          "C2": 47.39,
+          "C3": 58.97,
+          "S1": 29.8,
+          "S2": 45.71,
+          "DEC_GEO": 40.44,
+          "C1_SHA": "2aeb226d5eca",
+          "C1_ALL_SHAS": [
+            "2aeb226d5eca",
+            "2aeb226d5eca",
+            "2aeb226d5eca"
+          ],
+          "PREFILL": {
+            "16384": {
+              "tok_s": 1469.69,
+              "prompt_tokens": 16446,
+              "runs_tok_s": [
+                1473.47,
+                1469.69,
+                1465.6
+              ]
+            },
+            "32768": {
+              "tok_s": 1485.75,
+              "prompt_tokens": 32826,
+              "runs_tok_s": [
+                1486.17,
+                1485.75,
+                1485.4
+              ]
+            },
+            "65536": {
+              "tok_s": 1473.28,
+              "prompt_tokens": 65600,
+              "runs_tok_s": [
+                1473.28,
+                1477.27,
+                1470.15
+              ]
+            },
+            "131072": {
+              "tok_s": 1436.15,
+              "prompt_tokens": 131135,
+              "runs_tok_s": [
+                1436.15,
+                1436.07,
+                1437.03
+              ]
+            }
+          }
+        },
+        "agentic": {
+          "label": "abba_B2",
+          "geo_all": 70.7,
+          "geo_raw": 63.7,
+          "geo_json": 78.3,
+          "agg_tps": 72.3,
+          "total_ct": 2405,
+          "total_dt": 33.28,
+          "cats": {
+            "code_refactor": 85.2,
+            "edit_file_json": 75.4,
+            "write_file_json": 81.4,
+            "diff_patch": 47.7
+          },
+          "tasks": {
+            "code_refactor_py": {
+              "cat": "code_refactor",
+              "pt": 612,
+              "ct": 260,
+              "cached": 16,
+              "dt": 2.935,
+              "tps": 89.2,
+              "sha": "93850308dd0f",
+              "clen": 917,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "code_refactor_zig": {
+              "cat": "code_refactor",
+              "pt": 629,
+              "ct": 304,
+              "cached": 16,
+              "dt": 3.744,
+              "tps": 81.4,
+              "sha": "cc66e280dd63",
+              "clen": 909,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "edit_file_json_py": {
+              "cat": "edit_file_json",
+              "pt": 644,
+              "ct": 522,
+              "cached": 16,
+              "dt": 5.965,
+              "tps": 87.6,
+              "sha": "05b203e99e10",
+              "clen": 1764,
+              "esc_nl": 38,
+              "esc_qt": 76
+            },
+            "edit_file_json_zig": {
+              "cat": "edit_file_json",
+              "pt": 649,
+              "ct": 333,
+              "cached": 16,
+              "dt": 5.146,
+              "tps": 64.9,
+              "sha": "6090ba901c1d",
+              "clen": 929,
+              "esc_nl": 19,
+              "esc_qt": 0
+            },
+            "write_file_json_py": {
+              "cat": "write_file_json",
+              "pt": 630,
+              "ct": 303,
+              "cached": 16,
+              "dt": 3.51,
+              "tps": 86.7,
+              "sha": "9d84c74a6683",
+              "clen": 1067,
+              "esc_nl": 27,
+              "esc_qt": 46
+            },
+            "write_file_json_zig": {
+              "cat": "write_file_json",
+              "pt": 636,
+              "ct": 303,
+              "cached": 16,
+              "dt": 3.977,
+              "tps": 76.4,
+              "sha": "2ad7b12ad469",
+              "clen": 913,
+              "esc_nl": 28,
+              "esc_qt": 2
+            },
+            "diff_patch_py": {
+              "cat": "diff_patch",
+              "pt": 619,
+              "ct": 183,
+              "cached": 16,
+              "dt": 4.228,
+              "tps": 43.4,
+              "sha": "e3fe0eb97b1e",
+              "clen": 631,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "diff_patch_zig": {
+              "cat": "diff_patch",
+              "pt": 618,
+              "ct": 197,
+              "cached": 16,
+              "dt": 3.77,
+              "tps": 52.4,
+              "sha": "bffa1244a080",
+              "clen": 537,
+              "esc_nl": 0,
+              "esc_qt": 0
+            }
+          }
+        }
+      },
+      "A2_spark2_ctrl": {
+        "climb": {
+          "label": "abba_A2",
+          "C1": 27.91,
+          "C2": 46.66,
+          "C3": 57.74,
+          "S1": 28.16,
+          "S2": 44.41,
+          "DEC_GEO": 39.33,
+          "C1_SHA": "b3c531053fc1",
+          "C1_ALL_SHAS": [
+            "b3c531053fc1",
+            "b3c531053fc1",
+            "b3c531053fc1"
+          ],
+          "PREFILL": {
+            "16384": {
+              "tok_s": 1243.06,
+              "prompt_tokens": 16446,
+              "runs_tok_s": [
+                1188.59,
+                1243.06,
+                1243.19
+              ]
+            },
+            "32768": {
+              "tok_s": 1255.62,
+              "prompt_tokens": 32826,
+              "runs_tok_s": [
+                1253.77,
+                1255.95,
+                1255.62
+              ]
+            },
+            "65536": {
+              "tok_s": 1230.81,
+              "prompt_tokens": 65600,
+              "runs_tok_s": [
+                1231.4,
+                1230.43,
+                1230.81
+              ]
+            },
+            "131072": {
+              "tok_s": 1173.42,
+              "prompt_tokens": 131135,
+              "runs_tok_s": [
+                1173.54,
+                1173.42,
+                1172.65
+              ]
+            }
+          }
+        },
+        "agentic": {
+          "label": "abba_A2",
+          "geo_all": 40.2,
+          "geo_raw": 45.1,
+          "geo_json": 35.8,
+          "agg_tps": 37.7,
+          "total_ct": 2401,
+          "total_dt": 63.75,
+          "cats": {
+            "code_refactor": 66.8,
+            "edit_file_json": 42.7,
+            "write_file_json": 30.1,
+            "diff_patch": 30.4
+          },
+          "tasks": {
+            "code_refactor_py": {
+              "cat": "code_refactor",
+              "pt": 612,
+              "ct": 260,
+              "cached": 16,
+              "dt": 6.019,
+              "tps": 60.5,
+              "sha": "93850308dd0f",
+              "clen": 917,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "code_refactor_zig": {
+              "cat": "code_refactor",
+              "pt": 629,
+              "ct": 304,
+              "cached": 16,
+              "dt": 4.172,
+              "tps": 73.8,
+              "sha": "cc66e280dd63",
+              "clen": 909,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "edit_file_json_py": {
+              "cat": "edit_file_json",
+              "pt": 644,
+              "ct": 518,
+              "cached": 16,
+              "dt": 13.149,
+              "tps": 40.0,
+              "sha": "940e9a01be9a",
+              "clen": 1747,
+              "esc_nl": 38,
+              "esc_qt": 76
+            },
+            "edit_file_json_zig": {
+              "cat": "edit_file_json",
+              "pt": 649,
+              "ct": 333,
+              "cached": 16,
+              "dt": 7.41,
+              "tps": 45.4,
+              "sha": "6090ba901c1d",
+              "clen": 929,
+              "esc_nl": 19,
+              "esc_qt": 0
+            },
+            "write_file_json_py": {
+              "cat": "write_file_json",
+              "pt": 630,
+              "ct": 303,
+              "cached": 16,
+              "dt": 11.094,
+              "tps": 27.4,
+              "sha": "9d84c74a6683",
+              "clen": 1067,
+              "esc_nl": 27,
+              "esc_qt": 46
+            },
+            "write_file_json_zig": {
+              "cat": "write_file_json",
+              "pt": 636,
+              "ct": 303,
+              "cached": 16,
+              "dt": 9.207,
+              "tps": 33.0,
+              "sha": "2ad7b12ad469",
+              "clen": 913,
+              "esc_nl": 28,
+              "esc_qt": 2
+            },
+            "diff_patch_py": {
+              "cat": "diff_patch",
+              "pt": 619,
+              "ct": 183,
+              "cached": 16,
+              "dt": 6.836,
+              "tps": 27.2,
+              "sha": "e3fe0eb97b1e",
+              "clen": 631,
+              "esc_nl": 0,
+              "esc_qt": 0
+            },
+            "diff_patch_zig": {
+              "cat": "diff_patch",
+              "pt": 618,
+              "ct": 197,
+              "cached": 16,
+              "dt": 5.859,
+              "tps": 34.0,
+              "sha": "e7c6626f9039",
+              "clen": 537,
+              "esc_nl": 0,
+              "esc_qt": 0
+            }
+          }
+        }
+      }
+    },
+    "control_geo_mean": {
+      "C1": 28.07,
+      "C2": 46.88,
+      "C3": 58.02,
+      "S1": 28.25,
+      "S2": 44.62,
+      "DEC_GEO": 39.51,
+      "PF16k": 1239.5,
+      "PF32k": 1249.53,
+      "PF65k": 1218.77,
+      "PF131k": 1168.43,
+      "GEO_ALL": 42.1,
+      "GEO_RAW": 48.0,
+      "GEO_JSON": 36.9,
+      "AGG": 39.8
+    },
+    "candidate_geo_mean": {
+      "C1": 28.19,
+      "C2": 47.03,
+      "C3": 58.5,
+      "S1": 29.6,
+      "S2": 45.41,
+      "DEC_GEO": 40.15,
+      "PF16k": 1463.7,
+      "PF32k": 1479.88,
+      "PF65k": 1467.38,
+      "PF131k": 1432.99,
+      "GEO_ALL": 70.0,
+      "GEO_RAW": 63.0,
+      "GEO_JSON": 77.7,
+      "AGG": 71.6
+    },
+    "delta_vs_r1_it2_pct": {
+      "C1": 0.43,
+      "C2": 0.32,
+      "C3": 0.83,
+      "S1": 4.78,
+      "S2": 1.77,
+      "DEC_GEO": 1.62,
+      "PF16k": 18.09,
+      "PF32k": 18.43,
+      "PF65k": 20.4,
+      "PF131k": 22.64,
+      "GEO_ALL": 66.27,
+      "GEO_RAW": 31.25,
+      "GEO_JSON": 110.57,
+      "AGG": 79.9
+    },
+    "speedup_vs_m4a": {
+      "C1": 2.11,
+      "C2": 2.7,
+      "C3": 3.08,
+      "S1": 2.16,
+      "S2": 2.74,
+      "DEC_GEO": 2.53,
+      "PF16k": 26.22,
+      "PF32k": 26.46,
+      "PF65k": 26.27,
+      "PF131k": 25.79,
+      "GEO_ALL": 5.26,
+      "GEO_RAW": 4.63,
+      "GEO_JSON": 5.98,
+      "AGG": 5.64
+    }
+  },
+  "m4a_baseline_ref": {
+    "C1": 13.34,
+    "C2": 17.42,
+    "C3": 18.99,
+    "S1": 13.72,
+    "S2": 16.59,
+    "DEC_GEO": 15.86,
+    "PF16k": 55.82,
+    "PF32k": 55.93,
+    "PF65k": 55.86,
+    "PF131k": 55.57,
+    "GEO_ALL": 13.3,
+    "GEO_RAW": 13.6,
+    "GEO_JSON": 13.0,
+    "AGG": 12.7
+  }
+}

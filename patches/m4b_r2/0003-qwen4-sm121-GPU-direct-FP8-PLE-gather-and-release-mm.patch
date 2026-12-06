@@ -1,0 +1,792 @@
+From 9a2513dfd6a604cc29cd9ead41b9b117def66321 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 00:56:37 +0000
+Subject: [PATCH 3/4] qwen4(sm121): GPU-direct FP8 PLE gather and release mmap
+ (FR-B1-S22)
+
+---
+ docs/environment-names.md                    |  1 +
+ zig/build/cuda_kernels.zig                   |  1 +
+ zig/kernels/cuda/qwen4_ple_gather.cu         | 25 ++++++
+ zig/src/cuda/kernels.zig                     |  1 +
+ zig/src/families/qwen4/cuda_gpu.zig          | 14 ++-
+ zig/src/families/qwen4/cuda_ple.zig          | 41 ++++++++-
+ zig/src/families/qwen4/cuda_storage.zig      |  3 +
+ zig/src/families/qwen4/decode_graphs.zig     | 74 +++++++++++-----
+ zig/src/families/qwen4/dense_fp8.zig         |  1 +
+ zig/src/families/qwen4/device_weights.zig    | 90 +++++++++++++++++++-
+ zig/src/families/qwen4/engine.zig            | 30 +++++--
+ zig/src/families/qwen4/gpu_ops.zig           | 63 +++++++++++++-
+ zig/src/families/qwen4/load_cache.zig        | 16 +++-
+ zig/src/families/qwen4/model.zig             |  6 +-
+ zig/src/families/qwen4/native_admission.zig  |  2 +-
+ zig/src/families/qwen4/native_host.zig       |  3 +-
+ zig/src/native/qwen4_cuda.zig                |  7 ++
+ zig/src/platform/environment_safe_rules.zig  |  1 +
+ zig/src/platform/environment_valid_cases.zig |  3 +
+ 19 files changed, 340 insertions(+), 42 deletions(-)
+ create mode 100644 zig/kernels/cuda/qwen4_ple_gather.cu
+
+diff --git a/docs/environment-names.md b/docs/environment-names.md
+index 53e996c3e..23f590fd9 100644
+--- a/docs/environment-names.md
++++ b/docs/environment-names.md
+@@ -775,6 +775,7 @@ reports the setting's own value, does not count as logging.
+ | `TF_QWEN4_GDN_WY_TILE` | release, tool, test | other |
+ | `TF_QWEN4_GROUP_PROJ` | release, tool, test | other |
+ | `TF_QWEN4_LMHEAD_FP8` | release, tool, test | other |
++| `TF_QWEN4_PLE_GPU` | release, tool, test | other |
+ | `TF_QWEN4_PREFILL_ROWS` | release, tool, test | other |
+ | `TF_QWEN4_PROFILE` | release, tool | logs |
+ | `TF_QWEN4_QMMF` | release, tool, test | other |
+diff --git a/zig/build/cuda_kernels.zig b/zig/build/cuda_kernels.zig
+index cb9460f42..71a1bb08e 100644
+--- a/zig/build/cuda_kernels.zig
++++ b/zig/build/cuda_kernels.zig
+@@ -71,6 +71,7 @@ pub const kernels = [_]Kernel{
+     .{ .name = "qwen4_hc", .flags = glue },
+     .{ .name = "qwen4_hc_fused", .flags = glue },
+     .{ .name = "qwen4_ple", .flags = glue },
++    .{ .name = "qwen4_ple_gather", .flags = glue },
+     .{ .name = "attn_train", .flags = &.{"-O3"} },
+     .{ .name = "qwen27_train", .flags = &.{"-O3"} },
+     .{ .name = "gdn_train", .flags = &.{ "-O3", "--fmad=false" } },
+diff --git a/zig/kernels/cuda/qwen4_ple_gather.cu b/zig/kernels/cuda/qwen4_ple_gather.cu
+new file mode 100644
+index 000000000..b8f357ef1
+--- /dev/null
++++ b/zig/kernels/cuda/qwen4_ple_gather.cu
+@@ -0,0 +1,25 @@
++// GPU-direct F8_E4M3 PLE table gather into BF16; matches device_weights.lookup bit for bit.
++#include "common/fp_pairs.cuh"
++#include <cuda_bf16.h>
++
++extern "C" __global__ void __launch_bounds__(128) qwen4_ple_gather(
++        const unsigned long long* __restrict__ shards,
++        const unsigned long long* __restrict__ ids,
++        __nv_bfloat16* __restrict__ out,
++        float scale,
++        int rows,
++        int heads,
++        int width,
++        unsigned int shard_rows) {
++    const int r = blockIdx.x;
++    const int h = blockIdx.y;
++    if (r >= rows || h >= heads) return;
++    const unsigned long long id = ids[static_cast<long long>(r) * heads + h];
++    const uint8_t* p = reinterpret_cast<const uint8_t*>(shards[id / shard_rows]);
++    const unsigned long long row_off = (id % shard_rows) * static_cast<unsigned long long>(width);
++    __nv_bfloat16* dst = out + (static_cast<long long>(r) * heads + h) * width;
++    for (int d = threadIdx.x; d < width; d += blockDim.x) {
++        const uint8_t code = p[row_off + d];
++        dst[d] = __float2bfloat16_rn(__fmul_rn(tf_common::e4m3f(code), scale));
++    }
++}
+diff --git a/zig/src/cuda/kernels.zig b/zig/src/cuda/kernels.zig
+index 693f12967..f439eba06 100644
+--- a/zig/src/cuda/kernels.zig
++++ b/zig/src/cuda/kernels.zig
+@@ -34,6 +34,7 @@ pub fn covers(sms: []const u32, capability: u32) bool {
+ pub const qwen4_hc: []const u8 = if (available) &Blob("fatbin_qwen4_hc").bytes else &.{};
+ pub const qwen4_hc_fused: []const u8 = if (available) &Blob("fatbin_qwen4_hc_fused").bytes else &.{};
+ pub const qwen4_ple: []const u8 = if (available) &Blob("fatbin_qwen4_ple").bytes else &.{};
++pub const qwen4_ple_gather: []const u8 = if (available) &Blob("fatbin_qwen4_ple_gather").bytes else &.{};
+ pub const gemma4_ple: []const u8 = if (available) &Blob("fatbin_gemma4_ple").bytes else &.{};
+ pub const qwen4_gdn: []const u8 = if (available) &Blob("fatbin_qwen4_gdn").bytes else &.{};
+ pub const qwen4_gdn_wy: []const u8 = if (available) &Blob("fatbin_qwen4_gdn_wy").bytes else &.{};
+diff --git a/zig/src/families/qwen4/cuda_gpu.zig b/zig/src/families/qwen4/cuda_gpu.zig
+index 16777210f..1a2bd313a 100644
+--- a/zig/src/families/qwen4/cuda_gpu.zig
++++ b/zig/src/families/qwen4/cuda_gpu.zig
+@@ -82,7 +82,12 @@ pub fn Gpu(comptime C: type) type {
+                 // CUDA reads INV[i] directly; the three-word Metal prefix is not part of this buffer.
+                 out.rope = try b.upload(std.mem.sliceAsBytes(table[if (c.rotary == 0) 2 else 3..]));
+             }
+-            if (c.ple_count > 0) out.lexical = try Ple.load(b.driver, images.ple, c);
++            if (c.ple_count > 0) {
++                out.lexical = try Ple.load(b.driver, images.ple, c);
++                if (@hasDecl(C, "kernels") and C.kernels.available and C.kernels.qwen4_ple_gather.len > 0) {
++                    try out.lexical.?.loadGather(C.kernels.qwen4_ple_gather);
++                }
++            }
+             return out;
+         }
+         pub fn loadExperts(g: *Self, a: std.mem.Allocator, io: std.Io, dir: []const u8, rows: usize, p: *cfg.Problem) !void {
+@@ -131,7 +136,8 @@ pub fn Gpu(comptime C: type) type {
+             if (Qmmf != void) if (g.qmmf) |*q| q.unload();
+             if (GdnWy != void) if (g.gdn_wy) |*w| w.unload();
+             if (g.hc) |*k| k.unloadModules();
+-            inline for (.{ "lexical", "gdn", "pointwise", "activation", "projection" }) |field| if (@field(g, field)) |*k| k.module.unload();
++            if (g.lexical) |*k| k.unloadModules();
++            inline for (.{ "gdn", "pointwise", "activation", "projection" }) |field| if (@field(g, field)) |*k| k.module.unload();
+             if (g.attention) |*k| {
+                 k.batch.unload();
+                 k.attention.unload();
+@@ -335,6 +341,10 @@ pub fn Gpu(comptime C: type) type {
+             }
+             try g.pointwise.?.encode(g.backend.stream, .{ .rows = @intCast(x.rows), .hidden = @intCast(y.width), .streams = 1, .op = .output_gate, .round_mid = g.rounding, .gate_stride = @intCast(x.width), .gate_dim = 256 }, .{ .{ .buffer = views[20].buffer, .offset = views[20].offset, .len = views[20].len }, try view(Pointwise.View, &x), raw(Pointwise.View, &w.qn.buffer), try view(Pointwise.View, &y) });
+         }
++        pub fn pleGather(g: *Self, w: Model.Ple, ids_buf: C.DeviceBuffer, ids_off: usize, ids_len: usize, out: Tensor, rows: usize, heads: usize, width: usize) !void {
++            const pg = w.ple_gpu orelse return error.Qwen4PleMissing;
++            try g.lexical.?.gather(g.backend.stream, pg.shards, pg.shard_bufs.len, pg.shard_rows, pg.scale, .{ .buffer = &ids_buf, .offset = ids_off, .len = ids_len }, try view(Ple.View, &out), rows, heads, width);
++        }
+         pub fn ple(g: *Self, scratch: *Scratch, w: Model.Ple, state: anytype, layer: usize, projections: Tensor, h: Tensor, gated: Tensor, normed: Tensor, cin: Tensor) !void {
+             const l = state.layout.layers[layer];
+             const save_snaps = !state.prefill_mode;
+diff --git a/zig/src/families/qwen4/cuda_ple.zig b/zig/src/families/qwen4/cuda_ple.zig
+index 42b2ab060..d86215cb9 100644
+--- a/zig/src/families/qwen4/cuda_ple.zig
++++ b/zig/src/families/qwen4/cuda_ple.zig
+@@ -11,6 +11,8 @@ pub fn Kernels(comptime cuda: type) type {
+         f: [2]cuda.Function,
+         c: *const cfg.Config,
+         controls: ?[8]cuda.Function = null,
++        gather_mod: ?cuda.Module = null,
++        gather_fn: ?cuda.Function = null,
+         pub fn load(d: *const cuda.Driver, image: []const u8, c: *const cfg.Config) !Self {
+             return loadControls(d, image, c, false);
+         }
+@@ -33,12 +35,49 @@ pub fn Kernels(comptime cuda: type) type {
+             }
+             return out;
+         }
++        pub fn loadGather(k: *Self, image: []const u8) !void {
++            if (image.len == 0) return;
++            var gm = try cuda.Module.load(k.module.d, image);
++            errdefer gm.unload();
++            const gf = try gm.function("qwen4_ple_gather");
++            if (try gf.attribute(.max_threads_per_block) < 128) return error.Qwen4PleThreads;
++            k.gather_mod = gm;
++            k.gather_fn = gf;
++        }
++        pub fn unloadModules(k: *Self) void {
++            if (k.gather_mod) |*m| m.unload();
++            k.module.unload();
++        }
+         pub fn close(k: *Self, s: cuda.Stream) !void {
+             if (s.d != k.module.d) return error.Qwen4PleContext;
+             try s.synchronize();
+-            k.module.unload();
++            k.unloadModules();
+             k.* = undefined;
+         }
++        pub fn gather(k: *const Self, s: cuda.Stream, shards: cuda.DeviceBuffer, shard_count: usize, shard_rows: u32, scale: f32, ids: View, out: View, rows: usize, heads: usize, width: usize) !void {
++            if (s.d != k.module.d or shards.d != k.module.d or ids.buffer.d != k.module.d or out.buffer.d != k.module.d) return error.Qwen4PleContext;
++            const gf = k.gather_fn orelse return error.Qwen4PleBuffer;
++            if (rows == 0 or rows > 4096 or heads == 0 or width == 0 or shard_count == 0 or shard_rows == 0 or !std.math.isFinite(scale) or scale <= 0) return error.Qwen4PleGeometry;
++            if (shards.ptr == 0 or shards.ptr % 8 != 0 or shards.len < shard_count * 8) return error.Qwen4PleBuffer;
++            const need_ids = try std.math.mul(usize, try std.math.mul(usize, rows, heads), 8);
++            const need_out = try std.math.mul(usize, try std.math.mul(usize, rows, try std.math.mul(usize, heads, width)), 2);
++            if (ids.offset > ids.buffer.len or ids.len > ids.buffer.len - ids.offset or ids.len < need_ids) return error.Qwen4PleBuffer;
++            if (out.offset > out.buffer.len or out.len > out.buffer.len - out.offset or out.len < need_out) return error.Qwen4PleBuffer;
++            const ids_addr = try std.math.add(usize, @intCast(ids.buffer.ptr), ids.offset);
++            const out_addr = try std.math.add(usize, @intCast(out.buffer.ptr), out.offset);
++            if (ids_addr == 0 or ids_addr % 8 != 0 or out_addr == 0 or out_addr % 2 != 0) return error.Qwen4PleAlignment;
++            if (if (ids_addr <= out_addr) out_addr - ids_addr < need_ids else ids_addr - out_addr < need_out) return error.Qwen4PleAlias;
++            var a: cuda.Args = .{};
++            a.add(@as(u64, @intCast(shards.ptr)));
++            a.add(@as(u64, @intCast(ids_addr)));
++            a.add(@as(u64, @intCast(out_addr)));
++            a.add(scale);
++            a.add(@as(c_int, @intCast(rows)));
++            a.add(@as(c_int, @intCast(heads)));
++            a.add(@as(c_int, @intCast(width)));
++            a.add(shard_rows);
++            try cuda.launch.launch(gf, .{ .grid = .{ .x = @intCast(rows), .y = @intCast(heads) }, .block = .{ .x = 128 } }, s, &a);
++        }
+         pub fn encode(k: *const Self, b: anytype, rows: usize, v: [12]View, tail_stride: usize) !void {
+             return k.encodeMode(b, rows, v, tail_stride, true);
+         }
+diff --git a/zig/src/families/qwen4/cuda_storage.zig b/zig/src/families/qwen4/cuda_storage.zig
+index 5a5952446..96c468a24 100644
+--- a/zig/src/families/qwen4/cuda_storage.zig
++++ b/zig/src/families/qwen4/cuda_storage.zig
+@@ -5,6 +5,9 @@ pub fn Backend(comptime cuda: type) type {
+     return struct {
+         const Self = @This();
+         pub const Buffer = cuda.DeviceBuffer;
++        pub fn devicePtr(b: Buffer) u64 {
++            return @intCast(b.ptr);
++        }
+         driver: *const cuda.Driver,
+         stream: cuda.Stream,
+         context: ?*const cuda.Context = null,
+diff --git a/zig/src/families/qwen4/decode_graphs.zig b/zig/src/families/qwen4/decode_graphs.zig
+index 2248769d1..e056c201c 100644
+--- a/zig/src/families/qwen4/decode_graphs.zig
++++ b/zig/src/families/qwen4/decode_graphs.zig
+@@ -30,6 +30,7 @@ pub fn State(comptime G: type) type {
+         embed_stages: [2]Stage = @splat(.{}),
+         embed_half: u1 = 0,
+         ple_dev: ?B.Buffer = null,
++        ple_ids_dev: ?B.Buffer = null,
+         ple_stages: [2]Stage = @splat(.{}),
+         ple_half: u1 = 0,
+         pos_dev: ?B.Buffer = null,
+@@ -41,15 +42,22 @@ pub fn State(comptime G: type) type {
+             const embed_dev = try b.allocate(max_rows * c.hidden * 2);
+             errdefer b.release(embed_dev);
+             var ple_dev: ?B.Buffer = null;
++            var ple_ids_dev: ?B.Buffer = null;
+             var ple_model: ?Model.Ple = null;
+             if (c.ple_count > 0) {
+-                ple_dev = try b.allocate(max_rows * c.ple_dim * 2);
+                 for (model.layers) |l| if (l.ple) |pw| {
+                     ple_model = pw;
+                     break;
+                 };
++                if (ple_model != null and ple_model.?.ple_gpu != null) {
++                    const heads = (c.ngram - 1) * c.ngram_heads;
++                    ple_ids_dev = try b.allocate(max_rows * heads * 8);
++                } else {
++                    ple_dev = try b.allocate(max_rows * c.ple_dim * 2);
++                }
+             }
+             errdefer if (ple_dev) |pb| b.release(pb);
++            errdefer if (ple_ids_dev) |pb| b.release(pb);
+             var has_indexed = false;
+             for (c.kinds[0..c.layers]) |k| if (k == .indexed_attention) {
+                 has_indexed = true;
+@@ -66,6 +74,7 @@ pub fn State(comptime G: type) type {
+                 .cache = undefined,
+                 .embed_dev = embed_dev,
+                 .ple_dev = ple_dev,
++                .ple_ids_dev = ple_ids_dev,
+                 .pos_dev = pos_dev,
+                 .ple_model = ple_model,
+             };
+@@ -80,6 +89,7 @@ pub fn State(comptime G: type) type {
+             for (&s.ple_stages) |*st| st.deinit();
+             for (&s.pos_stages) |*st| st.deinit();
+             if (s.pos_dev) |pb| b.release(pb);
++            if (s.ple_ids_dev) |pb| b.release(pb);
+             if (s.ple_dev) |pb| b.release(pb);
+             b.release(s.embed_dev);
+         }
+@@ -95,32 +105,56 @@ pub fn State(comptime G: type) type {
+             }
+             try s.embed_stages[s.embed_half].copyTo(s.embed_dev, 0, s.stream);
+             s.embed_half +%= 1;
+-            if (s.ple_dev) |pdev| if (s.ple_model) |w| {
++            if (s.ple_model) |w| {
+                 const heads = (s.c.ngram - 1) * s.c.ngram_heads;
+-                const width = s.c.ple_dim / heads;
+                 const ids = try s.a.alloc(usize, heads);
+                 defer s.a.free(ids);
+                 const tail = try s.a.alloc(u32, s.c.ngram - 1);
+                 defer s.a.free(tail);
+-                const pb = try s.ple_stages[s.ple_half].take(s.d, tokens.len * s.c.ple_dim * 2);
+-                const p_u16: []u16 = @alignCast(std.mem.bytesAsSlice(u16, pb));
+-                var row_off: usize = 0;
+-                for (items) |seg| {
+-                    @memset(tail, @intCast(s.c.ple_eos));
+-                    const history = seg.state.history();
+-                    const kept = @min(tail.len, history.len);
+-                    @memcpy(tail[tail.len - kept ..], history[history.len - kept ..]);
+-                    for (seg.tokens) |tok| {
+-                        try w.policy.step(tail, tok, ids);
+-                        for (ids, 0..) |id, j| {
+-                            try model.weights.lookup(w.table, id, p_u16[row_off * s.c.ple_dim + j * width ..][0..width], p);
++                if (s.ple_ids_dev) |pids_dev| if (w.ple_gpu) |pg| {
++                    const max_id = @as(usize, pg.shard_rows) * pg.shard_bufs.len;
++                    const ib = try s.ple_stages[s.ple_half].take(s.d, tokens.len * heads * 8);
++                    const id_u64: []u64 = @alignCast(std.mem.bytesAsSlice(u64, ib));
++                    var row_off: usize = 0;
++                    for (items) |seg| {
++                        @memset(tail, @intCast(s.c.ple_eos));
++                        const history = seg.state.history();
++                        const kept = @min(tail.len, history.len);
++                        @memcpy(tail[tail.len - kept ..], history[history.len - kept ..]);
++                        for (seg.tokens) |tok| {
++                            try w.policy.step(tail, tok, ids);
++                            for (ids, 0..) |id, j| {
++                                if (id >= max_id) return error.Qwen4LookupShape;
++                                id_u64[row_off * heads + j] = @intCast(id);
++                            }
++                            row_off += 1;
++                        }
++                    }
++                    try s.ple_stages[s.ple_half].copyTo(pids_dev, 0, s.stream);
++                    s.ple_half +%= 1;
++                };
++                if (s.ple_dev) |pdev| {
++                    const width = s.c.ple_dim / heads;
++                    const pb = try s.ple_stages[s.ple_half].take(s.d, tokens.len * s.c.ple_dim * 2);
++                    const p_u16: []u16 = @alignCast(std.mem.bytesAsSlice(u16, pb));
++                    var row_off: usize = 0;
++                    for (items) |seg| {
++                        @memset(tail, @intCast(s.c.ple_eos));
++                        const history = seg.state.history();
++                        const kept = @min(tail.len, history.len);
++                        @memcpy(tail[tail.len - kept ..], history[history.len - kept ..]);
++                        for (seg.tokens) |tok| {
++                            try w.policy.step(tail, tok, ids);
++                            for (ids, 0..) |id, j| {
++                                try model.weights.lookup(w.table, id, p_u16[row_off * s.c.ple_dim + j * width ..][0..width], p);
++                            }
++                            row_off += 1;
+                         }
+-                        row_off += 1;
+                     }
++                    try s.ple_stages[s.ple_half].copyTo(pdev, 0, s.stream);
++                    s.ple_half +%= 1;
+                 }
+-                try s.ple_stages[s.ple_half].copyTo(pdev, 0, s.stream);
+-                s.ple_half +%= 1;
+-            };
++            }
+             if (s.pos_dev) |posdev| {
+                 const posb = try s.pos_stages[s.pos_half].take(s.d, items.len * 16);
+                 @memset(posb, 0);
+@@ -130,7 +164,7 @@ pub fn State(comptime G: type) type {
+                 try s.pos_stages[s.pos_half].copyTo(posdev, 0, s.stream);
+                 s.pos_half +%= 1;
+             }
+-            return .{ .embed_dev = s.embed_dev, .ple_dev = s.ple_dev, .pos_dev = s.pos_dev };
++            return .{ .embed_dev = s.embed_dev, .ple_dev = s.ple_dev, .ple_ids_dev = s.ple_ids_dev, .pos_dev = s.pos_dev };
+         }
+         pub fn commitHostState(items: anytype, tokens: []const u32, layers: usize) !void {
+             var off: usize = 0;
+diff --git a/zig/src/families/qwen4/dense_fp8.zig b/zig/src/families/qwen4/dense_fp8.zig
+index a32d37180..243f10dc8 100644
+--- a/zig/src/families/qwen4/dense_fp8.zig
++++ b/zig/src/families/qwen4/dense_fp8.zig
+@@ -3,6 +3,7 @@ const std = @import("std");
+ const quant = @import("core").quant;
+ 
+ pub const Mode = enum(u32) { off = 0, full = 1, no_hc = 2 };
++pub const PleGpuMode = enum(u32) { off = 0, on = 1, auto = 2 };
+ pub const QmmfMode = enum { none, bf16, fp8g };
+ pub const Options = struct { bf16: bool = false, dense_fp8: Mode = .off, lmhead_fp8: bool = false, qmmf_safe: bool = true };
+ 
+diff --git a/zig/src/families/qwen4/device_weights.zig b/zig/src/families/qwen4/device_weights.zig
+index 586e41bf3..47107aa5f 100644
+--- a/zig/src/families/qwen4/device_weights.zig
++++ b/zig/src/families/qwen4/device_weights.zig
+@@ -25,6 +25,20 @@ pub fn Placed(comptime B: type) type {
+             params: wo.Params,
+             qmmf_mode: dense_fp8.QmmfMode = .none,
+         };
++        pub const PleGpu = struct {
++            shards: B.Buffer,
++            shard_bufs: []B.Buffer,
++            shard_rows: u32,
++            width: u32,
++            scale: f32,
++        };
++        const PleBuild = struct {
++            bufs: []B.Buffer,
++            ptrs: []u64,
++            shard_rows: u32,
++            width: u32,
++            seen: usize = 0,
++        };
+         a: std.mem.Allocator,
+         storage: std.heap.ArenaAllocator,
+         backend: *B,
+@@ -37,11 +51,17 @@ pub fn Placed(comptime B: type) type {
+         bytes: u64 = 0,
+         dry: bool = true,
+         qmmf: dense_fp8.Options = .{},
++        ple_gpu_on: bool = false,
++        ple_gpus: std.StringHashMapUnmanaged(PleGpu) = .empty,
++        ple_build: std.StringHashMapUnmanaged(PleBuild) = .empty,
+         pub fn measure(a: std.mem.Allocator, reader: *Reader, c: *const cfg.Config, problem: *cfg.Problem) !u64 {
+             return measureFor(a, reader, c, .{}, problem);
+         }
+         pub fn measureFor(a: std.mem.Allocator, reader: *Reader, c: *const cfg.Config, qmmf: dense_fp8.Options, problem: *cfg.Problem) !u64 {
+-            var out: Self = .{ .a = a, .storage = .init(a), .backend = undefined, .reader = reader, .c = c, .qmmf = qmmf };
++            return measureForPle(a, reader, c, qmmf, false, problem);
++        }
++        pub fn measureForPle(a: std.mem.Allocator, reader: *Reader, c: *const cfg.Config, qmmf: dense_fp8.Options, ple_gpu: bool, problem: *cfg.Problem) !u64 {
++            var out: Self = .{ .a = a, .storage = .init(a), .backend = undefined, .reader = reader, .c = c, .qmmf = qmmf, .ple_gpu_on = ple_gpu };
+             defer out.storage.deinit();
+             try out.addBytes(4);
+             try schema.walkLayout(c, reader.namespace, reader.stats.packed_ple, reader.stats.shared_expert, &out, problem);
+@@ -51,7 +71,10 @@ pub fn Placed(comptime B: type) type {
+             return openWithQmmf(a, backend, reader, c, budget, .{}, problem);
+         }
+         pub fn openWithQmmf(a: std.mem.Allocator, backend: *B, reader: *Reader, c: *const cfg.Config, budget: u64, qmmf: dense_fp8.Options, problem: *cfg.Problem) !Self {
+-            var out: Self = .{ .a = a, .storage = .init(a), .backend = backend, .reader = reader, .c = c, .qmmf = qmmf };
++            return openWithQmmfPle(a, backend, reader, c, budget, qmmf, false, problem);
++        }
++        pub fn openWithQmmfPle(a: std.mem.Allocator, backend: *B, reader: *Reader, c: *const cfg.Config, budget: u64, qmmf: dense_fp8.Options, ple_gpu: bool, problem: *cfg.Problem) !Self {
++            var out: Self = .{ .a = a, .storage = .init(a), .backend = backend, .reader = reader, .c = c, .qmmf = qmmf, .ple_gpu_on = ple_gpu };
+             errdefer out.drop();
+             // The whole path is counted before the first device allocation, including widened scalar vectors.
+             try out.addBytes(4);
+@@ -87,7 +110,70 @@ pub fn Placed(comptime B: type) type {
+             }
+             return self.put(t.bytes);
+         }
++        fn takePleFp8(self: *Self, name: []const u8, want: schema.Want) !void {
++            if (comptime !@hasDecl(B, "devicePtr")) return;
++            const marker = ".shard_";
++            const pos = std.mem.lastIndexOf(u8, name, marker) orelse return error.Qwen4MoeTableShardShape;
++            const tail = name[pos + marker.len ..];
++            if (!std.mem.endsWith(u8, tail, ".weight")) return error.Qwen4MoeTableShardShape;
++            const idx = try std.fmt.parseInt(usize, tail[0 .. tail.len - ".weight".len], 10);
++            if (idx >= self.c.ngram_parts) return error.Qwen4MoeTableShardShape;
++            const table = name[0..pos];
++            const srows = want.shape.dims[0];
++            const width = want.shape.dims[1];
++            if (self.dry) {
++                try self.addBytes(try std.math.mul(usize, srows, width));
++                if (idx == 0) try self.addBytes(try std.math.mul(usize, self.c.ngram_parts, 8));
++                return;
++            }
++            const t = try self.reader.get(name);
++            if (t.dtype != .f8_e4m3 or t.rank != 2 or t.shape[0] != srows or t.shape[1] != width or t.bytes.len != srows * width) {
++                return error.Qwen4MoeTableShardShape;
++            }
++            const mem = self.storage.allocator();
++            const gop = try self.ple_build.getOrPut(mem, try mem.dupe(u8, table));
++            if (!gop.found_existing) {
++                gop.value_ptr.* = .{
++                    .bufs = try mem.alloc(B.Buffer, self.c.ngram_parts),
++                    .ptrs = try mem.alloc(u64, self.c.ngram_parts),
++                    .shard_rows = @intCast(srows),
++                    .width = @intCast(width),
++                };
++            }
++            if (gop.value_ptr.shard_rows != srows or gop.value_ptr.width != width) return error.Qwen4MoeTableShardShape;
++            const buf = try self.put(t.bytes);
++            gop.value_ptr.bufs[idx] = buf;
++            gop.value_ptr.ptrs[idx] = B.devicePtr(buf);
++            gop.value_ptr.seen += 1;
++        }
++        fn finishPleFp8(self: *Self, name: []const u8) !void {
++            if (comptime !@hasDecl(B, "devicePtr")) return;
++            const suffix = ".weight_scale";
++            if (!std.mem.endsWith(u8, name, suffix)) return error.Qwen4ScaleStorage;
++            const table = name[0 .. name.len - suffix.len];
++            if (self.dry) return;
++            const pb = self.ple_build.get(table) orelse return error.Qwen4MoeTableShardShape;
++            if (pb.seen != self.c.ngram_parts) return error.Qwen4MoeTableShardShape;
++            const t = try self.reader.get(name);
++            const s = scalar(t, 0);
++            if (!std.math.isFinite(s) or s <= 0) return error.Qwen4ScaleStorage;
++            const shards_buf = try self.put(std.mem.sliceAsBytes(pb.ptrs));
++            const mem = self.storage.allocator();
++            try self.ple_gpus.put(mem, try mem.dupe(u8, table), .{
++                .shards = shards_buf,
++                .shard_bufs = pb.bufs,
++                .shard_rows = pb.shard_rows,
++                .width = pb.width,
++                .scale = s,
++            });
++        }
+         pub fn take(self: *Self, name: []const u8, want: schema.Want) !void {
++            if (want.role == .fp8_table and self.ple_gpu_on and self.reader.stats.packed_ple == .scaled_fp8) {
++                if (comptime @hasDecl(B, "devicePtr")) return self.takePleFp8(name, want);
++            }
++            if (want.role == .table_scale and self.ple_gpu_on and self.reader.stats.packed_ple == .scaled_fp8) {
++                if (comptime @hasDecl(B, "devicePtr")) return self.finishPleFp8(name);
++            }
+             if (want.role == .integer_vector or want.role == .fp8_table or want.role == .bf16_table or want.role == .table_scale) return;
+             if (want.role == .embedding and !(self.c.tie_embeddings and std.mem.endsWith(u8, name, "embed_tokens"))) return;
+             const mem = self.storage.allocator();
+diff --git a/zig/src/families/qwen4/engine.zig b/zig/src/families/qwen4/engine.zig
+index 97d78ff9d..0603c58d0 100644
+--- a/zig/src/families/qwen4/engine.zig
++++ b/zig/src/families/qwen4/engine.zig
+@@ -66,18 +66,31 @@ pub fn Engine(comptime G: type) type {
+             } else null;
+             e.reader = try @import("reader.zig").Reader.openLayout(a, io, dir, &e.c, if (use_tfp6) .tfp6 else .safetensors, p);
+             e.stage = .reader;
+-            const bytes = try Placed.measureFor(a, &e.reader, &e.c, o.qmmf, p);
++            var use_ple_gpu = (o.ple_gpu != .off) and (e.reader.stats.packed_ple == .scaled_fp8) and comptime (@hasDecl(B, "devicePtr") and @hasDecl(G, "pleGather"));
+             const fp8_expert_bytes: ?usize = if (use_fp8) blk: {
+                 if (!@hasDecl(G, "fp8Bytes")) return error.Qwen4RoutedLayer;
+                 break :blk try G.fp8Bytes(&e.c, try admission.maxBatchRows(o));
+             } else null;
+             const expert_bytes = packed_expert_bytes orelse fp8_expert_bytes orelse try @import("moe_quant.zig").bytes(a, io, dir, &e.c, p);
++            const bytes = try Placed.measureForPle(a, &e.reader, &e.c, o.qmmf, use_ple_gpu, p);
+             const total = try std.math.add(usize, bytes, expert_bytes);
+-            e.plan = if (@hasDecl(G, "planFor"))
+-                try G.planFor(b, &e.c, total, o, p)
++            e.plan = (if (@hasDecl(G, "planFor"))
++                G.planFor(b, &e.c, total, o, p)
+             else
+-                try admission.Plan.make(&e.c, G.kind, total, o, p);
+-            e.weights = try Placed.openWithQmmf(a, b, &e.reader, &e.c, e.plan.weights, o.qmmf, p);
++                admission.Plan.make(&e.c, G.kind, total, o, p)) catch |err| blk: {
++                if (err == error.Qwen4PathDoesNotFit and o.ple_gpu == .auto and use_ple_gpu) {
++                    if (!@import("builtin").is_test) std.log.warn("qwen4: TF_QWEN4_PLE_GPU=auto falling back to CPU PLE (budget exceeded)", .{});
++                    use_ple_gpu = false;
++                    const fb_bytes = try Placed.measureForPle(a, &e.reader, &e.c, o.qmmf, false, p);
++                    const fb_total = try std.math.add(usize, fb_bytes, expert_bytes);
++                    break :blk if (@hasDecl(G, "planFor"))
++                        try G.planFor(b, &e.c, fb_total, o, p)
++                    else
++                        try admission.Plan.make(&e.c, G.kind, fb_total, o, p);
++                }
++                return err;
++            };
++            e.weights = try Placed.openWithQmmfPle(a, b, &e.reader, &e.c, e.plan.weights, o.qmmf, use_ple_gpu, p);
+             e.stage = .weights;
+             e.model = try Model.init(a, &e.weights, p);
+             e.stage = .model;
+@@ -94,7 +107,12 @@ pub fn Engine(comptime G: type) type {
+                     try e.gpu.loadExperts(a, io, dir, e.plan.rows, p);
+                 } else return error.Qwen4RoutedLayer;
+             }
+-            if (G.kind == .cuda) @import("load_cache.zig").release(&e.reader.checkpoint, &e.model);
++            if (G.kind == .cuda) {
++                @import("load_cache.zig").releaseMode(&e.reader.checkpoint, &e.model, !e.weights.ple_gpu_on);
++                if (!@import("builtin").is_test and e.weights.ple_gpu_on) {
++                    std.log.info("qwen4: TF_QWEN4_PLE_GPU=1 (GPU-direct F8_E4M3 PLE gather active, PLE mmaps closed)", .{});
++                }
++            }
+             // A backend may round an allocation up to its word (Vulkan: 4 bytes); the budget allows that, nothing more.
+             e.scratch = try Scratch.open(b, e.plan.scratch, std.mem.alignForward(u64, e.plan.scratch, 16));
+             e.stage = .scratch;
+diff --git a/zig/src/families/qwen4/gpu_ops.zig b/zig/src/families/qwen4/gpu_ops.zig
+index 0c5d14631..a5cf1578b 100644
+--- a/zig/src/families/qwen4/gpu_ops.zig
++++ b/zig/src/families/qwen4/gpu_ops.zig
+@@ -27,7 +27,7 @@ pub fn Ops(comptime G: type) type {
+         head_last_only: bool = false,
+         prestaged: ?Prestaged = null,
+         pending_wb: ?PendingWb = null,
+-        pub const Prestaged = struct { embed_dev: B.Buffer, ple_dev: ?B.Buffer = null, pos_dev: ?B.Buffer = null };
++        pub const Prestaged = struct { embed_dev: B.Buffer, ple_dev: ?B.Buffer = null, ple_ids_dev: ?B.Buffer = null, pos_dev: ?B.Buffer = null };
+         const PendingWb = struct { h: Tensor, branch: Tensor, inj: Tensor };
+         fn note(o: *Self, layer: ?usize, scope: []const u8, node: []const u8, x: Tensor) !void {
+             const sink = o.trace orelse return;
+@@ -297,9 +297,19 @@ pub fn Ops(comptime G: type) type {
+             const w = o.model.layers[layer].ple orelse return error.Qwen4PleMissing;
+             try o.at(.ple);
+             const c = o.model.c;
+-            const embedding = if (o.prestaged != null and o.prestaged.?.ple_dev != null)
++            const heads = (c.ngram - 1) * c.ngram_heads;
++            const width = c.ple_dim / heads;
++            const embedding = if (o.prestaged != null and o.prestaged.?.ple_ids_dev != null and comptime @hasDecl(G, "pleGather")) blk: {
++                const emb = try o.take(tokens.len, c.ple_dim);
++                try o.gpu.pleGather(w, o.prestaged.?.ple_ids_dev.?, 0, tokens.len * heads * 8, emb, tokens.len, heads, width);
++                break :blk emb;
++            } else if (o.prestaged != null and o.prestaged.?.ple_dev != null)
+                 Tensor{ .buffer = o.prestaged.?.ple_dev.?, .offset = 0, .rows = tokens.len, .width = c.ple_dim, .kind = .bf16 }
+-            else blk: {
++            else if (w.ple_gpu != null and comptime @hasDecl(G, "pleGather")) blk: {
++                const emb = try o.take(tokens.len, c.ple_dim);
++                try o.lexicalGather(w, state, tokens, emb, heads, width);
++                break :blk emb;
++            } else blk: {
+                 const emb = try o.take(tokens.len, c.ple_dim);
+                 if (@hasDecl(@TypeOf(state.*), "segments")) {
+                     var off: usize = 0;
+@@ -333,6 +343,53 @@ pub fn Ops(comptime G: type) type {
+             try o.note(layer, "ple", "residual", h);
+             return h;
+         }
++        fn lexicalGather(o: *Self, w: Model.Ple, state: anytype, tokens: []const u32, embedding: Tensor, heads: usize, width: usize) !void {
++            const c = o.model.c;
++            const pg = w.ple_gpu orelse return error.Qwen4PleMissing;
++            const max_id = @as(usize, pg.shard_rows) * pg.shard_bufs.len;
++            const ids = try o.host.alloc(usize, heads);
++            defer o.host.free(ids);
++            const tail = try o.host.alloc(u32, c.ngram - 1);
++            defer o.host.free(tail);
++            const host_ids = try o.host.alloc(u64, tokens.len * heads);
++            defer o.host.free(host_ids);
++            var row_off: usize = 0;
++            if (@hasDecl(@TypeOf(state.*), "segments")) {
++                for (state.segments()) |seg| {
++                    @memset(tail, @intCast(c.ple_eos));
++                    const history = seg.state.history();
++                    const kept = @min(tail.len, history.len);
++                    @memcpy(tail[tail.len - kept ..], history[history.len - kept ..]);
++                    for (seg.tokens) |tok| {
++                        try w.policy.step(tail, tok, ids);
++                        for (ids, 0..) |id, j| {
++                            if (id >= max_id) return error.Qwen4LookupShape;
++                            host_ids[row_off * heads + j] = @intCast(id);
++                        }
++                        row_off += 1;
++                    }
++                }
++            } else {
++                @memset(tail, @intCast(c.ple_eos));
++                const history = state.history();
++                const kept = @min(tail.len, history.len);
++                @memcpy(tail[tail.len - kept ..], history[history.len - kept ..]);
++                for (tokens) |tok| {
++                    try w.policy.step(tail, tok, ids);
++                    for (ids, 0..) |id, j| {
++                        if (id >= max_id) return error.Qwen4LookupShape;
++                        host_ids[row_off * heads + j] = @intCast(id);
++                    }
++                    row_off += 1;
++                }
++            }
++            const id_bytes = tokens.len * heads * 8;
++            const mark = o.scratch.used;
++            defer o.scratch.rewind(mark) catch {};
++            const id_ten = try o.scratch.take(1, (id_bytes + 3) / 4, .f32);
++            try o.scratch.backend.write(id_ten.buffer, id_ten.offset, std.mem.sliceAsBytes(host_ids));
++            try o.gpu.pleGather(w, id_ten.buffer, id_ten.offset, id_bytes, embedding, tokens.len, heads, width);
++        }
+         fn lexicalRows(o: *Self, w: Model.Ple, history: []const u32, tokens: []const u32, embedding: Tensor, offset: usize) !void {
+             const c = o.model.c;
+             const heads = (c.ngram - 1) * c.ngram_heads;
+diff --git a/zig/src/families/qwen4/load_cache.zig b/zig/src/families/qwen4/load_cache.zig
+index 340947eb9..e537a4296 100644
+--- a/zig/src/families/qwen4/load_cache.zig
++++ b/zig/src/families/qwen4/load_cache.zig
+@@ -3,20 +3,23 @@ const std = @import("std");
+ fn under(name: []const u8, table: []const u8) bool {
+     return name.len > table.len and name[table.len] == '.' and std.mem.startsWith(u8, name, table);
+ }
+-fn live(file: anytype, model: anytype) bool {
++fn live(file: anytype, model: anytype, keep_ple: bool) bool {
+     for (file.names.keys()) |name| {
+         if (under(name, model.embedding)) return true;
+-        for (model.layers) |layer| if (layer.ple) |ple| {
++        if (keep_ple) for (model.layers) |layer| if (layer.ple) |ple| {
+             if (under(name, ple.table)) return true;
+         };
+     }
+     return false;
+ }
+ pub fn release(ck: anytype, model: anytype) void {
++    releaseMode(ck, model, true);
++}
++pub fn releaseMode(ck: anytype, model: anytype, keep_ple: bool) void {
+     files: for (ck.files.items) |*file| {
+-        if (live(file, model)) continue;
++        if (live(file, model, keep_ple)) continue;
+         const id = file.file.stat(ck.io) catch continue;
+-        for (ck.files.items) |*held| if (live(held, model)) {
++        for (ck.files.items) |*held| if (live(held, model, keep_ple)) {
+             const other = held.file.stat(ck.io) catch continue :files;
+             if (id.inode == other.inode) continue :files;
+         };
+@@ -61,4 +64,9 @@ test "Qwen4 cache: load-only files leave after reads, runtime lookup companions
+     files[1].file.id = null;
+     release(&ck, &model);
+     for (files) |f| try std.testing.expect(!f.released);
++    files[1].file.id = 2;
++    releaseMode(&ck, &model, false);
++    try std.testing.expect(files[2].released);
++    try std.testing.expect(!files[1].released);
++    try std.testing.expect(!files[3].released);
+ }
+diff --git a/zig/src/families/qwen4/model.zig b/zig/src/families/qwen4/model.zig
+index 3cffa367a..abf7ae34a 100644
+--- a/zig/src/families/qwen4/model.zig
++++ b/zig/src/families/qwen4/model.zig
+@@ -12,7 +12,7 @@ pub fn Model(comptime B: type) type {
+         pub const Dense = struct { gate: Matrix, up: Matrix, down: Matrix };
+         pub const Linear = struct { qkv: Matrix, z: Matrix, a: Matrix, b: Matrix, out: Matrix, conv: B.Buffer, conv_bf16: bool, alog: B.Buffer, dt: B.Buffer, norm: Norm };
+         pub const Indexed = struct { q: Matrix, k: Matrix, v: Matrix, out: Matrix, index: Matrix, qn: Norm, kn: Norm, iqn: Norm, ikn: Norm };
+-        pub const Ple = struct { key: Matrix, value: Matrix, key_norm: Norm, query_norm: Norm, conv_norm: Norm, conv: B.Buffer, table: []const u8, policy: ngram.View };
++        pub const Ple = struct { key: Matrix, value: Matrix, key_norm: Norm, query_norm: Norm, conv_norm: Norm, conv: B.Buffer, table: []const u8, policy: ngram.View, ple_gpu: ?Weights.PleGpu = null };
+         pub const Layer = struct { attention: Hc, mlp: Hc, dense: ?Dense, router: ?Matrix = null, shared_router: ?Matrix = null, mixer: union(enum) { linear: Linear, indexed: Indexed }, ple: ?Ple };
+         storage: std.heap.ArenaAllocator,
+         weights: *Weights,
+@@ -127,6 +127,7 @@ pub fn Model(comptime B: type) type {
+                 const c = l.w.c;
+                 const stem = try l.join(layer, "ple");
+                 const policy = try ngram.Policy.init(l.a, c.ngram, c.ngram_heads, c.vocab, c.ple_eos, c.ngram_vocab, c.seed, ordinal);
++                const table_name = try l.join(stem, "ple_embedding.ngram_embedding");
+                 return .{
+                     .key = try l.matrix(stem, "key_proj", c.wide(), c.ple_dim),
+                     .value = try l.matrix(stem, "value_proj", c.hidden, c.ple_dim),
+@@ -134,8 +135,9 @@ pub fn Model(comptime B: type) type {
+                     .query_norm = try l.norm(stem, "norm_query.weight", true),
+                     .conv_norm = try l.norm(stem, "norm_conv.weight", true),
+                     .conv = try l.vector(stem, "conv1d.weight"),
+-                    .table = try l.join(stem, "ple_embedding.ngram_embedding"),
++                    .table = table_name,
+                     .policy = policy.view(),
++                    .ple_gpu = l.w.ple_gpus.get(table_name),
+                 };
+             }
+         };
+diff --git a/zig/src/families/qwen4/native_admission.zig b/zig/src/families/qwen4/native_admission.zig
+index af4cc4e44..00e4d679c 100644
+--- a/zig/src/families/qwen4/native_admission.zig
++++ b/zig/src/families/qwen4/native_admission.zig
+@@ -28,7 +28,7 @@ pub fn check(c: *const cfg.Config, backend: Backend, p: *cfg.Problem) !qsa.Geome
+     return g;
+ }
+ pub const max_prefill_rows: usize = 4096;
+-pub const Options = struct { capacity: usize, window: usize = 16, prefill_rows: ?usize = null, streams: usize = 1, budget: u64, config_digest: ?[32]u8 = null, qmmf: @import("dense_fp8.zig").Options = .{} };
++pub const Options = struct { capacity: usize, window: usize = 16, prefill_rows: ?usize = null, streams: usize = 1, budget: u64, config_digest: ?[32]u8 = null, qmmf: @import("dense_fp8.zig").Options = .{}, ple_gpu: @import("dense_fp8.zig").PleGpuMode = .off };
+ pub fn effectivePrefillRows(o: Options) usize {
+     return o.prefill_rows orelse o.window;
+ }
+diff --git a/zig/src/families/qwen4/native_host.zig b/zig/src/families/qwen4/native_host.zig
+index 92e7afa20..c6b140c95 100644
+--- a/zig/src/families/qwen4/native_host.zig
++++ b/zig/src/families/qwen4/native_host.zig
+@@ -110,7 +110,8 @@ pub fn Host(comptime P: type, comptime Api: type, comptime L: type) type {
+                 }
+                 const prefill_rows = if (@hasDecl(P, "prefillRows")) platform.prefillRows(cap) else 16;
+                 const qmmf = if (@hasDecl(P, "qmmfOptions")) platform.qmmfOptions() else @import("dense_fp8.zig").Options{ .bf16 = if (@hasDecl(P, "qmmfBf16")) platform.qmmfBf16() else false };
+-                const options: @import("native_admission.zig").Options = .{ .capacity = cap, .window = 16, .prefill_rows = prefill_rows, .streams = streams, .budget = room - cache - draw, .config_digest = digest, .qmmf = qmmf };
++                const ple_gpu = if (@hasDecl(P, "pleGpuMode")) platform.pleGpuMode() else @import("dense_fp8.zig").PleGpuMode.off;
++                const options: @import("native_admission.zig").Options = .{ .capacity = cap, .window = 16, .prefill_rows = prefill_rows, .streams = streams, .budget = room - cache - draw, .config_digest = digest, .qmmf = qmmf, .ple_gpu = ple_gpu };
+                 h.e = E.open(a, io, o.dir, &platform.storage, options, p, platform.loader()) catch |err| {
+                     if (err == error.Qwen4PathDoesNotFit and !o.lanes_fixed) continue;
+                     return err;
+diff --git a/zig/src/native/qwen4_cuda.zig b/zig/src/native/qwen4_cuda.zig
+index 9fabba7fb..fa56d54d0 100644
+--- a/zig/src/native/qwen4_cuda.zig
++++ b/zig/src/native/qwen4_cuda.zig
+@@ -23,6 +23,7 @@ const P = struct {
+     gdn_wy_on: bool = true,
+     gdn_wy_tile: u32 = 0,
+     prefill_rows: usize = 2048,
++    ple_gpu: F.dense_fp8.PleGpuMode = .off,
+     pub fn open(a: std.mem.Allocator, _: std.Io, o: Api.Open) !*Self {
+         const p = try a.create(Self);
+         errdefer a.destroy(p);
+@@ -48,6 +49,9 @@ const P = struct {
+         if (wy_tile != 0 and wy_tile != 32 and wy_tile != 64) return error.InvalidEnvironment;
+         p.gdn_wy_tile = wy_tile;
+         p.prefill_rows = try env.read(usize, "TF_QWEN4_PREFILL_ROWS", 2048);
++        const pg = try env.read(u32, "TF_QWEN4_PLE_GPU", 2);
++        const sms = try p.context.attribute(.multiprocessor_count);
++        p.ple_gpu = if (pg == 0) .off else if (pg == 1) .on else if (pg == 2) (if (sms < 96) .auto else .off) else return error.InvalidEnvironment;
+         p.storage = .{ .driver = &p.driver, .context = &p.context, .stream = stream, .qmmf_bf16 = p.qmmf_on };
+         return p;
+     }
+@@ -71,6 +75,9 @@ const P = struct {
+     pub fn qmmfOptions(p: *const Self) F.dense_fp8.Options {
+         return .{ .bf16 = p.qmmf_on, .dense_fp8 = p.dense_fp8, .lmhead_fp8 = p.lmhead_fp8, .qmmf_safe = p.qmmf_safe };
+     }
++    pub fn pleGpuMode(p: *const Self) F.dense_fp8.PleGpuMode {
++        return p.ple_gpu;
++    }
+     const Loader = struct {
+         qmmf_on: bool,
+         qmmf_pin_sk1: bool,
+diff --git a/zig/src/platform/environment_safe_rules.zig b/zig/src/platform/environment_safe_rules.zig
+index 41415aec7..570010eed 100644
+--- a/zig/src/platform/environment_safe_rules.zig
++++ b/zig/src/platform/environment_safe_rules.zig
+@@ -50,4 +50,5 @@ pub const rules = [_]Rule{
+     .{ .name = "TF_QWEN4_COPY_MIN_MATCH", .scope = .cuda, .kind = .u32, .min = 2, .max = 32, .forms = "minimum prefix token match length for copy drafting, 2 through 32 (default 6)" },
+     .{ .name = "TF_QWEN4_FIRST_COPY_ROWS", .scope = .cuda, .kind = .u32, .min = 1, .max = 16, .forms = "lone-stream first copy verify window width, 1 through 16 (default 8)" },
+     .{ .name = "TF_QWEN4_FILL_LANES", .scope = .cuda, .kind = .u32, .max = 16, .forms = "maximum suffix-match fill lanes per window, 0 through 16 (default 0)" },
++    .{ .name = "TF_QWEN4_PLE_GPU", .scope = .cuda, .kind = .u32, .max = 2, .forms = "0, 1, or 2 (default 2: auto-enabled on sms < 96 when memory fits; 0 disables; 1 forces on)" },
+ };
+diff --git a/zig/src/platform/environment_valid_cases.zig b/zig/src/platform/environment_valid_cases.zig
+index 552610c56..d32d37557 100644
+--- a/zig/src/platform/environment_valid_cases.zig
++++ b/zig/src/platform/environment_valid_cases.zig
+@@ -524,6 +524,9 @@ pub const valid = [_]Case{
+     .{ .name = "TF_QWEN4_FIRST_COPY_ROWS", .raw = "16", .n = 16 },
+     .{ .name = "TF_QWEN4_FILL_LANES", .raw = "0", .n = 0 },
+     .{ .name = "TF_QWEN4_FILL_LANES", .raw = "16", .n = 16 },
++    .{ .name = "TF_QWEN4_PLE_GPU", .raw = "0", .n = 0 },
++    .{ .name = "TF_QWEN4_PLE_GPU", .raw = "1", .n = 1 },
++    .{ .name = "TF_QWEN4_PLE_GPU", .raw = "2", .n = 2 },
+ } ++ @import("environment_inkling2_valid.zig").cases(Case);
+ 
+ /// Flash Next defaults by backend and applegpu_gN generation; registered 0/1 values override every case.
+-- 
+2.43.0
+

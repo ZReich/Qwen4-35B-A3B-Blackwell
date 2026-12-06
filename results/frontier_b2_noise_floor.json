@@ -1,0 +1,135 @@
+{
+  "schema": "frontier_b2_noise_floor_v1",
+  "chip": "RTX PRO 6000 Blackwell Max-Q (sm_120)",
+  "engine": "exllamav3 Qwen4ExpModel (packed_fp16_source)",
+  "load_s": 8.2,
+  "single_eval_s": 44.0,
+  "oracle_baseline": {
+    "ppl_40chunk": 6.14223,
+    "kld_40chunk": 0.0,
+    "eta_0": 0.0,
+    "kld_net": 0.0,
+    "stt_40chunk_pct": 100.0,
+    "thin_margin_stt_pct": 100.0,
+    "ppl_120mc": 1.70664,
+    "kld_120mc": 0.0,
+    "kld_net_120mc": 0.0,
+    "stt_120mc_pct": 100.0,
+    "needle_kl": 0.0,
+    "mcnemar_tok": {
+      "n_10": 0,
+      "n_01": 0,
+      "n_cc": 0,
+      "n_ww": 0,
+      "total": 0,
+      "exact_p": 1.0
+    },
+    "mcnemar_item_120": {
+      "n_10": 0,
+      "n_01": 0,
+      "n_cc": 0,
+      "n_ww": 0,
+      "total": 120,
+      "exact_p": 1.0
+    },
+    "router_qsa": {}
+  },
+  "noise_b1_vs_b8": {
+    "ppl_40chunk": 6.13949,
+    "kld_40chunk": 0.0071,
+    "eta_0": 0.0,
+    "kld_net": 0.0071,
+    "stt_40chunk_pct": 97.187,
+    "thin_margin_stt_pct": 86.079,
+    "ppl_120mc": 1.70664,
+    "kld_120mc": 0.0,
+    "kld_net_120mc": 0.0,
+    "stt_120mc_pct": 100.0,
+    "needle_kl": 0.0,
+    "mcnemar_tok": {
+      "n_10": 0,
+      "n_01": 0,
+      "n_cc": 2770,
+      "n_ww": 487,
+      "total": 3257,
+      "exact_p": 1.0
+    },
+    "mcnemar_item_120": {
+      "n_10": 0,
+      "n_01": 0,
+      "n_cc": 1,
+      "n_ww": 119,
+      "total": 120,
+      "exact_p": 1.0
+    },
+    "router_qsa": {
+      "mean_router_kl": 0.0,
+      "mean_top8_jaccard": 1.0,
+      "min_top8_jaccard": 1.0,
+      "l39_top8_jaccard": 1.0,
+      "flagged_lt_095_count": 0,
+      "qsa_mean_512block_jaccard": 1.0
+    }
+  },
+  "noise_gr_mix_tiled0_vs_1": {
+    "ppl_40chunk": 6.14223,
+    "kld_40chunk": 0.0,
+    "eta_0": 0.0,
+    "kld_net": 0.0,
+    "stt_40chunk_pct": 100.0,
+    "thin_margin_stt_pct": 100.0,
+    "ppl_120mc": 1.70664,
+    "kld_120mc": 0.0,
+    "kld_net_120mc": 0.0,
+    "stt_120mc_pct": 100.0,
+    "needle_kl": 0.0,
+    "mcnemar_tok": {
+      "n_10": 0,
+      "n_01": 0,
+      "n_cc": 2770,
+      "n_ww": 487,
+      "total": 3257,
+      "exact_p": 1.0
+    },
+    "mcnemar_item_120": {
+      "n_10": 0,
+      "n_01": 0,
+      "n_cc": 1,
+      "n_ww": 119,
+      "total": 120,
+      "exact_p": 1.0
+    },
+    "router_qsa": {
+      "mean_router_kl": 0.0,
+      "mean_top8_jaccard": 1.0,
+      "min_top8_jaccard": 1.0,
+      "l39_top8_jaccard": 1.0,
+      "flagged_lt_095_count": 0,
+      "qsa_mean_512block_jaccard": 1.0
+    }
+  },
+  "gdn_state_baseline_512_32k": {
+    "bf16": {
+      "rel_err_512": 0.024237,
+      "rel_err_32k": 0.418191,
+      "drift_ratio_32k_over_512": 17.25
+    },
+    "int8": {
+      "rel_err_512": 0.128194,
+      "rel_err_32k": 3.009848,
+      "drift_ratio_32k_over_512": 23.48
+    }
+  },
+  "eta_0_b1_vs_b8": 0.0071,
+  "eta_0_kernel_toggle": 0.0,
+  "eta_0_selected": 0.0071,
+  "gpu_telemetry": {
+    "gpu_idx": 1,
+    "power_w": 166.44,
+    "power_limit_w": 300.0,
+    "vram_used_mib": 49048.0,
+    "sm_mhz": 2325,
+    "temp_c": 74
+  },
+  "elapsed_s": 151.7
+}

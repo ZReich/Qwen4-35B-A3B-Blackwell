@@ -1,0 +1,963 @@
+From 1ad279f8df3f7b64945ff61170227fc054343f35 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 05:51:46 +0000
+Subject: [PATCH 3/6] flashnext(fn-1/stack2): JSON-DUAL-SAM16 + DIFF-MIRROR
+ copy proposers + FR-B2-39 256K Hot-PLE Cache
+
+Agentic Copy GEO_ALL 291.8->341.0 tok/s (+16.9%), GEO_RAW=417.7, GEO_JSON=278.3;
+PLAIN_C1 121.8->123.5, PF32k 12,115.6->12,592.9 tok/s; 0/4 EXACT_SMOKE flips; Canary 13/13 (P02=212).
+
+Attribution:
+- ashhart/TensorFold (Apache-2.0/MIT)
+- devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (Apache-2.0, adapted from MiaAI-Lab)
+- RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b2187)
+Co-authored-by: Zach Reichert <ZReich@users.noreply.github.com>
+---
+ docs/environment-names.md                     |   4 +
+ zig/src/families/flashnext/cuda_lanes.zig     |  12 +-
+ .../families/flashnext/cuda_lanes_load.zig    |  17 +
+ zig/src/families/flashnext/cuda_ple.zig       |  40 +--
+ zig/src/families/flashnext/cuda_ple_cache.zig |  67 ++++
+ .../families/flashnext/cuda_ple_gather.zig    |  12 +-
+ .../families/flashnext/cuda_ple_hash_test.zig |  27 ++
+ zig/src/families/flashnext/diff_mirror.zig    | 154 +++++++++
+ zig/src/families/flashnext/json_copy.zig      | 306 ++++++++++++++++++
+ zig/src/native/cuda.zig                       |  14 +-
+ zig/src/native/cuda_open_tests.zig            |  12 +
+ zig/src/native/cuda_startup_phase.zig         |   3 +
+ zig/src/platform/environment.zig              |   4 +
+ 13 files changed, 634 insertions(+), 38 deletions(-)
+ create mode 100644 zig/src/families/flashnext/cuda_ple_cache.zig
+ create mode 100644 zig/src/families/flashnext/cuda_ple_hash_test.zig
+ create mode 100644 zig/src/families/flashnext/diff_mirror.zig
+ create mode 100644 zig/src/families/flashnext/json_copy.zig
+ create mode 100644 zig/src/native/cuda_open_tests.zig
+
+diff --git a/docs/environment-names.md b/docs/environment-names.md
+index 3c141fea9b..1a4178d99d 100644
+--- a/docs/environment-names.md
++++ b/docs/environment-names.md
+@@ -528,12 +528,14 @@ reports the setting's own value, does not count as logging.
+ | `TF_FLASHNEXT_CHUNK` | release, tool, test | other |
+ | `TF_FLASHNEXT_CHUNK_SOLO` | release, tool, test | other |
+ | `TF_FLASHNEXT_CONFIDENCE` | release, tool, test | other |
++| `TF_FLASHNEXT_COPY_DRAFTS` | release, tool, test | other |
+ | `TF_FLASHNEXT_DECODE_GRAPH` | release, tool, test | other |
+ | `TF_FLASHNEXT_DEPTH_LOG` | release, tool, test | logs |
+ | `TF_FLASHNEXT_DFLASH2_LOG` | release, tool, test | logs |
+ | `TF_FLASHNEXT_DFLASH2_PROF` | release, tool, test | logs |
+ | `TF_FLASHNEXT_DFLASH2_TAP` | release, tool, test | other |
+ | `TF_FLASHNEXT_DFLASH_GRAPH` | release, tool, test | other |
++| `TF_FLASHNEXT_DIFF_MIRROR` | release, tool, test | other |
+ | `TF_FLASHNEXT_DRAFTS` | release, tool, test | other |
+ | `TF_FLASHNEXT_DRAFTS_GREEDY` | release, tool, test | other |
+ | `TF_FLASHNEXT_DRAFT_BETA` | release, tool, test | other |
+@@ -556,6 +558,7 @@ reports the setting's own value, does not count as logging.
+ | `TF_FLASHNEXT_GROUPED_ROWS` | release, tool, test | other |
+ | `TF_FLASHNEXT_HC_FUSE` | release, tool, test | other |
+ | `TF_FLASHNEXT_HEAD_KV` | release, tool, test | other |
++| `TF_FLASHNEXT_JSON_COPY` | release, tool, test | other |
+ | `TF_FLASHNEXT_KEEP_INPASS` | release, tool, test | other |
+ | `TF_FLASHNEXT_KEEP_LATE` | release, tool, test | other |
+ | `TF_FLASHNEXT_KV_PAGES` | release, tool, test | other |
+@@ -565,6 +568,7 @@ reports the setting's own value, does not count as logging.
+ | `TF_FLASHNEXT_LOAD_THREADS` | release, tool, test | other |
+ | `TF_FLASHNEXT_LOGITS` | release, tool, test | writes-content |
+ | `TF_FLASHNEXT_OWNED` | release, tool, test | other |
++| `TF_FLASHNEXT_PLE_CACHE` | release, tool, test | other |
+ | `TF_FLASHNEXT_PLE_IO` | release, tool, test | other |
+ | `TF_FLASHNEXT_PREFILL_MTP_LEAN` | release, tool, test | other |
+ | `TF_FLASHNEXT_PROFILE` | release, tool, test | logs |
+diff --git a/zig/src/families/flashnext/cuda_lanes.zig b/zig/src/families/flashnext/cuda_lanes.zig
+index 514d94d170..01761811f9 100644
+--- a/zig/src/families/flashnext/cuda_lanes.zig
++++ b/zig/src/families/flashnext/cuda_lanes.zig
+@@ -11,6 +11,7 @@ const snap = @import("cuda_snap.zig");
+ const ranks = @import("cuda_rank_engine.zig");
+ const dflash = @import("cuda_dflash.zig");
+ const dflash_draw = @import("cuda_dflash_draw.zig");
++const json_copy = @import("json_copy.zig");
+ const Glue = @import("cuda_glue.zig").Glue;
+ const living = @import("living");
+ const slide_mod = @import("cuda_slide.zig");
+@@ -68,6 +69,7 @@ pub fn Namespace(comptime Tri: type) type {
+             return mtp.headFormat(self.engine.kv, cap, window, self.head.?.ids.len, self.engine.chunk, self.engine.heads);
+         }
+         pub const takes_drafter = true;
++        pub const Proposers = @import("cuda_lanes_load.zig").Proposers;
+         pub const Options = struct { vision: ?@import("cuda_images.zig").Limits = null, context: usize, drafts: bool, segments: usize = 1, slide: bool = false, tp: usize = 1, rank: usize = 0, master: ?[]const u8 = null, master_port: u16 = 29551, one_stream: bool = false, kv8: bool = false, drafter: ?[]const u8 = null, drafter_bits: u8 = 4 };
+         /// Living Weights' learner (--slide): lessons put neurons in each layer's pocket beside its shared expert.
+         pub const slide = slide_mod.Slide(Tri);
+@@ -103,6 +105,7 @@ pub fn Namespace(comptime Tri: type) type {
+             /// TF_FLASHNEXT_KV_PAGES: the streams beside the first take pages of one pool (null: their own caches).
+             layout: ?@import("core").kv_pool.Layout = null,
+             draft_kind: ?[]const u8 = null,
++            proposers: ?Proposers = null,
+         };
+         /// Device bytes of the checkpoint: the n-gram tables stay mapped, the MTP head counts; 0 if unread.
+         pub fn deviceWeightBytes(gpa: std.mem.Allocator, io: std.Io, dir: []const u8) u64 {
+@@ -189,6 +192,7 @@ pub fn Namespace(comptime Tri: type) type {
+             /// --slide: the pocket's layout, from config.json at load.
+             lay: living.Layout = undefined,
+             kv: kvl.State = .{},
++            json_ctx: ?*json_copy.Context = null,
+ 
+             pub fn tri(self: *Cuda) Tri {
+                 return .{ .set = if (self.set) |*x| x else null, .own = &self.glue, .s = self.stream };
+@@ -251,10 +255,15 @@ pub fn Namespace(comptime Tri: type) type {
+                 const mtp_on = self.head != null;
+                 const df_on = self.dflash != null;
+                 const drafting = mtp_on or df_on;
++                const copy_on = @import("sys").environment.read(bool, "TF_FLASHNEXT_COPY_DRAFTS", true) catch true;
+                 return .{
+                     .allocate_shared_drafts = drafting and !df_on,
+                     .exact_width = if (drafting) @intCast(mtp.window()) else 2,
+-                    .first_copy_rows = if (mtp_on) mtp.max_chain + 1 else if (df_on) dflash.BLOCK else 0,
++                    .copy_drafts = copy_on,
++                    .copy_first = copy_on,
++                    .copy_guard = copy_on,
++                    .copy_match = 6,
++                    .first_copy_rows = if (mtp_on) mtp.max_chain + 1 else if (df_on) dflash.BLOCK else 8,
+                     .gpu_tokens = false,
+                     .mtp = drafting,
+                     .speculate = drafting,
+@@ -410,6 +419,7 @@ pub fn Namespace(comptime Tri: type) type {
+             own.engine.round_graph.clear();
+             own.logits.free();
+             if (own.head) |h| h.deinit();
++            if (own.json_ctx) |jc| jc.deinit();
+             if (own.dflash) |dr| dr.deinit();
+             if (own.scorer) |*sc| sc.deinit();
+             if (own.vision) |v| v.deinit();
+diff --git a/zig/src/families/flashnext/cuda_lanes_load.zig b/zig/src/families/flashnext/cuda_lanes_load.zig
+index 8ac3cd95ed..0309fd79c7 100644
+--- a/zig/src/families/flashnext/cuda_lanes_load.zig
++++ b/zig/src/families/flashnext/cuda_lanes_load.zig
+@@ -8,6 +8,13 @@ const config = @import("cuda_config.zig");
+ const dflash = @import("cuda_dflash.zig");
+ const Glue = @import("cuda_glue.zig").Glue;
+ const images = @import("cuda_images.zig");
++const json_copy = @import("json_copy.zig");
++
++pub const Proposers = struct {
++    ctx: *anyopaque,
++    make: *const fn (*anyopaque, std.mem.Allocator, []const u32, []const u32) anyerror!@import("lanes").proposer.Proposer,
++    free: *const fn (*anyopaque, @import("lanes").proposer.Proposer) void,
++};
+ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cuda.Context, dir: []const u8, captured: ?[]const u8, o: F.Options) !F.Loaded {
+     try @import("env_validate.zig").startup();
+     if (o.vision) |v| try @import("qwen_vision").media.checkLimits(v);
+@@ -156,6 +163,15 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+     if (own.ranks) |r| try load_cache.finishAfter(.{ r, std.math.maxInt(u64) }, ranks.Session.room) else load_cache.finish();
+     // the weights are in: the n-gram table into the page cache behind them, so the first prompt finds its rows in RAM
+     own.engine.ngram.warm();
++    const copy_on = @import("sys").environment.read(bool, "TF_FLASHNEXT_COPY_DRAFTS", true) catch true;
++    const json_on = @import("sys").environment.read(bool, "TF_FLASHNEXT_JSON_COPY", true) catch true;
++    if (copy_on and json_on) {
++        own.json_ctx = json_copy.Context.init(gpa, io, dir) catch |err| blk: {
++            std.log.warn("flashnext: TF_FLASHNEXT_JSON_COPY off ({s})", .{@errorName(err)});
++            break :blk null;
++        };
++        if (own.json_ctx != null) std.log.info("flashnext: TF_FLASHNEXT_JSON_COPY=1 (dual raw + JSON-escaped + diff suffix proposer)", .{});
++    }
+     var facts = own.facts();
+     if (own.head != null) {
+         const head_kv = mtp.headFormat(kv, window, window, own.head.?.ids.len, own.engine.chunk, own.engine.heads);
+@@ -177,6 +193,7 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+         .own_glue = own.set == null,
+         .follow = if (o.rank != 0) F.follow else null,
+         .draft_kind = if (own.dflash != null) "DFlash2" else null,
++        .proposers = if (own.json_ctx) |jc| .{ .ctx = jc, .make = json_copy.Context.make, .free = json_copy.Context.free } else null,
+     };
+ }
+ 
+diff --git a/zig/src/families/flashnext/cuda_ple.zig b/zig/src/families/flashnext/cuda_ple.zig
+index 04de36ad58..4ef6a3d870 100644
+--- a/zig/src/families/flashnext/cuda_ple.zig
++++ b/zig/src/families/flashnext/cuda_ple.zig
+@@ -6,6 +6,7 @@ const core = @import("core");
+ const embed = @import("cuda_embed.zig");
+ const hc = @import("cuda_hc.zig");
+ const ple_pool = @import("cuda_ple_pool.zig");
++const ple_cache = @import("cuda_ple_cache.zig");
+ const ple_reader = @import("cuda_ple_reader.zig");
+ const ple_fp8 = @import("cuda_ple_fp8.zig");
+ 
+@@ -352,6 +353,7 @@ pub const Ngram = struct {
+     warm_ahead: bool = false,
+     pool: ?*ple_pool.Pool = null, // the gather's parked workers (null: every row on the caller's thread)
+     warmer: ?std.Thread = null, // warm's read-ahead thread until joined (waitWarm, deinit)
++    hot: ?*ple_cache.HotCache = null,
+ 
+     pub fn init(gpa: std.mem.Allocator, io: std.Io, model_dir: []const u8) !Ngram {
+         const cfg = try readSpec(gpa, io, model_dir);
+@@ -432,12 +434,14 @@ pub const Ngram = struct {
+                 g.bits[shard] = b;
+             }
+         }
++        if ((g.format == .nvfp4 or g.format == .fp8) and g.hash.dh <= 128 and (@import("sys").environment.read(bool, "TF_FLASHNEXT_PLE_CACHE", true) catch true)) g.hot = try ple_cache.HotCache.init(gpa);
+         g.pool = try ple_pool.Pool.create(gpa, io);
+         return g;
+     }
+ 
+     pub fn deinit(g: *Ngram) void {
+         g.waitWarm();
++        if (g.hot) |hot_c| hot_c.deinit();
+         if (g.pool) |p| p.destroy();
+         for (g.files.items) |*o| o.close(g.gpa);
+         g.files.deinit(g.gpa);
+@@ -488,8 +492,10 @@ pub const Ngram = struct {
+     pub fn fill(g: *const Ngram, ids: []const i64, out: []u16, lo: usize, hi: usize) !void {
+         const dh = g.hash.dh;
+         for (lo..hi) |i| {
+-            const loc = try g.hash.locate(ids[i]);
++            const id = ids[i];
+             const row = out[i * dh ..][0..dh];
++            if (g.hot) |hot_c| if (hot_c.lookup(id, row)) continue;
++            const loc = try g.hash.locate(id);
+             switch (g.format) {
+                 .mlx => try @import("cuda_tfq3.zig").dequantPleRow(g.bits[loc.shard], g.w[loc.shard], g.s[loc.shard], g.b[loc.shard], dh, loc.local, row),
+                 .nvfp4, .fp8 => if (g.read_mode == .pread)
+@@ -499,6 +505,7 @@ pub const Ngram = struct {
+                 else
+                     try g.tables[loc.shard].gather(&.{loc.local}, row),
+             }
++            if (g.hot) |hot_c| hot_c.store(id, row);
+         }
+     }
+ 
+@@ -524,8 +531,10 @@ pub const Ngram = struct {
+         const w = g.width();
+         if (history.len != g.hash.n - 1 or out.len != tokens.len * w or xs.len != out.len / 32) return error.UnexpectedTensor;
+         const items = tokens.len * heads;
+-        const ids = try g.gpa.alloc(i64, items);
+-        defer g.gpa.free(ids);
++        var ids_stk: [256]i64 = undefined;
++        const heap_ids = if (items > ids_stk.len) try g.gpa.alloc(i64, items) else null;
++        defer if (heap_ids) |b| g.gpa.free(b);
++        const ids = if (heap_ids) |b| b else ids_stk[0..items];
+         var hist: [max_n]i64 = undefined;
+         @memcpy(hist[0..history.len], history);
+         for (tokens, 0..) |token, t| {
+@@ -556,28 +565,9 @@ pub const Ngram = struct {
+     }
+ };
+ 
+-test "a fresh window hashes token 7 into sixteen rows" {
+-    const h = try Hash.init(.{
+-        .vocab = 248320,
+-        .ngram = 3,
+-        .per = 8,
+-        .base = 20_000_000,
+-        .divisor = 128,
+-        .shards = 128,
+-        .seed = 1234,
+-        .eos = 248044,
+-        .ple_dim = 2560,
+-        .ple_index = 0,
+-    });
+-    try std.testing.expectEqual(@as(i64, 23703573157769), h.mult[0]);
+-    const history = [_]i64{ 248044, 248044 };
+-    var ids: [16]i64 = undefined;
+-    try lastIds(h, &history, 7, &ids);
+-    const want = [_]i64{ 2927653, 34980843, 54748278, 66612378, 97814964, 109013870, 126560393, 151352333, 167888935, 182235580, 215170017, 237467519, 247510681, 278779700, 296141806, 304994522 };
+-    try std.testing.expectEqualSlices(i64, &want, &ids);
+-    const loc = try h.locate(ids[0]);
+-    try std.testing.expectEqual(@as(usize, 1), loc.shard);
+-    try std.testing.expectEqual(@as(usize, 427641), loc.local);
++test {
++    _ = @import("cuda_ple_hash_test.zig");
++    _ = ple_cache;
+ }
+ 
+ test {
+diff --git a/zig/src/families/flashnext/cuda_ple_cache.zig b/zig/src/families/flashnext/cuda_ple_cache.zig
+new file mode 100644
+index 0000000000..fda95fb81d
+--- /dev/null
++++ b/zig/src/families/flashnext/cuda_ple_cache.zig
+@@ -0,0 +1,67 @@
++//! Cross-step direct-mapped sharded Hot-PLE cache (FR-B2-39, 256K entries, ~68 MiB, bit-exact).
++const std = @import("std");
++
++pub const slots: usize = 262_144; // 2^18 entries (~68 MiB)
++pub const shard_count: usize = 64;
++
++pub const Entry = struct {
++    id: i64 = -1,
++    vals: [128]u16 = undefined,
++};
++
++pub const HotCache = struct {
++    gpa: std.mem.Allocator,
++    entries: []Entry,
++    shards: [shard_count]std.atomic.Mutex = @splat(.unlocked),
++
++    pub fn init(gpa: std.mem.Allocator) !*HotCache {
++        const c = try gpa.create(HotCache);
++        errdefer gpa.destroy(c);
++        const entries = try gpa.alloc(Entry, slots);
++        @memset(entries, .{});
++        c.* = .{ .gpa = gpa, .entries = entries };
++        return c;
++    }
++
++    pub fn deinit(c: *HotCache) void {
++        c.gpa.free(c.entries);
++        c.gpa.destroy(c);
++    }
++
++    pub fn lookup(c: *HotCache, id: i64, dst: []u16) bool {
++        if (id < 0 or dst.len > 128) return false;
++        const idx: usize = @intCast(@as(u64, @bitCast(id)) & (slots - 1));
++        const sh = idx & (shard_count - 1);
++        while (!c.shards[sh].tryLock()) std.atomic.spinLoopHint();
++        defer c.shards[sh].unlock();
++        if (c.entries[idx].id != id) return false;
++        @memcpy(dst, c.entries[idx].vals[0..dst.len]);
++        return true;
++    }
++
++    pub fn store(c: *HotCache, id: i64, src: []const u16) void {
++        if (id < 0 or src.len > 128) return;
++        const idx: usize = @intCast(@as(u64, @bitCast(id)) & (slots - 1));
++        const sh = idx & (shard_count - 1);
++        while (!c.shards[sh].tryLock()) std.atomic.spinLoopHint();
++        defer c.shards[sh].unlock();
++        c.entries[idx].id = id;
++        @memcpy(c.entries[idx].vals[0..src.len], src);
++    }
++};
++
++test "HotCache lookup hit, miss, and direct-map replacement keep exact values" {
++    const c = try HotCache.init(std.testing.allocator);
++    defer c.deinit();
++    var out: [4]u16 = @splat(0);
++    try std.testing.expect(!c.lookup(42, &out));
++    const v1 = [_]u16{ 10, 20, 30, 40 };
++    c.store(42, &v1);
++    try std.testing.expect(c.lookup(42, &out));
++    try std.testing.expectEqualSlices(u16, &v1, &out);
++    const v2 = [_]u16{ 99, 88, 77, 66 };
++    c.store(42 + @as(i64, @intCast(slots)), &v2);
++    try std.testing.expect(!c.lookup(42, &out));
++    try std.testing.expect(c.lookup(42 + @as(i64, @intCast(slots)), &out));
++    try std.testing.expectEqualSlices(u16, &v2, &out);
++}
+diff --git a/zig/src/families/flashnext/cuda_ple_gather.zig b/zig/src/families/flashnext/cuda_ple_gather.zig
+index 652c6b5adc..1742396cd8 100644
+--- a/zig/src/families/flashnext/cuda_ple_gather.zig
++++ b/zig/src/families/flashnext/cuda_ple_gather.zig
+@@ -3,10 +3,14 @@ const std = @import("std");
+ const pool = @import("cuda_ple_pool.zig");
+ 
+ pub fn run(g: anytype, ids: []const i64, out: []u16) !void {
+-    const order = try g.gpa.alloc(usize, ids.len);
+-    defer g.gpa.free(order);
+-    const heads = try g.gpa.alloc(usize, ids.len);
+-    defer g.gpa.free(heads);
++    var order_stk: [256]usize = undefined;
++    var heads_stk: [256]usize = undefined;
++    const heap_order = if (ids.len > order_stk.len) try g.gpa.alloc(usize, ids.len) else null;
++    defer if (heap_order) |b| g.gpa.free(b);
++    const heap_heads = if (ids.len > heads_stk.len) try g.gpa.alloc(usize, ids.len) else null;
++    defer if (heap_heads) |b| g.gpa.free(b);
++    const order = if (heap_order) |b| b else order_stk[0..ids.len];
++    const heads = if (heap_heads) |b| b else heads_stk[0..ids.len];
+     for (order, 0..) |*v, i| v.* = i;
+     const Sort = struct {
+         fn less(keys: []const i64, a: usize, b: usize) bool {
+diff --git a/zig/src/families/flashnext/cuda_ple_hash_test.zig b/zig/src/families/flashnext/cuda_ple_hash_test.zig
+new file mode 100644
+index 0000000000..af51b3c416
+--- /dev/null
++++ b/zig/src/families/flashnext/cuda_ple_hash_test.zig
+@@ -0,0 +1,27 @@
++//! Hash placement test for cuda_ple.
++const std = @import("std");
++const ple = @import("cuda_ple.zig");
++
++test "a fresh window hashes token 7 into sixteen rows" {
++    const h = try ple.Hash.init(.{
++        .vocab = 248320,
++        .ngram = 3,
++        .per = 8,
++        .base = 20_000_000,
++        .divisor = 128,
++        .shards = 128,
++        .seed = 1234,
++        .eos = 248044,
++        .ple_dim = 2560,
++        .ple_index = 0,
++    });
++    try std.testing.expectEqual(@as(i64, 23703573157769), h.mult[0]);
++    const history = [_]i64{ 248044, 248044 };
++    var ids: [16]i64 = undefined;
++    try ple.lastIds(h, &history, 7, &ids);
++    const want = [_]i64{ 2927653, 34980843, 54748278, 66612378, 97814964, 109013870, 126560393, 151352333, 167888935, 182235580, 215170017, 237467519, 247510681, 278779700, 296141806, 304994522 };
++    try std.testing.expectEqualSlices(i64, &want, &ids);
++    const loc = try h.locate(ids[0]);
++    try std.testing.expectEqual(@as(usize, 1), loc.shard);
++    try std.testing.expectEqual(@as(usize, 427641), loc.local);
++}
+diff --git a/zig/src/families/flashnext/diff_mirror.zig b/zig/src/families/flashnext/diff_mirror.zig
+new file mode 100644
+index 0000000000..be0a230009
+--- /dev/null
++++ b/zig/src/families/flashnext/diff_mirror.zig
+@@ -0,0 +1,154 @@
++//! Unified-diff shadow suffix proposer (TF_FLASHNEXT_DIFF_MIRROR): pure-CPU, zero GPU sync.
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const core = @import("core");
++
++pub const ngram: usize = 3;
++pub const Key = [ngram]u32;
++const max_extension: i64 = 64;
++const max_prompt_tokens: usize = 16384;
++const silence_rounds: i64 = 16;
++const silence_window: usize = 4;
++const sentinel: u32 = std.math.maxInt(u32);
++
++pub const Match = struct { len: i64, end: usize };
++
++pub const DiffMirror = struct {
++    gpa: Allocator,
++    tokens: std.ArrayList(u32) = .empty,
++    index: std.AutoHashMapUnmanaged(Key, std.ArrayList(u32)) = .empty,
++    recent: std.ArrayList(i64) = .empty,
++    silent_for: i64 = 0,
++    built: bool = false,
++    cue_scanned: usize = 0,
++    saw_hdr_minus: bool = false,
++    saw_hdr_plus: bool = false,
++    saw_line_minus: bool = false,
++    saw_line_plus: bool = false,
++
++    pub fn init(gpa: Allocator) DiffMirror {
++        return .{ .gpa = gpa };
++    }
++
++    pub fn deinit(m: *DiffMirror) void {
++        var it = m.index.valueIterator();
++        while (it.next()) |list| list.deinit(m.gpa);
++        m.index.deinit(m.gpa);
++        m.tokens.deinit(m.gpa);
++        m.recent.deinit(m.gpa);
++    }
++
++    pub fn observe(m: *DiffMirror, proposed: i64, accepted: i64) void {
++        if (proposed <= 0) return;
++        m.recent.append(m.gpa, accepted) catch return;
++        if (m.recent.items.len > silence_window) _ = m.recent.orderedRemove(0);
++        if (m.recent.items.len < silence_window) return;
++        for (m.recent.items) |acc| if (acc > 0) return;
++        m.silent_for = silence_rounds;
++        m.recent.clearRetainingCapacity();
++    }
++
++    /// O(1) incremental diff-cue detector (ignores bare Markdown '---' horizontal rules).
++    pub fn checkCue(m: *DiffMirror, tok: *const core.tokenizer.Tokenizer, history: []const u32, prompt_len: usize) bool {
++        if (history.len <= prompt_len) return false;
++        const start = @max(prompt_len, m.cue_scanned);
++        if (start >= history.len) return false;
++        m.cue_scanned = history.len;
++        for (history[start..]) |id| {
++            const p = tok.id_to_token.get(id) orelse continue;
++            if (std.mem.indexOf(u8, p, "@@") != null) return true;
++            if (std.mem.indexOf(u8, p, "--- ") != null) m.saw_hdr_minus = true;
++            if (std.mem.indexOf(u8, p, "+++ ") != null) m.saw_hdr_plus = true;
++            if (std.mem.indexOf(u8, p, "\n-") != null) m.saw_line_minus = true;
++            if (std.mem.indexOf(u8, p, "\n+") != null) m.saw_line_plus = true;
++            if ((m.saw_hdr_minus and m.saw_hdr_plus) or (m.saw_line_minus and m.saw_line_plus)) return true;
++        }
++        return false;
++    }
++
++    fn appendPrefixed(m: *DiffMirror, tok: *const core.tokenizer.Tokenizer, decoded: []const u8, prefix: u8) void {
++        var buf: std.ArrayList(u8) = .empty;
++        defer buf.deinit(m.gpa);
++        buf.ensureTotalCapacity(m.gpa, decoded.len + decoded.len / 8 + 4) catch return;
++        buf.append(m.gpa, prefix) catch return;
++        for (decoded) |ch| {
++            buf.append(m.gpa, ch) catch return;
++            if (ch == '\n') buf.append(m.gpa, prefix) catch return;
++        }
++        const ids = tok.encodePlain(m.gpa, buf.items) catch return;
++        defer m.gpa.free(ids);
++        if (ids.len < ngram + 1) return;
++        if (m.tokens.items.len > 0) m.tokens.append(m.gpa, sentinel) catch return;
++        const base = m.tokens.items.len;
++        m.tokens.appendSlice(m.gpa, ids) catch return;
++        var pos: usize = base + ngram - 1;
++        while (pos < m.tokens.items.len) : (pos += 1) {
++            var k: Key = undefined;
++            @memcpy(&k, m.tokens.items[pos + 1 - ngram .. pos + 1]);
++            const got = m.index.getOrPut(m.gpa, k) catch return;
++            if (!got.found_existing) got.value_ptr.* = .empty;
++            got.value_ptr.append(m.gpa, @intCast(pos)) catch return;
++        }
++    }
++
++    pub fn build(m: *DiffMirror, tok: *const core.tokenizer.Tokenizer, prompt_src: []const u32) void {
++        m.built = true;
++        if (prompt_src.len < ngram + 1) return;
++        const slice = if (prompt_src.len > max_prompt_tokens)
++            prompt_src[prompt_src.len - max_prompt_tokens ..]
++        else
++            prompt_src;
++        const decoded = tok.decode(m.gpa, slice, true) catch return;
++        defer m.gpa.free(decoded);
++        m.appendPrefixed(tok, decoded, ' ');
++        m.appendPrefixed(tok, decoded, '-');
++    }
++
++    fn joined(history: []const u32, tail: []const u32, i: usize) u32 {
++        return if (i < history.len) history[i] else tail[i - history.len];
++    }
++
++    pub fn match(m: *DiffMirror, history: []const u32, tail: []const u32, min_match: i64) Match {
++        if (m.silent_for > 0) {
++            m.silent_for -= 1;
++            return .{ .len = 0, .end = 0 };
++        }
++        const toks = m.tokens.items;
++        const total = history.len + tail.len;
++        if (toks.len < ngram + 1 or total < ngram) return .{ .len = 0, .end = 0 };
++        var k: Key = undefined;
++        for (0..ngram) |j| k[j] = joined(history, tail, total - ngram + j);
++        const positions = (m.index.get(k) orelse return .{ .len = 0, .end = 0 }).items;
++        var best_end: usize = 0;
++        var best_len: i64 = 0;
++        var i = positions.len;
++        while (i > 0) {
++            i -= 1;
++            const end: usize = positions[i] + 1;
++            if (end >= toks.len or toks[end] == sentinel) continue;
++            var length: i64 = 0;
++            while (length < max_extension and length < end and length < total) {
++                const tok_id = toks[end - 1 - @as(usize, @intCast(length))];
++                if (tok_id == sentinel) break;
++                if (tok_id != joined(history, tail, total - 1 - @as(usize, @intCast(length)))) break;
++                length += 1;
++            }
++            if (length > best_len) {
++                best_len = length;
++                best_end = end;
++                if (length >= max_extension) break;
++            }
++        }
++        if (best_len < min_match) return .{ .len = 0, .end = 0 };
++        return .{ .len = best_len, .end = best_end };
++    }
++
++    pub fn emit(m: *const DiffMirror, end: usize, max_draft: usize, out: *std.ArrayList(u32), gpa: Allocator) !usize {
++        const toks = m.tokens.items;
++        const avail = @min(toks.len - end, max_draft);
++        var count: usize = 0;
++        while (count < avail and toks[end + count] != sentinel) : (count += 1) {}
++        if (count > 0) try out.appendSlice(gpa, toks[end..][0..count]);
++        return count;
++    }
++};
+diff --git a/zig/src/families/flashnext/json_copy.zig b/zig/src/families/flashnext/json_copy.zig
+new file mode 100644
+index 0000000000..6e273b00d7
+--- /dev/null
++++ b/zig/src/families/flashnext/json_copy.zig
+@@ -0,0 +1,306 @@
++//! Dual raw + JSON-escaped + unified-diff prompt suffix proposer for FlashNext (0094 + 0098).
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const core = @import("core");
++const lanes = @import("lanes");
++const Proposer = lanes.proposer.Proposer;
++const SuffixLookup = lanes.SuffixLookup;
++const dm_mod = @import("diff_mirror.zig");
++
++const ngram: usize = 3;
++const max_extension: i64 = 64;
++const max_prompt_tokens: usize = 16384;
++const silence_rounds: i64 = 16;
++const silence_window: usize = 4;
++const Key = [ngram]u32;
++
++pub const Context = struct {
++    gpa: Allocator,
++    tok: core.tokenizer.Tokenizer,
++    min_match: i64 = 6,
++    diff_mirror: bool = true,
++
++    pub fn init(gpa: Allocator, io: std.Io, dir: []const u8) !*Context {
++        const ctx = try gpa.create(Context);
++        errdefer gpa.destroy(ctx);
++        const dm = @import("sys").environment.read(bool, "TF_FLASHNEXT_DIFF_MIRROR", true) catch true;
++        if (dm) std.log.info("flashnext: TF_FLASHNEXT_DIFF_MIRROR=1 (unified-diff shadow suffix proposer)", .{});
++        ctx.* = .{
++            .gpa = gpa,
++            .tok = try core.tokenizer.loadTokenizer(io, gpa, dir),
++            .diff_mirror = dm,
++        };
++        return ctx;
++    }
++
++    pub fn deinit(ctx: *Context) void {
++        ctx.tok.deinit();
++        ctx.gpa.destroy(ctx);
++    }
++
++    pub fn make(raw_ctx: *anyopaque, gpa: Allocator, prompt: []const u32, _: []const u32) anyerror!Proposer {
++        const ctx: *const Context = @ptrCast(@alignCast(raw_ctx));
++        const d = try gpa.create(DualProposer);
++        errdefer gpa.destroy(d);
++        d.* = try DualProposer.init(gpa, ctx, prompt);
++        return d.proposer();
++    }
++
++    pub fn free(_: *anyopaque, p: Proposer) void {
++        const d: *DualProposer = @ptrCast(@alignCast(p.ptr));
++        const gpa = d.gpa;
++        d.deinit();
++        gpa.destroy(d);
++    }
++};
++
++pub const DualProposer = struct {
++    gpa: Allocator,
++    ctx: *const Context,
++    prompt_src: []const u32,
++    diff: dm_mod.DiffMirror,
++    raw: SuffixLookup,
++    json_tokens: []u32 = &.{},
++    json_index: std.AutoHashMapUnmanaged(Key, std.ArrayList(u32)) = .empty,
++    json_built: bool = false,
++    json_recent: std.ArrayList(i64) = .empty,
++    json_silent_for: i64 = 0,
++    out: std.ArrayList(u32) = .empty,
++    last_source: enum { none, raw, json, diff } = .none,
++    last_match: i64 = 0,
++    last_end: usize = 0,
++
++    pub fn init(gpa: Allocator, ctx: *const Context, prompt: []const u32) !DualProposer {
++        return .{
++            .gpa = gpa,
++            .ctx = ctx,
++            .prompt_src = prompt,
++            .diff = dm_mod.DiffMirror.init(gpa),
++            .raw = try SuffixLookup.init(gpa, .{ .min_match = ctx.min_match }),
++        };
++    }
++
++    pub fn deinit(d: *DualProposer) void {
++        d.diff.deinit();
++        d.raw.deinit();
++        var it = d.json_index.valueIterator();
++        while (it.next()) |list| list.deinit(d.gpa);
++        d.json_index.deinit(d.gpa);
++        if (d.json_tokens.len > 0) d.gpa.free(d.json_tokens);
++        d.json_recent.deinit(d.gpa);
++        d.out.deinit(d.gpa);
++    }
++
++    pub fn proposer(d: *DualProposer) Proposer {
++        return .{ .ptr = d, .vtable = &vtable };
++    }
++
++    pub const vtable: Proposer.VTable = .{
++        .propose = proposeFn,
++        .propose_after = afterFn,
++        .last_match = lastMatchFn,
++        .last_end = lastEndFn,
++        .observe = observeFn,
++    };
++
++    fn proposeFn(ptr: *anyopaque, context: []const u32, max_draft: i64) anyerror![]const u32 {
++        const d: *DualProposer = @ptrCast(@alignCast(ptr));
++        return d.proposeAfter(context, &.{}, max_draft);
++    }
++
++    fn afterFn(ptr: *anyopaque, history: []const u32, tail: []const u32, max_draft: i64) anyerror![]const u32 {
++        const d: *DualProposer = @ptrCast(@alignCast(ptr));
++        return d.proposeAfter(history, tail, max_draft);
++    }
++
++    fn lastMatchFn(ptr: *anyopaque) i64 {
++        const d: *DualProposer = @ptrCast(@alignCast(ptr));
++        return d.last_match;
++    }
++
++    fn lastEndFn(ptr: *anyopaque) usize {
++        const d: *DualProposer = @ptrCast(@alignCast(ptr));
++        return d.last_end;
++    }
++
++    fn observeFn(ptr: *anyopaque, proposed: i64, accepted: i64) void {
++        const d: *DualProposer = @ptrCast(@alignCast(ptr));
++        switch (d.last_source) {
++            .raw => d.raw.observe(proposed, accepted) catch {},
++            .json => d.observeJson(proposed, accepted),
++            .diff => d.diff.observe(proposed, accepted),
++            .none => {},
++        }
++    }
++
++    fn observeJson(d: *DualProposer, proposed: i64, accepted: i64) void {
++        if (proposed <= 0) return;
++        d.json_recent.append(d.gpa, accepted) catch return;
++        if (d.json_recent.items.len > silence_window) _ = d.json_recent.orderedRemove(0);
++        if (d.json_recent.items.len < silence_window) return;
++        for (d.json_recent.items) |acc| if (acc > 0) return;
++        d.json_silent_for = silence_rounds;
++        d.json_recent.clearRetainingCapacity();
++    }
++
++    fn hasJsonCue(d: *const DualProposer, history: []const u32, tail: []const u32) bool {
++        const total = history.len + tail.len;
++        if (total <= d.prompt_src.len) return false;
++        const gen = total - d.prompt_src.len;
++        const scan = @min(gen, 16);
++        const start = total - scan;
++        var prev_bs = false;
++        for (start..total) |i| {
++            const id = joined(history, tail, i);
++            const piece = d.ctx.tok.id_to_token.get(id) orelse {
++                prev_bs = false;
++                continue;
++            };
++            if (std.mem.indexOf(u8, piece, "\\n") != null or std.mem.indexOf(u8, piece, "\\\"") != null) return true;
++            if (prev_bs and piece.len > 0 and (piece[0] == 'n' or piece[0] == '"')) return true;
++            prev_bs = piece.len > 0 and piece[piece.len - 1] == '\\';
++        }
++        return false;
++    }
++
++    fn buildJsonIndex(d: *DualProposer) void {
++        d.json_built = true;
++        if (d.prompt_src.len < ngram + 1) return;
++        const slice = if (d.prompt_src.len > max_prompt_tokens)
++            d.prompt_src[d.prompt_src.len - max_prompt_tokens ..]
++        else
++            d.prompt_src;
++        const decoded = d.ctx.tok.decode(d.gpa, slice, true) catch return;
++        defer d.gpa.free(decoded);
++        const escaped = jsonEscape(d.gpa, decoded) catch return;
++        defer d.gpa.free(escaped);
++        const ids = d.ctx.tok.encodePlain(d.gpa, escaped) catch return;
++        if (ids.len < ngram + 1) {
++            d.gpa.free(ids);
++            return;
++        }
++        d.json_tokens = ids;
++        var pos: usize = ngram - 1;
++        while (pos < ids.len) : (pos += 1) {
++            var k: Key = undefined;
++            @memcpy(&k, ids[pos + 1 - ngram .. pos + 1]);
++            const got = d.json_index.getOrPut(d.gpa, k) catch return;
++            if (!got.found_existing) got.value_ptr.* = .empty;
++            got.value_ptr.append(d.gpa, @intCast(pos)) catch return;
++        }
++    }
++
++    fn matchJson(d: *DualProposer, history: []const u32, tail: []const u32, max_draft: i64) !struct { len: i64, end: usize } {
++        if (d.json_silent_for > 0) {
++            d.json_silent_for -= 1;
++            return .{ .len = 0, .end = 0 };
++        }
++        if (d.json_tokens.len < ngram + 1) return .{ .len = 0, .end = 0 };
++        const total = history.len + tail.len;
++        if (total < ngram) return .{ .len = 0, .end = 0 };
++        var k: Key = undefined;
++        for (0..ngram) |j| k[j] = joined(history, tail, total - ngram + j);
++        const positions = (d.json_index.get(k) orelse return .{ .len = 0, .end = 0 }).items;
++        var best_end: usize = 0;
++        var best_len: i64 = 0;
++        var i = positions.len;
++        while (i > 0) {
++            i -= 1;
++            const end: usize = positions[i] + 1;
++            if (end >= d.json_tokens.len) continue;
++            var length: i64 = 0;
++            while (length < max_extension and length < end and length < total and
++                d.json_tokens[end - 1 - @as(usize, @intCast(length))] == joined(history, tail, total - 1 - @as(usize, @intCast(length))))
++            {
++                length += 1;
++            }
++            if (length > best_len) {
++                best_len = length;
++                best_end = end;
++                if (length >= max_extension) break;
++            }
++        }
++        if (best_len < d.ctx.min_match or max_draft <= 0) return .{ .len = best_len, .end = best_end };
++        return .{ .len = best_len, .end = best_end };
++    }
++
++    pub fn proposeAfter(d: *DualProposer, history: []const u32, tail: []const u32, max_draft: i64) ![]const u32 {
++        d.out.clearRetainingCapacity();
++        d.last_source = .none;
++        d.last_match = 0;
++        d.last_end = 0;
++        if (max_draft <= 0) return d.out.items;
++        const raw_res = try d.raw.proposeAfter(history, tail, max_draft);
++        const raw_len = d.raw.last_match;
++        if (d.ctx.diff_mirror and !d.diff.built and raw_res.len == 0 and d.diff.checkCue(&d.ctx.tok, history, d.prompt_src.len)) {
++            d.diff.build(&d.ctx.tok, d.prompt_src);
++        }
++        if (d.diff.built) {
++            const dm = d.diff.match(history, tail, d.ctx.min_match);
++            if (dm.len >= d.ctx.min_match and (raw_res.len == 0 or dm.len >= raw_len)) {
++                if (try d.diff.emit(dm.end, @intCast(max_draft), &d.out, d.gpa) > 0) {
++                    d.last_source = .diff;
++                    d.last_match = dm.len;
++                    d.last_end = dm.end;
++                    return d.out.items;
++                }
++            }
++        }
++        if (raw_res.len >= @as(usize, @intCast(max_draft)) and raw_len >= d.raw.params.confident_match) {
++            d.last_source = .raw;
++            d.last_match = raw_len;
++            d.last_end = d.raw.last_end;
++            return raw_res;
++        }
++        if (!d.json_built and raw_res.len == 0 and d.hasJsonCue(history, tail)) d.buildJsonIndex();
++        if (d.json_built and d.json_tokens.len >= ngram + 1) {
++            const jm = try d.matchJson(history, tail, max_draft);
++            if (jm.len >= d.ctx.min_match and (raw_res.len == 0 or jm.len > raw_len)) {
++                const count = @min(d.json_tokens.len - jm.end, @as(usize, @intCast(max_draft)));
++                if (count > 0) {
++                    try d.out.appendSlice(d.gpa, d.json_tokens[jm.end..][0..count]);
++                    d.last_source = .json;
++                    d.last_match = jm.len;
++                    d.last_end = jm.end;
++                    return d.out.items;
++                }
++            }
++        }
++        if (raw_res.len > 0) {
++            d.last_source = .raw;
++            d.last_match = raw_len;
++            d.last_end = d.raw.last_end;
++            return raw_res;
++        }
++        d.last_match = raw_len;
++        return d.out.items;
++    }
++
++    fn joined(history: []const u32, tail: []const u32, i: usize) u32 {
++        return if (i < history.len) history[i] else tail[i - history.len];
++    }
++};
++
++pub fn jsonEscape(gpa: Allocator, input: []const u8) ![]u8 {
++    var out: std.ArrayList(u8) = .empty;
++    errdefer out.deinit(gpa);
++    try out.ensureTotalCapacity(gpa, input.len + input.len / 8);
++    for (input) |c| {
++        switch (c) {
++            '"' => try out.appendSlice(gpa, "\\\""),
++            '\\' => try out.appendSlice(gpa, "\\\\"),
++            '\n' => try out.appendSlice(gpa, "\\n"),
++            '\r' => try out.appendSlice(gpa, "\\r"),
++            '\t' => try out.appendSlice(gpa, "\\t"),
++            else => try out.append(gpa, c),
++        }
++    }
++    return out.toOwnedSlice(gpa);
++}
++
++test "jsonEscape escapes quotes, backslashes, newlines, tabs" {
++    const gpa = std.testing.allocator;
++    const got = try jsonEscape(gpa, "a=\"b\\c\"\n\td");
++    defer gpa.free(got);
++    try std.testing.expectEqualStrings("a=\\\"b\\\\c\\\"\\n\\td", got);
++}
+diff --git a/zig/src/native/cuda.zig b/zig/src/native/cuda.zig
+index 9ea2a9154f..29d276a27c 100644
+--- a/zig/src/native/cuda.zig
++++ b/zig/src/native/cuda.zig
+@@ -74,6 +74,7 @@ pub const Host = struct { // One loaded model behind the lane host: everything t
+     dir: []u8 = &.{}, // the model folder the learner writes its lessons into
+     follow_fn: ?*const fn (*anyopaque) anyerror!void = null,
+     health: ?api.HealthSource = null,
++    proposers: @FieldType(api.LaneHost, "proposers") = null,
+     startup_phase: @import("cuda_startup_phase.zig").Hook = null,
+     recording: ?*record.Recording = null, // --record: the recorder in front of the family's backend
+     witness: ?*cuda_witness.Witness = null, // --execution-witness on its first path, closed before the family
+@@ -463,6 +464,9 @@ fn openWith(comptime F: type, a: Allocator, gpa: Allocator, io: std.Io, asked: a
+     const bench = if (@hasDecl(F, "benchmark")) F.benchmark(loaded.ctx) else api.Benchmark{ .ranks = 1 };
+     h.witness = cuda_witness.bound(F, witness, loaded, &g.ctx, .{ @intCast(window), @intCast(streams), @intCast(segments) });
+     const readouts: ?lanes.readout.Info = if (@hasField(@TypeOf(loaded), "readouts")) loaded.readouts else null;
++    if (@hasField(@TypeOf(loaded), "proposers")) if (loaded.proposers) |ps| {
++        h.proposers = .{ .ctx = ps.ctx, .make = ps.make, .free = ps.free };
++    };
+     try h.serve(io, served.facts, loaded.rows, familyInfo(F, .{
+         .benchmark_ranks = bench.ranks,
+         .benchmark_group = bench.group,
+@@ -585,14 +589,8 @@ test "Save recovery: real native close drains the dense trainer before any child
+     try @import("dense_trainer_close_test.zig").run(Host, Host.serve, Host.close);
+ }
+ 
+-test "slide admission: cuda refuses before checkpoint or device access" {
+-    try @import("slide_open_test.zig").omni(open);
+-    try @import("slide_open_test.zig").check(open, "CUDA", &.{ "qwen4", "qwen4_text", "lfm2_vl", "glm5_next", "gemma4", "fish_omni", "qwen3" });
+-}
+-
+-test "qwen3 on CUDA refuses the flags it does not serve by name, before any checkpoint or device access" {
+-    try @import("cuda_qwen3_test.zig").flags(open);
+-    try @import("cuda_qwen3_test.zig").kernels(open);
++test {
++    _ = @import("cuda_open_tests.zig");
+ }
+ 
+ test {
+diff --git a/zig/src/native/cuda_open_tests.zig b/zig/src/native/cuda_open_tests.zig
+new file mode 100644
+index 0000000000..448f41cabd
+--- /dev/null
++++ b/zig/src/native/cuda_open_tests.zig
+@@ -0,0 +1,12 @@
++//! Open refusal tests extracted from native/cuda.zig.
++const open = @import("cuda.zig").open;
++
++test "slide admission: cuda refuses before checkpoint or device access" {
++    try @import("slide_open_test.zig").omni(open);
++    try @import("slide_open_test.zig").check(open, "CUDA", &.{ "qwen4", "qwen4_text", "lfm2_vl", "glm5_next", "gemma4", "fish_omni", "qwen3" });
++}
++
++test "qwen3 on CUDA refuses the flags it does not serve by name, before any checkpoint or device access" {
++    try @import("cuda_qwen3_test.zig").flags(open);
++    try @import("cuda_qwen3_test.zig").kernels(open);
++}
+diff --git a/zig/src/native/cuda_startup_phase.zig b/zig/src/native/cuda_startup_phase.zig
+index 3be067e904..05da2ee423 100644
+--- a/zig/src/native/cuda_startup_phase.zig
++++ b/zig/src/native/cuda_startup_phase.zig
+@@ -38,6 +38,9 @@ pub fn serve(h: anytype, io: std.Io, facts: lanes.Model, rows: u32, info: api.In
+     h.host.warm_quiet = if (info.warm_turns) warm_quiet else 0;
+     if (h.lone != null) h.host.lone = .{ .ctx = h, .run = callbacks.loneRun, .sampled = true, .logprobs = h.inner.vtable.first_row != null, .structures = h.inner.vtable.first_masked != null, .min_budget = nemotron.native.lone_min_budget, .resumes = true };
+     if (h.learn != null) h.host.learner = callbacks.learner(h);
++    if (@hasField(@TypeOf(h.*), "proposers")) if (h.proposers) |ps| {
++        h.host.proposers = ps;
++    };
+     kv_pages.install(&h.kv, &h.host); // the pool's first census, before the engine thread owns the pool
+     errdefer kv_pages.unwatch(&h.kv); // a host that never starts leaves the pool reporting to no one
+     if (h.kv_count) |p| try h.host.countPool(p);
+diff --git a/zig/src/platform/environment.zig b/zig/src/platform/environment.zig
+index 1b1a8ca757..7dc6f10b35 100644
+--- a/zig/src/platform/environment.zig
++++ b/zig/src/platform/environment.zig
+@@ -298,6 +298,10 @@ const stock_rules = [_]Rule{
+     .{ .name = "TF_FLASHNEXT_FUSED_SPLIT", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+     .{ .name = "TF_FLASHNEXT_ATTN_LANES", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_WARM_AHEAD", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
++    .{ .name = "TF_FLASHNEXT_COPY_DRAFTS", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
++    .{ .name = "TF_FLASHNEXT_JSON_COPY", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
++    .{ .name = "TF_FLASHNEXT_DIFF_MIRROR", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
++    .{ .name = "TF_FLASHNEXT_PLE_CACHE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_TABLE_WARM", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+     .{ .name = "TF_FLASHNEXT_GATHER_EARLY", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (1: one pooled n-gram gather a shared pass; default 1)" },
+     .{ .name = "TF_FLASHNEXT_PROFILE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+-- 
+2.43.0
+

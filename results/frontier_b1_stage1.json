@@ -1,0 +1,410 @@
+{
+  "schema": "frontier_b1_stage1_v1",
+  "baseline_verified": {
+    "H": 2048,
+    "L": 40,
+    "L_gdn": 30,
+    "L_qsa": 10,
+    "moe_routed_total_params": 32212254720,
+    "moe_routed_fp8_gib": 30.0,
+    "compute_active_params": 3323425920,
+    "official_active_gb_tok": 5.6405,
+    "sm120_eff_gbs": 1523.0,
+    "sm121_eff_gbs": 235.0,
+    "official_sm120_tok_s": 270.01,
+    "official_sm121_tok_s": 41.66
+  },
+  "speed_stage1": [
+    {
+      "id": "FR-B1-S01",
+      "name": "Tensor-Core Packed Multi-Projection Fusion (GDN in_proj_qkvzab / QSA qkv_idx)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified GDN PW=12352, QSA packed=9856; eliminates 120 input-proj launches/tok (plus out_proj stays separate). Note explorer summary said 150/240 launches; exact input-proj savings=120 launches + 160 KB X-read reuse.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S02",
+      "name": "HC 4-Stream Dynamic Spectral Mode Folding (C=4 -> C_eff=2 on Interior GDN)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Structural finding: Qwen4ExpTextGatedResidual has H_res=I_4 (per-channel sigmoid input_mix_weight + scalar injection_weights), not a 4x4 H_res matrix. Test stream SVD energy directly on hidden_states[4,2048] in Stage-2.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S03",
+      "name": "HC input_mix_weight_down SVD Rank Reduction (256 -> 64) + Register Epilogue Fusion",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified 81*(2*8192*256)=339,738,624 params; r=256->64 saves 75% (509.6 MB BF16 / 254.8 MB FP8). Note W_up output is 8192, not 24.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S04",
+      "name": "SAFE-TOPK-HEAD: Bit-Exact Cauchy-Schwarz Tail-Norm Pruning on 248K Target lm_head",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Cauchy-Schwarz bound is mathematically 100% exact for greedy argmax; tau metadata=970.0 KB. At 65% prune, reads drop 48.75% (-247.9 MB FP8 / -495.9 MB BF16).",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S05",
+      "name": "Fused mlp.gate GEMV + Parallel 256-Expert Warp-Shuffle Top-8 + Softmax (q4_route Removal)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified 40*(2048*256)=20.97M router params; eliminates 40 launches + 256-step serial insertion sort in q4_route.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S06",
+      "name": "GDN Decay-Gate (g_hv) Per-Head Dual-Tier State Compression & Fast-Forget Ring Cache",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified 30L*32V*128x128 state = 62.91 MB FP32 (15.73 MB INT8) per req. W=16 (k,delta) ring = 16*256*2B = 8 KB BF16 (vs 16 KB INT8 matrix), and 512 B/step R/W vs 32 KB/step INT8 R/W.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S07",
+      "name": "GDN conv1d(k=4) + SiLU + L2-Norm Epilogue Fusion with L2-Pinned 4-Tap Ring Buffer",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified 30L conv_state = 1.475 MB/req (fits L2 on both sm_120 128MB & sm_121 24MB).",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S08",
+      "name": "GDN Online Low-Rank Factored State (S_hv = U_r V_r^T, r=16..32) via Rank-1 Residual Tracking",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified rank-24 state compression ratio = 2.67x (6144 vs 16384 elems/head).",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S09",
+      "name": "Zero-Copy Speculative K<=16 GDN Verification (Single State Load, Deferred Accept-Only Writeback)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified K=16 WY T matrix = 1.0 KB SMEM; reduces GDN verify state HBM touches from 2*K to 2.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S10",
+      "name": "Cross-Head Paired (2*hk, 2*hk+1) Stacked [256x128] GDN State Kernel Sharing [q_hk, k_hk]",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified Qwen4 GDN has NK=16, NV=32 (exact 2:1 V:K ratio sharing q_hk, k_hk).",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S11",
+      "name": "Cross-Layer QSA 4-Token Indexer Block Forwarding (L_{4k+3} -> L_{4k+7} Top-K Reuse)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified 10 QSA layers at i%4==3; forwarding on 5 alternating layers cuts indexer scan 50% (assuming >=55% recall in Stage-2).",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S12",
+      "name": "QSA Indexer-Driven Hot/Cold KV Tiering (Cold Unselected Pages 2-bit / Host, Hot Selected Pages FP8)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified 1M QSA K+V BF16 = 20.00 GiB; 2-bit cold + 4096 hot FP8 (41.9 MB) shrinks 1M KV to ~2.5 GiB.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S13",
+      "name": "QSA 75% NoPE (192/256 dim) Two-Stage Cascade Attention (2048 -> 512 Prune Before Loading V & NoPE Tail)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified exact cascade element ratio: 1048576 / 409600 = 2.56x less K/V decode read.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S14",
+      "name": "Fused QSA Single-Pass Chunks+Merge+OutputGate + Prep+Pool4 Kernels (Eliminating 30 Launches/tok)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified indexer_budget=2048 => chunks<=4 always; fuses prep+pool and chunks+merge+gate (-30 launches/tok).",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S15",
+      "name": "QSA Indexer Single-Pass SMEM Radix-Histogram Top-512 Selector (fn_qsa_select Acceleration)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified 11-bit radix histogram = 2048*4B = 8 KB SMEM; exact top-512 out of 32K..262K blocks.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S16",
+      "name": "Shared-Expert Slot-256 Grouped-GEMM Epilogue Fusion (Eliminating q4_mix & Separate Shared Projections)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified shared_expert intermediate_size=512 == moe_intermediate_size=512 across all 40 layers; slot-256 plan eliminates 160 launches/tok.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S17",
+      "name": "GPU-VRAM Zipf Hot-Cache (Top 1.5% = 512 MB) + Speculative MTP N-gram Pre-Lookup for 20.5B Host PLE",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "CRITICAL DISCOVERY: NGramEmbedding stores 16 heads * ~10M rows * 128 dims (20.48B FP8 = 19.07 GiB), i.e. 128B/lookup row (16 lookups = 2048B/tok!). So 512 MB VRAM cache holds 4,194,304 head-rows (~2.6% of 160M)! Must measure real Zipf hit rate on 16*10M rows in Stage-2.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S18",
+      "name": "GDN-Hidden Top-2 Confidence-Gated MoE Weight Prefetch (6.3 MB/L Overlapped Behind GDN/QSA)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified top-2 expert FP8 weight size = 6.00 MiB/layer (fits easily in 128 MB sm_120 L2).",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S19",
+      "name": "Block-128 Aligned SiLU Zero-Tile Skipping in Un-Rotated FP8 Routed Experts (F=512 = 4x128 Blocks)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified F=512 = 4 x 128-elem blocks matching FP8 [128,128] block scale granularity.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S20",
+      "name": "MTP-Seeded SAM16/DIFF-MIRROR Hybrid Zero-Sync Copy Arbiter (Native 0.859B MTP + CPU Suffix Extension)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified native MTP is 1 full_attention+MoE layer (0.859B); copy_first + t+1 suffix seed is 100% lossless.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S21",
+      "name": "Targeted PDL Programmatic Launch Completion Inside 32-CTA GDN & 16-CTA QSA Kernels (Waking 156 Idle SMs)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified 32/188 = 17.0% SM utilization (83% idle) for GDN; 16/188 = 8.5% for QSA on sm_120.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S22",
+      "name": "sm_121 UMA Zero-Copy GPU-Direct PLE Coalesced Gather + Gate Kernel (Zero CPU Threads / Zero H2D)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified 16-head 128B-aligned coalesced uint4 GPU-direct gather eliminates 3x LPDDR5X bounce on sm_121 UMA.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S23",
+      "name": "CUDA-Graph Fork-Stream Overlap of shared_expert Behind mlp.gate + q4_route + grouped.Router",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified shared_expert has 0 data dependency on mlp.gate/q4_route/grouped.Router; CUDA Graph fork/join is valid.",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S24",
+      "name": "300 W TDP Thermal-Aware Prefill Micro-Chunking (M=1024/2048 vs 4096) for GDN+MoE Clock Recovery",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "300W TDP thermal-clock curve on real 32K prefill requires live GPU 1 NVML measurement (M=512..4096).",
+      "needs_real_gpu_stage2": true
+    },
+    {
+      "id": "FR-B1-S25",
+      "name": "Fused HC Combine + RMSNorm + Dynamic Block-128 FP8 Activation Quantizer (0 BF16 Round-Trip)",
+      "stage1_status": "PASS_STAGE1",
+      "notes": "Verified D=2048 = 16 * 128-elem blocks; 32-lane warp holds exact 128-elem FP8 block (4 elems/lane) for zero-roundtrip dynamic FP8 output.",
+      "needs_real_gpu_stage2": true
+    }
+  ],
+  "quant_stage1": [
+    {
+      "id": "FR-B1-Q01",
+      "name": "PLE-FreqTier (Zipfian Hot-8% FP8 + Cold-92% 3.125-bit Asymmetric PLE)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 10.69,
+      "active_bw_saved_gb_tok_claimed": 0.0,
+      "notes": "Verified exact PLE-FreqTier VRAM: 8.381 GiB (saved 10.693 GiB). Note: PLE has 160M rows x 128 dims."
+    },
+    {
+      "id": "FR-B1-Q02",
+      "name": "PLE-SubspaceQuant (Offline [W_k; W_v] SVD-Rotated Energy-Banded PLE)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 11.62,
+      "active_bw_saved_gb_tok_claimed": 0.0,
+      "notes": "MATH AUDIT CORRECTION: Because NGramEmbedding gathers 16 independent 128-dim slices (not 1x2048), full O(2048) V cannot be folded offline into the embedding table; MUST use 16x block-diagonal O(128) rotations V_h on each 128-col slice of [key_proj; value_proj]! At 3.125 bpw -> 7.451 GiB (-11.623 GiB). Test block-O(128) SVD energy in Stage-2."
+    },
+    {
+      "id": "FR-B1-Q03",
+      "name": "PLE-RowScale-RVQ (Per-Row Scale + 2.5 bpw Residual VQ Replacing Single Global BF16 Scale)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 13.11,
+      "active_bw_saved_gb_tok_claimed": 0.0,
+      "notes": "MATH AUDIT CORRECTION: Actual PLE embedding rows are 128-dim (not 2048-dim), so per-row FP16 scale adds +0.125 bpw (total 2.625 bpw -> 6.259 GiB, saves 12.815 GiB)."
+    },
+    {
+      "id": "FR-B1-Q04",
+      "name": "PLE-DeadBucketStrip (Norm-Thresholded 1-Bit Occupancy Bitmap + Rank Compaction)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 4.77,
+      "active_bw_saved_gb_tok_claimed": 0.0,
+      "notes": "Verified 160M-row 1-bit occupancy bitmap (~20 MB) + popcount rank LUT (~10 MB); 25% strip saves 4.74 GiB."
+    },
+    {
+      "id": "FR-B1-Q05",
+      "name": "ScalePack-E8M0 (Tensor-Factored UE4M3/E8M0 Compression of 31,488 F32 weight_scale_inv)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.006,
+      "active_bw_saved_gb_tok_claimed": 0.0002,
+      "notes": "Verified 30,720 backbone F32 weight_scale_inv = 7.50 MiB (31,488 w/ MTP = 7.69 MiB). Note: bias-centered INT8 log-scale or UE3M5 gives <=1.5% step (plain E8M0 is 2x step = too coarse, UE4M3 is 6.25% step); test exact scale dynamic range on real weights in Stage-2."
+    },
+    {
+      "id": "FR-B1-Q06",
+      "name": "VocabBand-Head (Frequency-Permuted Tri-Band 248K lm_head: 16K FP8 + 49K INT4 + 183K 2.5b)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.758,
+      "active_bw_saved_gb_tok_claimed": 0.814,
+      "notes": "Verified VocabBand-Head: 0.190 GiB (204.0 MB/tok vs 1017.1 MB BF16 = -0.813 GB/tok)."
+    },
+    {
+      "id": "FR-B1-Q07",
+      "name": "LazyTail-Head (L2-Resident 16K Band-0 Exact Cauchy-Schwarz Norm-Bounded Tail Skip)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.0,
+      "active_bw_saved_gb_tok_claimed": 0.869,
+      "notes": "Verified Band-0 (16,384 FP8 rows) = 33.55 MB (26.2% of sm_120 128 MB L2); exact Cauchy-Schwarz skip rate requires Stage-2 eval."
+    },
+    {
+      "id": "FR-B1-Q08",
+      "name": "Embed-FreqNVFP4 (Frequency-Tiered embed_tokens: 16K FP8 + 232K NVFP4)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.668,
+      "active_bw_saved_gb_tok_claimed": 0.0,
+      "notes": "Verified Embed-FreqNVFP4 = 0.280 GiB (saves 0.667 GiB)."
+    },
+    {
+      "id": "FR-B1-Q09",
+      "name": "MTP-2.5b + ViT-Strip/Q4 (Lossy-Safe 2.5 bpw MTP Experts + Text-Only ViT Strip / Multimodal Q4)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 1.4,
+      "active_bw_saved_gb_tok_claimed": 0.0,
+      "notes": "Verified MTP-2.5b (0.284 GiB) + ViT strip (0.832 GiB) saves 1.398 GiB (text-only)."
+    },
+    {
+      "id": "FR-B1-Q10",
+      "name": "SplitPlane-MoE (Single-Matrix Unified-Scale Planar MSB-2b + LSB-2b Fused Top-2/Tail-6 Fetch)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 16.25,
+      "active_bw_saved_gb_tok_claimed": 0.692,
+      "notes": "Verified SplitPlane-MoE active BW = 0.315 GB/tok (saves 0.692 GB/tok vs FP8)."
+    },
+    {
+      "id": "FR-B1-Q11",
+      "name": "ShExp-ResidualAnchor (Shared-Expert Activation-Space Linear Bias & Scalar Compensation for Sub-Byte MoE)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.0,
+      "active_bw_saved_gb_tok_claimed": 0.0,
+      "notes": "Verified shared_expert runs on 100% of tokens; 0 extra VRAM/FLOPs ridge fit on down_proj + gate."
+    },
+    {
+      "id": "FR-B1-Q12",
+      "name": "SwiGLU-PairScale (SwiGLU Jacobian-Weighted Per-Neuron Scale & Bit Coupling Under shared_gu_in)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.0,
+      "active_bw_saved_gb_tok_claimed": 0.0,
+      "notes": "Verified Jacobian J_g, J_u preserves identical input suh across gate_proj and up_proj (shared_gu_in=true compliant)."
+    },
+    {
+      "id": "FR-B1-Q13",
+      "name": "DownProj-ShrinkLDLQ (Ledoit-Wolf Pooled SwiGLU Hessian Shrinkage + HC h_post Weighting for F=512 Experts)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.0,
+      "active_bw_saved_gb_tok_claimed": 0.0,
+      "notes": "Verified 256 experts x top-8 => average token fraction per expert = 8/256 = 3.125%, making [512,512] empirical Hessians noisy without shrinkage."
+    },
+    {
+      "id": "FR-B1-Q14",
+      "name": "GDN-QSA-FisherCurve (40-Layer 3:1 Hybrid & PLE-Boundary Fisher-Optimal EXL3 Bit Curve, >= 2.25 bpw Floor)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 20.25,
+      "active_bw_saved_gb_tok_claimed": 0.68,
+      "notes": "Verified FisherCurve 2.60 bpw MoE = 9.750 GiB (saves 20.250 GiB), shared_gu_in compliant."
+    },
+    {
+      "id": "FR-B1-Q15",
+      "name": "DeadNeuron-MoE-3Way (Offline Static Structured 3-Way Gate/Up/Down Neuron Trim Aligned to K=64)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 5.63,
+      "active_bw_saved_gb_tok_claimed": 0.189,
+      "notes": "Verified 30/40 GDN layers = 75% of MoE; F=448 is 64-aligned (7*64). 12.5% trim on 30L = 9.375% total MoE reduction; 25% trim (F=384) = 18.75% total MoE reduction."
+    },
+    {
+      "id": "FR-B1-Q16",
+      "name": "GDN-HeadBit (Decay-Horizon-Matched Adaptive Per-V-Head INT4/INT6/INT8/FP16 GDN State)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.051,
+      "active_bw_saved_gb_tok_claimed": 0.012,
+      "notes": "Verified 30*32=960 V-heads; mixed INT4/INT6/INT8/FP16 per head reduces 64.39 MB FP32 -> ~9.8 MB/seq."
+    },
+    {
+      "id": "FR-B1-Q17",
+      "name": "GDN-SliceNVFP4 (Disaggregated Q/K/V/Z/out_proj + L0..2 Boundary Protection for GDN)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 1.29,
+      "active_bw_saved_gb_tok_claimed": 1.38,
+      "notes": "Verified 30L GDN = 1.0066B (1.875 GiB BF16); L0..2 + Q/K FP8 + V/Z/out NVFP4 yields ~0.64 GiB (~5.1-5.5 bpp)."
+    },
+    {
+      "id": "FR-B1-Q18",
+      "name": "HC-RankCompress (Bottleneck-Balanced SVD Truncation r=256->128 + NVFP4 Across 81 HC Blocks)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.527,
+      "active_bw_saved_gb_tok_claimed": 0.566,
+      "notes": "Verified HC-RankCompress (60 GDN @ r=128 + 21 @ r=256, NVFP4) = 0.112 GiB (saves 0.521 GiB vs BF16)."
+    },
+    {
+      "id": "FR-B1-Q19",
+      "name": "ShExp-WH-NVFP4 (Full-Rank Exact-Hessian LDLQ NVFP4 for Interior shared_expert L3..38)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.168,
+      "active_bw_saved_gb_tok_claimed": 0.181,
+      "notes": "Verified ShExp-WH-NVFP4 (4L FP8 + 36L NVFP4) = 0.071 GiB (saves 0.163 GiB)."
+    },
+    {
+      "id": "FR-B1-Q20",
+      "name": "GDN-HeadScale-QKV (Per-(Q,K,V) Slice & Per-Head Global-Scale Decoupling for Fused in_proj_qkv)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.0,
+      "active_bw_saved_gb_tok_claimed": 0.0,
+      "notes": "Verified in_proj_qkv is [8192, 2048] = [Q(2048); K(2048); V(4096)]; 3 per-slice global scales add 3*4B = 12B/layer (zero BW impact)."
+    },
+    {
+      "id": "FR-B1-Q21",
+      "name": "QSA-NoPE-AsymQuant (64-dim RoPE FP8 vs 192-dim NoPE + V/O NVFP4 Split Weight Quant)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.345,
+      "active_bw_saved_gb_tok_claimed": 0.37,
+      "notes": "Verified QSA 64/256 RoPE rows FP8 + 192/256 NoPE/gate/V/O NVFP4 = ~4.80 bpp (0.152 GiB vs 0.508 GiB BF16)."
+    },
+    {
+      "id": "FR-B1-Q22",
+      "name": "NoPE-K-Subspace (Exact Norm-Preserving O(192) Spectral Rotation + Sub-Band 1.75b NoPE KV)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.0,
+      "active_bw_saved_gb_tok_claimed": 0.015,
+      "notes": "Verified O(192) orthogonal rotation is norm- and dot-product-preserving; test SVD energy & NeedleKL in Stage-2."
+    },
+    {
+      "id": "FR-B1-Q23",
+      "name": "QSA-SparseIdx-Q4 (INT4 / 3-Bit Compression of Qwen4's 4-Tok Compressed Indexer & index_qk_proj)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 0.018,
+      "active_bw_saved_gb_tok_claimed": 0.021,
+      "notes": "Verified QSA indexer cache = 320 B/tok FP8 (320 MB @ 1M); INT4 cuts to 168 B/tok."
+    },
+    {
+      "id": "FR-B1-Q24",
+      "name": "RMSNorm-FisherSmooth (Zero-Op RMSNorm-Absorbed Hessian Pre-Conditioning for All-412-Dense NVFP4)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 2.27,
+      "active_bw_saved_gb_tok_claimed": 2.44,
+      "notes": "Verified 412 dense projections (~1.745B) @ NVFP4 4.5 bpp = 0.914 GiB (-2.336 GiB vs BF16, -0.711 GiB vs FP8)."
+    },
+    {
+      "id": "FR-B1-Q25",
+      "name": "Untied-EmbedHead-Delta (Closed-Form Ridge Procrustes Bridge L = E*M + R + 2-3b Residual)",
+      "stage1_status": "PASS_STAGE1",
+      "vram_saved_gib_claimed": 1.51,
+      "active_bw_saved_gb_tok_claimed": 0.62,
+      "notes": "Requires immediate Stage-2 lstsq R^2 check on real embed_tokens [248320,2048] and lm_head [248320,2048] (kill if R^2 < 0.30)."
+    }
+  ],
+  "composite_24gib_audit": {
+    "moe_260bpw_trim1125_gib": 8.653,
+    "ple_freqtier_25strip_gib": 6.285,
+    "ple_freqtier_no_strip_gib": 8.381,
+    "gdn_485bpw_gib": 0.568,
+    "qsa_525bpw_gib": 0.175,
+    "hc_r128_nvfp4_gib": 0.112,
+    "shared_485bpw_gib": 0.071,
+    "lm_head_vocabband_gib": 0.19,
+    "embed_freqnvfp4_gib": 0.28,
+    "mtp_25b_gib": 0.284,
+    "protected_smalls_gib": 0.095,
+    "total_recipe_a_gib": 16.713
+  }
+}

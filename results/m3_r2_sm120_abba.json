@@ -1,0 +1,868 @@
+{
+  "milestone": "M3-R2",
+  "protocol": "4-leg dual-GPU head-to-head A-B-B-A (A1->B1->B2->A2, fresh server restart per leg)",
+  "control": {
+    "image": "tensorfold-qwen4:m3-r2a-sm120",
+    "commit": "321825bca",
+    "c1_sha": "078e755173aa"
+  },
+  "candidate": {
+    "image": "tensorfold-qwen4:m3-r2-sm120",
+    "commit": "d64efb450",
+    "c1_sha": "6894ba148953"
+  },
+  "cumulative_baselines": {
+    "M2": {
+      "C1": 28.84,
+      "DEC_GEO": 39.49,
+      "PF32k": 189.06
+    },
+    "M3_R1": {
+      "C1": 89.43,
+      "DEC_GEO": 130.54,
+      "PF32k": 2404.78
+    }
+  },
+  "decode": {
+    "C1": {
+      "a1": 77.8,
+      "a2": 78.18,
+      "ctrl_mean": 77.99,
+      "b1": 82.34,
+      "b2": 82.56,
+      "cand_mean": 82.45,
+      "speedup": 1.0572,
+      "delta_pct": 5.72
+    },
+    "C2": {
+      "a1": 134.73,
+      "a2": 137.33,
+      "ctrl_mean": 136.03,
+      "b1": 144.37,
+      "b2": 144.7,
+      "cand_mean": 144.53,
+      "speedup": 1.0625,
+      "delta_pct": 6.25
+    },
+    "C3": {
+      "a1": 167.94,
+      "a2": 173.81,
+      "ctrl_mean": 170.88,
+      "b1": 181.23,
+      "b2": 181.81,
+      "cand_mean": 181.52,
+      "speedup": 1.0623,
+      "delta_pct": 6.23
+    },
+    "S1": {
+      "a1": 81.87,
+      "a2": 85.22,
+      "ctrl_mean": 83.55,
+      "b1": 85.63,
+      "b2": 85.9,
+      "cand_mean": 85.77,
+      "speedup": 1.0266,
+      "delta_pct": 2.66
+    },
+    "S2": {
+      "a1": 127.15,
+      "a2": 131.05,
+      "ctrl_mean": 129.1,
+      "b1": 135.91,
+      "b2": 136.25,
+      "cand_mean": 136.08,
+      "speedup": 1.0541,
+      "delta_pct": 5.41
+    },
+    "DEC_GEO": {
+      "a1": 112.88,
+      "a2": 115.82,
+      "ctrl_mean": 114.35,
+      "b1": 120.18,
+      "b2": 120.51,
+      "cand_mean": 120.34,
+      "speedup": 1.0524,
+      "delta_pct": 5.24
+    }
+  },
+  "prefill": {
+    "16384": {
+      "a1": 1930.33,
+      "a2": 2496.12,
+      "ctrl_mean": 2213.22,
+      "b1": 2436.65,
+      "b2": 2420.11,
+      "cand_mean": 2428.38,
+      "speedup": 1.0972,
+      "delta_pct": 9.72
+    },
+    "32768": {
+      "a1": 2187.07,
+      "a2": 2502.75,
+      "ctrl_mean": 2344.91,
+      "b1": 2454.51,
+      "b2": 2432.3,
+      "cand_mean": 2443.41,
+      "speedup": 1.042,
+      "delta_pct": 4.2
+    },
+    "65536": {
+      "a1": 2216.27,
+      "a2": 2503.74,
+      "ctrl_mean": 2360.01,
+      "b1": 2443.07,
+      "b2": 2436.21,
+      "cand_mean": 2439.64,
+      "speedup": 1.0337,
+      "delta_pct": 3.37
+    },
+    "131072": {
+      "a1": 2209.43,
+      "a2": 2467.67,
+      "ctrl_mean": 2338.55,
+      "b1": 2404.78,
+      "b2": 2423.21,
+      "cand_mean": 2413.99,
+      "speedup": 1.0323,
+      "delta_pct": 3.23
+    }
+  },
+  "agentic": {
+    "geo_all": {
+      "a1": 126.9,
+      "a2": 128.1,
+      "ctrl_mean": 127.5,
+      "b1": 135.7,
+      "b2": 135.4,
+      "cand_mean": 135.55,
+      "speedup": 1.0631,
+      "delta_pct": 6.31
+    },
+    "geo_raw": {
+      "a1": 148.3,
+      "a2": 150.4,
+      "ctrl_mean": 149.35,
+      "b1": 159.5,
+      "b2": 159.8,
+      "cand_mean": 159.65,
+      "speedup": 1.069,
+      "delta_pct": 6.9
+    },
+    "geo_json": {
+      "a1": 108.7,
+      "a2": 109.2,
+      "ctrl_mean": 108.95,
+      "b1": 115.5,
+      "b2": 114.7,
+      "cand_mean": 115.1,
+      "speedup": 1.0564,
+      "delta_pct": 5.64
+    },
+    "agg_tps": {
+      "a1": 120.5,
+      "a2": 121.5,
+      "ctrl_mean": 121.0,
+      "b1": 128.0,
+      "b2": 127.5,
+      "cand_mean": 127.75,
+      "speedup": 1.0558,
+      "delta_pct": 5.58
+    }
+  },
+  "telemetry": {
+    "a1": {
+      "samples": 772,
+      "avg_w": 174.17,
+      "max_w": 220.05
+    },
+    "b1": {
+      "samples": 683,
+      "avg_w": 163.68,
+      "max_w": 199.29
+    },
+    "b2": {
+      "samples": 672,
+      "avg_w": 183.67,
+      "max_w": 220.04
+    },
+    "a2": {
+      "samples": 666,
+      "avg_w": 162.95,
+      "max_w": 201.73
+    }
+  },
+  "raw_legs": {
+    "a1": {
+      "climb": {
+        "label": "ABBA_A1",
+        "C1": 77.8,
+        "C2": 134.73,
+        "C3": 167.94,
+        "S1": 81.87,
+        "S2": 127.15,
+        "DEC_GEO": 112.88,
+        "C1_SHA": "078e755173aa",
+        "C1_ALL_SHAS": [
+          "078e755173aa",
+          "078e755173aa",
+          "078e755173aa"
+        ],
+        "PREFILL": {
+          "16384": {
+            "tok_s": 1930.33,
+            "prompt_tokens": 16446,
+            "runs_tok_s": [
+              1903.34,
+              1930.33,
+              2181.51
+            ]
+          },
+          "32768": {
+            "tok_s": 2187.07,
+            "prompt_tokens": 32826,
+            "runs_tok_s": [
+              2199.5,
+              2180.81,
+              2187.07
+            ]
+          },
+          "65536": {
+            "tok_s": 2216.27,
+            "prompt_tokens": 65600,
+            "runs_tok_s": [
+              2213.26,
+              2216.27,
+              2237.6
+            ]
+          },
+          "131072": {
+            "tok_s": 2209.43,
+            "prompt_tokens": 131135,
+            "runs_tok_s": [
+              2209.43,
+              2209.91,
+              2207.96
+            ]
+          }
+        }
+      },
+      "agentic": {
+        "label": "ABBA_A1",
+        "geo_all": 126.9,
+        "geo_raw": 148.3,
+        "geo_json": 108.7,
+        "agg_tps": 120.5,
+        "total_ct": 2394,
+        "total_dt": 19.87,
+        "cats": {
+          "code_refactor": 250.4,
+          "edit_file_json": 135.0,
+          "write_file_json": 87.5,
+          "diff_patch": 87.8
+        },
+        "tasks": {
+          "code_refactor_py": {
+            "cat": "code_refactor",
+            "pt": 612,
+            "ct": 260,
+            "cached": 16,
+            "dt": 1.035,
+            "tps": 252.6,
+            "sha": "93850308dd0f",
+            "clen": 917,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "code_refactor_zig": {
+            "cat": "code_refactor",
+            "pt": 629,
+            "ct": 304,
+            "cached": 624,
+            "dt": 1.228,
+            "tps": 248.2,
+            "sha": "cc66e280dd63",
+            "clen": 909,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "edit_file_json_py": {
+            "cat": "edit_file_json",
+            "pt": 644,
+            "ct": 522,
+            "cached": 639,
+            "dt": 4.17,
+            "tps": 125.3,
+            "sha": "05b203e99e10",
+            "clen": 1764,
+            "esc_nl": 38,
+            "esc_qt": 76
+          },
+          "edit_file_json_zig": {
+            "cat": "edit_file_json",
+            "pt": 649,
+            "ct": 333,
+            "cached": 644,
+            "dt": 2.292,
+            "tps": 145.4,
+            "sha": "6090ba901c1d",
+            "clen": 929,
+            "esc_nl": 19,
+            "esc_qt": 0
+          },
+          "write_file_json_py": {
+            "cat": "write_file_json",
+            "pt": 630,
+            "ct": 303,
+            "cached": 625,
+            "dt": 3.639,
+            "tps": 83.3,
+            "sha": "9d84c74a6683",
+            "clen": 1067,
+            "esc_nl": 27,
+            "esc_qt": 46
+          },
+          "write_file_json_zig": {
+            "cat": "write_file_json",
+            "pt": 636,
+            "ct": 303,
+            "cached": 16,
+            "dt": 3.295,
+            "tps": 92.0,
+            "sha": "2ad7b12ad469",
+            "clen": 913,
+            "esc_nl": 28,
+            "esc_qt": 2
+          },
+          "diff_patch_py": {
+            "cat": "diff_patch",
+            "pt": 619,
+            "ct": 172,
+            "cached": 614,
+            "dt": 2.114,
+            "tps": 81.8,
+            "sha": "81b2fe01e020",
+            "clen": 594,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "diff_patch_zig": {
+            "cat": "diff_patch",
+            "pt": 618,
+            "ct": 197,
+            "cached": 16,
+            "dt": 2.091,
+            "tps": 94.2,
+            "sha": "bffa1244a080",
+            "clen": 537,
+            "esc_nl": 0,
+            "esc_qt": 0
+          }
+        }
+      }
+    },
+    "b1": {
+      "climb": {
+        "label": "ABBA_B1",
+        "C1": 82.34,
+        "C2": 144.37,
+        "C3": 181.23,
+        "S1": 85.63,
+        "S2": 135.91,
+        "DEC_GEO": 120.18,
+        "C1_SHA": "6894ba148953",
+        "C1_ALL_SHAS": [
+          "6894ba148953",
+          "6894ba148953",
+          "6894ba148953"
+        ],
+        "PREFILL": {
+          "16384": {
+            "tok_s": 2436.65,
+            "prompt_tokens": 16446,
+            "runs_tok_s": [
+              2436.65,
+              2433.38,
+              2452.28
+            ]
+          },
+          "32768": {
+            "tok_s": 2454.51,
+            "prompt_tokens": 32826,
+            "runs_tok_s": [
+              2454.51,
+              2447.62,
+              2456.71
+            ]
+          },
+          "65536": {
+            "tok_s": 2443.07,
+            "prompt_tokens": 65600,
+            "runs_tok_s": [
+              2461.59,
+              2443.07,
+              2433.05
+            ]
+          },
+          "131072": {
+            "tok_s": 2404.78,
+            "prompt_tokens": 131135,
+            "runs_tok_s": [
+              2398.5,
+              2410.2,
+              2404.78
+            ]
+          }
+        }
+      },
+      "agentic": {
+        "label": "ABBA_B1",
+        "geo_all": 135.7,
+        "geo_raw": 159.5,
+        "geo_json": 115.5,
+        "agg_tps": 128.0,
+        "total_ct": 2461,
+        "total_dt": 19.22,
+        "cats": {
+          "code_refactor": 261.8,
+          "edit_file_json": 141.6,
+          "write_file_json": 94.2,
+          "diff_patch": 97.1
+        },
+        "tasks": {
+          "code_refactor_py": {
+            "cat": "code_refactor",
+            "pt": 612,
+            "ct": 260,
+            "cached": 16,
+            "dt": 0.982,
+            "tps": 265.8,
+            "sha": "93850308dd0f",
+            "clen": 917,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "code_refactor_zig": {
+            "cat": "code_refactor",
+            "pt": 629,
+            "ct": 304,
+            "cached": 624,
+            "dt": 1.181,
+            "tps": 258.0,
+            "sha": "cc66e280dd63",
+            "clen": 909,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "edit_file_json_py": {
+            "cat": "edit_file_json",
+            "pt": 644,
+            "ct": 522,
+            "cached": 639,
+            "dt": 3.968,
+            "tps": 131.6,
+            "sha": "05b203e99e10",
+            "clen": 1764,
+            "esc_nl": 38,
+            "esc_qt": 76
+          },
+          "edit_file_json_zig": {
+            "cat": "edit_file_json",
+            "pt": 649,
+            "ct": 333,
+            "cached": 644,
+            "dt": 2.187,
+            "tps": 152.4,
+            "sha": "6090ba901c1d",
+            "clen": 929,
+            "esc_nl": 19,
+            "esc_qt": 0
+          },
+          "write_file_json_py": {
+            "cat": "write_file_json",
+            "pt": 630,
+            "ct": 303,
+            "cached": 625,
+            "dt": 3.464,
+            "tps": 87.5,
+            "sha": "9d84c74a6683",
+            "clen": 1067,
+            "esc_nl": 27,
+            "esc_qt": 46
+          },
+          "write_file_json_zig": {
+            "cat": "write_file_json",
+            "pt": 636,
+            "ct": 303,
+            "cached": 16,
+            "dt": 2.992,
+            "tps": 101.3,
+            "sha": "2ad7b12ad469",
+            "clen": 913,
+            "esc_nl": 28,
+            "esc_qt": 2
+          },
+          "diff_patch_py": {
+            "cat": "diff_patch",
+            "pt": 619,
+            "ct": 183,
+            "cached": 614,
+            "dt": 2.12,
+            "tps": 86.7,
+            "sha": "4cd871c4e519",
+            "clen": 631,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "diff_patch_zig": {
+            "cat": "diff_patch",
+            "pt": 618,
+            "ct": 253,
+            "cached": 16,
+            "dt": 2.327,
+            "tps": 108.8,
+            "sha": "c25ca0f93905",
+            "clen": 679,
+            "esc_nl": 0,
+            "esc_qt": 0
+          }
+        }
+      }
+    },
+    "b2": {
+      "climb": {
+        "label": "ABBA_B2",
+        "C1": 82.56,
+        "C2": 144.7,
+        "C3": 181.81,
+        "S1": 85.9,
+        "S2": 136.25,
+        "DEC_GEO": 120.51,
+        "C1_SHA": "6894ba148953",
+        "C1_ALL_SHAS": [
+          "6894ba148953",
+          "6894ba148953",
+          "6894ba148953"
+        ],
+        "PREFILL": {
+          "16384": {
+            "tok_s": 2420.11,
+            "prompt_tokens": 16446,
+            "runs_tok_s": [
+              2418.11,
+              2420.11,
+              2428.98
+            ]
+          },
+          "32768": {
+            "tok_s": 2432.3,
+            "prompt_tokens": 32826,
+            "runs_tok_s": [
+              2432.3,
+              2432.69,
+              2427.27
+            ]
+          },
+          "65536": {
+            "tok_s": 2436.21,
+            "prompt_tokens": 65600,
+            "runs_tok_s": [
+              2421.55,
+              2451.54,
+              2436.21
+            ]
+          },
+          "131072": {
+            "tok_s": 2423.21,
+            "prompt_tokens": 131135,
+            "runs_tok_s": [
+              2415.28,
+              2423.31,
+              2423.21
+            ]
+          }
+        }
+      },
+      "agentic": {
+        "label": "ABBA_B2",
+        "geo_all": 135.4,
+        "geo_raw": 159.8,
+        "geo_json": 114.7,
+        "agg_tps": 127.5,
+        "total_ct": 2461,
+        "total_dt": 19.3,
+        "cats": {
+          "code_refactor": 262.5,
+          "edit_file_json": 142.0,
+          "write_file_json": 92.6,
+          "diff_patch": 97.3
+        },
+        "tasks": {
+          "code_refactor_py": {
+            "cat": "code_refactor",
+            "pt": 612,
+            "ct": 260,
+            "cached": 16,
+            "dt": 0.979,
+            "tps": 266.4,
+            "sha": "93850308dd0f",
+            "clen": 917,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "code_refactor_zig": {
+            "cat": "code_refactor",
+            "pt": 629,
+            "ct": 304,
+            "cached": 624,
+            "dt": 1.179,
+            "tps": 258.6,
+            "sha": "cc66e280dd63",
+            "clen": 909,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "edit_file_json_py": {
+            "cat": "edit_file_json",
+            "pt": 644,
+            "ct": 522,
+            "cached": 639,
+            "dt": 3.96,
+            "tps": 131.9,
+            "sha": "05b203e99e10",
+            "clen": 1764,
+            "esc_nl": 38,
+            "esc_qt": 76
+          },
+          "edit_file_json_zig": {
+            "cat": "edit_file_json",
+            "pt": 649,
+            "ct": 333,
+            "cached": 644,
+            "dt": 2.181,
+            "tps": 152.8,
+            "sha": "6090ba901c1d",
+            "clen": 929,
+            "esc_nl": 19,
+            "esc_qt": 0
+          },
+          "write_file_json_py": {
+            "cat": "write_file_json",
+            "pt": 630,
+            "ct": 303,
+            "cached": 625,
+            "dt": 3.457,
+            "tps": 87.7,
+            "sha": "9d84c74a6683",
+            "clen": 1067,
+            "esc_nl": 27,
+            "esc_qt": 46
+          },
+          "write_file_json_zig": {
+            "cat": "write_file_json",
+            "pt": 636,
+            "ct": 303,
+            "cached": 16,
+            "dt": 3.101,
+            "tps": 97.8,
+            "sha": "2ad7b12ad469",
+            "clen": 913,
+            "esc_nl": 28,
+            "esc_qt": 2
+          },
+          "diff_patch_py": {
+            "cat": "diff_patch",
+            "pt": 619,
+            "ct": 183,
+            "cached": 614,
+            "dt": 2.119,
+            "tps": 86.7,
+            "sha": "4cd871c4e519",
+            "clen": 631,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "diff_patch_zig": {
+            "cat": "diff_patch",
+            "pt": 618,
+            "ct": 253,
+            "cached": 16,
+            "dt": 2.32,
+            "tps": 109.1,
+            "sha": "c25ca0f93905",
+            "clen": 679,
+            "esc_nl": 0,
+            "esc_qt": 0
+          }
+        }
+      }
+    },
+    "a2": {
+      "climb": {
+        "label": "ABBA_A2",
+        "C1": 78.18,
+        "C2": 137.33,
+        "C3": 173.81,
+        "S1": 85.22,
+        "S2": 131.05,
+        "DEC_GEO": 115.82,
+        "C1_SHA": "078e755173aa",
+        "C1_ALL_SHAS": [
+          "078e755173aa",
+          "078e755173aa",
+          "078e755173aa"
+        ],
+        "PREFILL": {
+          "16384": {
+            "tok_s": 2496.12,
+            "prompt_tokens": 16446,
+            "runs_tok_s": [
+              2496.12,
+              2510.53,
+              2485.49
+            ]
+          },
+          "32768": {
+            "tok_s": 2502.75,
+            "prompt_tokens": 32826,
+            "runs_tok_s": [
+              2508.66,
+              2502.75,
+              2497.52
+            ]
+          },
+          "65536": {
+            "tok_s": 2503.74,
+            "prompt_tokens": 65600,
+            "runs_tok_s": [
+              2489.6,
+              2503.74,
+              2506.2
+            ]
+          },
+          "131072": {
+            "tok_s": 2467.67,
+            "prompt_tokens": 131135,
+            "runs_tok_s": [
+              2467.67,
+              2469.23,
+              2459.3
+            ]
+          }
+        }
+      },
+      "agentic": {
+        "label": "ABBA_A2",
+        "geo_all": 128.1,
+        "geo_raw": 150.4,
+        "geo_json": 109.2,
+        "agg_tps": 121.5,
+        "total_ct": 2394,
+        "total_dt": 19.71,
+        "cats": {
+          "code_refactor": 253.3,
+          "edit_file_json": 135.2,
+          "write_file_json": 88.2,
+          "diff_patch": 89.3
+        },
+        "tasks": {
+          "code_refactor_py": {
+            "cat": "code_refactor",
+            "pt": 612,
+            "ct": 260,
+            "cached": 16,
+            "dt": 1.011,
+            "tps": 257.9,
+            "sha": "93850308dd0f",
+            "clen": 917,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "code_refactor_zig": {
+            "cat": "code_refactor",
+            "pt": 629,
+            "ct": 304,
+            "cached": 624,
+            "dt": 1.225,
+            "tps": 248.7,
+            "sha": "cc66e280dd63",
+            "clen": 909,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "edit_file_json_py": {
+            "cat": "edit_file_json",
+            "pt": 644,
+            "ct": 522,
+            "cached": 639,
+            "dt": 4.16,
+            "tps": 125.5,
+            "sha": "05b203e99e10",
+            "clen": 1764,
+            "esc_nl": 38,
+            "esc_qt": 76
+          },
+          "edit_file_json_zig": {
+            "cat": "edit_file_json",
+            "pt": 649,
+            "ct": 333,
+            "cached": 644,
+            "dt": 2.29,
+            "tps": 145.6,
+            "sha": "6090ba901c1d",
+            "clen": 929,
+            "esc_nl": 19,
+            "esc_qt": 0
+          },
+          "write_file_json_py": {
+            "cat": "write_file_json",
+            "pt": 630,
+            "ct": 303,
+            "cached": 625,
+            "dt": 3.64,
+            "tps": 83.3,
+            "sha": "9d84c74a6683",
+            "clen": 1067,
+            "esc_nl": 27,
+            "esc_qt": 46
+          },
+          "write_file_json_zig": {
+            "cat": "write_file_json",
+            "pt": 636,
+            "ct": 303,
+            "cached": 16,
+            "dt": 3.245,
+            "tps": 93.4,
+            "sha": "2ad7b12ad469",
+            "clen": 913,
+            "esc_nl": 28,
+            "esc_qt": 2
+          },
+          "diff_patch_py": {
+            "cat": "diff_patch",
+            "pt": 619,
+            "ct": 172,
+            "cached": 614,
+            "dt": 2.095,
+            "tps": 82.5,
+            "sha": "81b2fe01e020",
+            "clen": 594,
+            "esc_nl": 0,
+            "esc_qt": 0
+          },
+          "diff_patch_zig": {
+            "cat": "diff_patch",
+            "pt": 618,
+            "ct": 197,
+            "cached": 16,
+            "dt": 2.04,
+            "tps": 96.6,
+            "sha": "bffa1244a080",
+            "clen": 537,
+            "esc_nl": 0,
+            "esc_qt": 0
+          }
+        }
+      }
+    }
+  }
+}

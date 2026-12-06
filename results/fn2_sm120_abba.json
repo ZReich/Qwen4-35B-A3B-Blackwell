@@ -1,0 +1,315 @@
+{
+  "headline_pillar_order": "1x C1 FIRST",
+  "control": {
+    "label": "FN-1",
+    "image": "tensorfold-qwen4:fn-sm120-r1",
+    "commit": "7eb5b8891675382e039226dce914f67642433e85"
+  },
+  "candidate": {
+    "label": "FN-2+",
+    "image": "tensorfold-qwen4:fn-sm120-r2",
+    "commit": "a6d86e3bb6a9a55d41353391a1fe3bed2639f096"
+  },
+  "hardware": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition (sm_120, 188 SMs, 95.59 GiB GDDR7, 300.00 W TDP cap, GPU 0 TP=1)",
+  "serve_config_abba": "--context 262144 --parallel 4 --max-tokens 32768 --kv-cache fp8 --drafter /models/draft --prompt-cache-gib 8, TENSORFOLD_MEMORY_RESERVE_GIB=4",
+  "serve_config_1m": "--context 1048576 --parallel 2 --max-tokens 32768 --kv-cache fp8 --drafter /models/draft --prompt-cache-gib 8, TENSORFOLD_MEMORY_RESERVE_GIB=4",
+  "rounding_note": "delta_tok_s and delta_pct are computed from 2-decimal rounded r1_mean and r2_mean (C1@256: 282.12 vs 222.29 -> +59.83 / +26.92%; unrounded 2-leg means match within 0.01%).",
+  "decode_256": {
+    "C1": {
+      "r1_a1": 221.92,
+      "r1_a2": 222.66,
+      "r1_mean": 222.29,
+      "r2_b1": 282.96,
+      "r2_b2": 281.27,
+      "r2_mean": 282.12,
+      "delta_tok_s": 59.83,
+      "delta_pct": 26.92
+    },
+    "S1": {
+      "r1_a1": 210.34,
+      "r1_a2": 208.41,
+      "r1_mean": 209.38,
+      "r2_b1": 227.52,
+      "r2_b2": 228.22,
+      "r2_mean": 227.87,
+      "delta_tok_s": 18.49,
+      "delta_pct": 8.83
+    },
+    "C2": {
+      "r1_a1": 372.49,
+      "r1_a2": 367.25,
+      "r1_mean": 369.87,
+      "r2_b1": 420.8,
+      "r2_b2": 420.79,
+      "r2_mean": 420.8,
+      "delta_tok_s": 50.93,
+      "delta_pct": 13.77
+    },
+    "C3": {
+      "r1_a1": 498.9,
+      "r1_a2": 495.96,
+      "r1_mean": 497.43,
+      "r2_b1": 526.66,
+      "r2_b2": 524.46,
+      "r2_mean": 525.56,
+      "delta_tok_s": 28.13,
+      "delta_pct": 5.66
+    },
+    "S2": {
+      "r1_a1": 267.61,
+      "r1_a2": 266.98,
+      "r1_mean": 267.3,
+      "r2_b1": 284.94,
+      "r2_b2": 284.69,
+      "r2_mean": 284.81,
+      "delta_tok_s": 17.51,
+      "delta_pct": 6.55
+    },
+    "DEC_GEO": {
+      "r1_a1": 297.27,
+      "r1_a2": 295.59,
+      "r1_mean": 296.43,
+      "r2_b1": 332.52,
+      "r2_b2": 331.99,
+      "r2_mean": 332.25,
+      "delta_tok_s": 35.82,
+      "delta_pct": 12.08
+    }
+  },
+  "decode_1024": {
+    "C1": {
+      "r1_a1": 249.08,
+      "r1_a2": 250.53,
+      "r1_mean": 249.81,
+      "r2_b1": 299.74,
+      "r2_b2": 300.54,
+      "r2_mean": 300.14,
+      "delta_tok_s": 50.33,
+      "delta_pct": 20.15
+    },
+    "S1": {
+      "r1_a1": 211.36,
+      "r1_a2": 212.09,
+      "r1_mean": 211.73,
+      "r2_b1": 235.69,
+      "r2_b2": 235.66,
+      "r2_mean": 235.68,
+      "delta_tok_s": 23.95,
+      "delta_pct": 11.31
+    },
+    "C2": {
+      "r1_a1": 403.16,
+      "r1_a2": 402.39,
+      "r1_mean": 402.77,
+      "r2_b1": 437.27,
+      "r2_b2": 441.9,
+      "r2_mean": 439.58,
+      "delta_tok_s": 36.81,
+      "delta_pct": 9.14
+    },
+    "C3": {
+      "r1_a1": 541.22,
+      "r1_a2": 541.15,
+      "r1_mean": 541.18,
+      "r2_b1": 543.73,
+      "r2_b2": 546.41,
+      "r2_mean": 545.07,
+      "delta_tok_s": 3.89,
+      "delta_pct": 0.72
+    },
+    "S2": {
+      "r1_a1": 281.72,
+      "r1_a2": 283.53,
+      "r1_mean": 282.62,
+      "r2_b1": 296.17,
+      "r2_b2": 303.81,
+      "r2_mean": 299.99,
+      "delta_tok_s": 17.37,
+      "delta_pct": 6.15
+    },
+    "DEC_GEO": {
+      "r1_a1": 317.69,
+      "r1_a2": 318.56,
+      "r1_mean": 318.12,
+      "r2_b1": 346.22,
+      "r2_b2": 349.24,
+      "r2_mean": 347.73,
+      "delta_tok_s": 29.61,
+      "delta_pct": 9.31
+    }
+  },
+  "prefill": {
+    "16384": {
+      "prompt_tokens": 16444,
+      "r1_a1": 12949.2,
+      "r1_a2": 12959.38,
+      "r1_mean": 12954.29,
+      "r2_b1": 13094.13,
+      "r2_b2": 13110.25,
+      "r2_mean": 13102.19,
+      "delta_tok_s": 147.9,
+      "delta_pct": 1.14
+    },
+    "32768": {
+      "prompt_tokens": 32824,
+      "r1_a1": 12845.2,
+      "r1_a2": 12849.19,
+      "r1_mean": 12847.19,
+      "r2_b1": 12954.17,
+      "r2_b2": 12962.26,
+      "r2_mean": 12958.22,
+      "delta_tok_s": 111.03,
+      "delta_pct": 0.86
+    },
+    "65536": {
+      "prompt_tokens": 65598,
+      "r1_a1": 12449.03,
+      "r1_a2": 12456.83,
+      "r1_mean": 12452.93,
+      "r2_b1": 12623.03,
+      "r2_b2": 12637.72,
+      "r2_mean": 12630.38,
+      "delta_tok_s": 177.45,
+      "delta_pct": 1.42
+    },
+    "131072": {
+      "prompt_tokens": 131133,
+      "r1_a1": 11621.71,
+      "r1_a2": 11653.48,
+      "r1_mean": 11637.59,
+      "r2_b1": 11786.44,
+      "r2_b2": 11816.33,
+      "r2_mean": 11801.39,
+      "delta_tok_s": 163.8,
+      "delta_pct": 1.41
+    }
+  },
+  "agentic_copy": {
+    "geo_all": {
+      "r1": 343.6,
+      "r2": 600.5,
+      "delta_pct": 74.77
+    },
+    "geo_raw": {
+      "r1": 419.8,
+      "r2": 517.7,
+      "delta_pct": 23.32
+    },
+    "geo_json": {
+      "r1": 281.2,
+      "r2": 696.5,
+      "delta_pct": 147.69
+    },
+    "agg_tps": {
+      "r1": 316.7,
+      "r2": 615.1,
+      "delta_pct": 94.22
+    },
+    "categories": {
+      "code_refactor": {
+        "r1": 741.3,
+        "r2": 766.0,
+        "delta_pct": 3.33
+      },
+      "edit_file_json": {
+        "r1": 366.1,
+        "r2": 711.2,
+        "delta_pct": 94.26
+      },
+      "write_file_json": {
+        "r1": 216.0,
+        "r2": 682.2,
+        "delta_pct": 215.83
+      },
+      "diff_patch": {
+        "r1": 237.7,
+        "r2": 349.9,
+        "delta_pct": 47.2
+      }
+    }
+  },
+  "needles": {
+    "n135k": {
+      "label": "needle_135000",
+      "target_tokens": 135000,
+      "prompt_tokens": 135279,
+      "cached_tokens": 15,
+      "depth": 0.5,
+      "secret": "gilded-prism-4557",
+      "answer": "gilded-prism-4557",
+      "found": true,
+      "prefill_seconds": 12.183,
+      "prefill_tok_s": 11102.47,
+      "decode_tok_s": 148.19,
+      "total_seconds": 12.29
+    },
+    "n256k": {
+      "label": "needle_256000",
+      "target_tokens": 256000,
+      "prompt_tokens": 256550,
+      "cached_tokens": 15,
+      "depth": 0.5,
+      "secret": "gilded-prism-4557",
+      "answer": "gilded-prism-4557",
+      "found": true,
+      "prefill_seconds": 25.276,
+      "prefill_tok_s": 10149.33,
+      "decode_tok_s": 99.4,
+      "total_seconds": 25.45
+    },
+    "n980k_1m": {
+      "label": "needle_980000",
+      "target_tokens": 980000,
+      "prompt_tokens": 982038,
+      "cached_tokens": 15,
+      "depth": 0.5,
+      "secret": "gilded-prism-4557",
+      "answer": "gilded-prism-4557",
+      "found": true,
+      "prefill_seconds": 148.618,
+      "prefill_tok_s": 6607.71,
+      "decode_tok_s": 71.62,
+      "total_seconds": 149.05
+    },
+    "1m_vram_note": "PLE_GPU AUTO-ON (19.07 GiB uploaded; free 52.10 GiB - needed 27.28 GiB fp8 KV); peak VRAM 71.12 GiB <= 95.59 GiB"
+  },
+  "nvml": {
+    "abba_decode_agentic_needles": {
+      "gpu0_samples": 732,
+      "gpu0_avg_w": 235.21,
+      "gpu0_max_w": 308.24,
+      "gpu0_peak_vram_mib": 71112,
+      "gpu0_peak_vram_gib": 69.45,
+      "tdp_cap_w": 300.0
+    },
+    "abba_prefill": {
+      "gpu0_samples": 352,
+      "gpu0_avg_w": 193.64,
+      "gpu0_max_w": 306.66,
+      "gpu0_peak_vram_mib": 67746,
+      "gpu0_peak_vram_gib": 66.16,
+      "tdp_cap_w": 300.0
+    },
+    "needle_1m_kprof": {
+      "gpu0_samples": 262,
+      "gpu0_avg_w": 217.49,
+      "gpu0_max_w": 300.31,
+      "gpu0_peak_vram_mib": 72830,
+      "gpu0_peak_vram_gib": 71.12,
+      "tdp_cap_w": 300.0
+    },
+    "memcheck": {
+      "gpu0_samples": 110,
+      "gpu0_avg_w": 81.83,
+      "gpu0_max_w": 171.65,
+      "gpu0_peak_vram_mib": 60972,
+      "gpu0_peak_vram_gib": 59.54,
+      "tdp_cap_w": 300.0
+    }
+  },
+  "attribution": {
+    "tensorfold_engine": "ashhart/TensorFold (Apache-2.0; pre-0.6.0 MIT), pinned commit 3d0b1b5043a04b595c9ec5241af0f731054613df, selective PR #6554 pre-quantized loaders",
+    "flashnext_recipe": "devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (Apache-2.0, adapted from MiaAI-Lab DGX Spark TensorFold recipes and z-lab/dflash MIT), Wave 6/7 optimizations (W6-U04 GITTINS-BLOCK, FR-B2-07)",
+    "drafter_model": "RadixArk/Qwen4-35B-A3B-Dflash2 unmodified 5-layer causal block-diffusion drafter (cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7)"
+  }
+}

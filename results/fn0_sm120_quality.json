@@ -1,0 +1,508 @@
+{
+  "milestone": "FN-0",
+  "docker_image": "tensorfold-qwen4:fn-sm120-base",
+  "git_head": "fffd1b7f4a85c6bd2778b5ba02f8ee3f3718283d",
+  "attribution": {
+    "tensorfold": "ashhart/TensorFold (Apache-2.0; pre-0.6.0 code MIT), pinned commit 3d0b1b5043a04b595c9ec5241af0f731054613df",
+    "flashnext_qwen4_recipe": "devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (Apache-2.0, adapted from MiaAI-Lab DGX Spark TensorFold recipes and z-lab/dflash MIT), patches/0001..0011",
+    "dflash2_drafter": "RadixArk/Qwen4-35B-A3B-Dflash2 unmodified 5-layer causal block-diffusion drafter weights at pinned revision cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7 (model.safetensors sha256: 50dd263ecee4e8e8ec26c1a7c3d3b9630450305483c35cad2f4b60cb7ad3dc9d)"
+  },
+  "http_checks": {
+    "tool_choice_ok": true,
+    "tool_call": [
+      {
+        "id": "call_f590d86b540b1a7e3fc7d11f",
+        "type": "function",
+        "function": {
+          "name": "get_weather",
+          "arguments": "{\"city\":\"Tokyo\"}"
+        }
+      }
+    ],
+    "json_schema_ok": true,
+    "json_schema_obj": {
+      "answer": 42,
+      "unit": "ms"
+    }
+  },
+  "hard20_and_math_code": {
+    "model": "Qwen4-35B-A3B-FP8",
+    "thinking": false,
+    "math_ok": 10,
+    "math_total": 10,
+    "math_acc": 100.0,
+    "code_ok": 5,
+    "code_total": 5,
+    "code_pass1": 100.0,
+    "tokens_per_solve": 288.1,
+    "hard20_ok": 19,
+    "hard20_total": 20,
+    "hard20_acc": 95.0,
+    "hard20_math_ok": 12,
+    "hard20_code_ok": 7,
+    "hard20_tokens": 10724,
+    "math_details": [
+      {
+        "idx": 1,
+        "got": "679",
+        "want": "679",
+        "ok": true,
+        "tokens": 233,
+        "dt": 0.73
+      },
+      {
+        "idx": 2,
+        "got": "200",
+        "want": "200",
+        "ok": true,
+        "tokens": 693,
+        "dt": 2.7
+      },
+      {
+        "idx": 3,
+        "got": "48",
+        "want": "48",
+        "ok": true,
+        "tokens": 327,
+        "dt": 1.1
+      },
+      {
+        "idx": 4,
+        "got": "463",
+        "want": "463",
+        "ok": true,
+        "tokens": 559,
+        "dt": 1.67
+      },
+      {
+        "idx": 5,
+        "got": "20",
+        "want": "20",
+        "ok": true,
+        "tokens": 498,
+        "dt": 1.59
+      },
+      {
+        "idx": 6,
+        "got": "2",
+        "want": "2",
+        "ok": true,
+        "tokens": 423,
+        "dt": 1.64
+      },
+      {
+        "idx": 7,
+        "got": "6",
+        "want": "6",
+        "ok": true,
+        "tokens": 129,
+        "dt": 0.41
+      },
+      {
+        "idx": 8,
+        "got": "-17",
+        "want": "-17",
+        "ok": true,
+        "tokens": 348,
+        "dt": 1.04
+      },
+      {
+        "idx": 9,
+        "got": "240",
+        "want": "240",
+        "ok": true,
+        "tokens": 194,
+        "dt": 0.7
+      },
+      {
+        "idx": 10,
+        "got": "3",
+        "want": "3",
+        "ok": true,
+        "tokens": 192,
+        "dt": 0.74
+      }
+    ],
+    "code_details": [
+      {
+        "idx": 1,
+        "ok": true,
+        "tokens": 104,
+        "dt": 0.34
+      },
+      {
+        "idx": 2,
+        "ok": true,
+        "tokens": 152,
+        "dt": 0.46
+      },
+      {
+        "idx": 3,
+        "ok": true,
+        "tokens": 125,
+        "dt": 0.45
+      },
+      {
+        "idx": 4,
+        "ok": true,
+        "tokens": 175,
+        "dt": 0.56
+      },
+      {
+        "idx": 5,
+        "ok": true,
+        "tokens": 169,
+        "dt": 0.71
+      }
+    ],
+    "hard20_details": [
+      {
+        "id": "P01_mod_tower",
+        "kind": "math",
+        "got": "43",
+        "want": "43",
+        "ok": true,
+        "tokens": 451,
+        "dt": 1.79
+      },
+      {
+        "id": "P02_derangement_constrained",
+        "kind": "math",
+        "got": "212",
+        "want": "212",
+        "ok": true,
+        "tokens": 1409,
+        "dt": 5.03
+      },
+      {
+        "id": "P03_diophantine_grid",
+        "kind": "math",
+        "got": "12",
+        "want": "12",
+        "ok": true,
+        "tokens": 862,
+        "dt": 2.73
+      },
+      {
+        "id": "P04_trailing_zeros_product",
+        "kind": "math",
+        "got": "56",
+        "want": "56",
+        "ok": true,
+        "tokens": 363,
+        "dt": 1.08
+      },
+      {
+        "id": "P05_binom_mod",
+        "kind": "math",
+        "got": "1",
+        "want": "1",
+        "ok": true,
+        "tokens": 476,
+        "dt": 1.82
+      },
+      {
+        "id": "P06_fibonacci_gcd",
+        "kind": "math",
+        "got": "40",
+        "want": "40",
+        "ok": true,
+        "tokens": 816,
+        "dt": 2.23
+      },
+      {
+        "id": "P07_grid_avoid_center",
+        "kind": "math",
+        "got": "299",
+        "want": "299",
+        "ok": true,
+        "tokens": 567,
+        "dt": 1.92
+      },
+      {
+        "id": "P08_rec_func_python",
+        "kind": "math",
+        "got": "2341",
+        "want": "2341",
+        "ok": true,
+        "tokens": 506,
+        "dt": 1.19
+      },
+      {
+        "id": "P09_subset_sum_mod",
+        "kind": "math",
+        "got": "1376",
+        "want": "1376",
+        "ok": true,
+        "tokens": 582,
+        "dt": 1.9
+      },
+      {
+        "id": "P10_xor_cycle",
+        "kind": "math",
+        "got": "26",
+        "want": "26",
+        "ok": true,
+        "tokens": 537,
+        "dt": 1.98
+      },
+      {
+        "id": "P11_expected_coin",
+        "kind": "math",
+        "got": "10",
+        "want": "10",
+        "ok": true,
+        "tokens": 1151,
+        "dt": 4.65
+      },
+      {
+        "id": "P12_divisor_sum_sq",
+        "kind": "math",
+        "got": "84",
+        "want": "84",
+        "ok": true,
+        "tokens": 264,
+        "dt": 0.86
+      },
+      {
+        "id": "C1_interval_union_k",
+        "kind": "code",
+        "ok": true,
+        "tokens": 145,
+        "dt": 0.49
+      },
+      {
+        "id": "C2_expr_eval_pow_unary",
+        "kind": "code",
+        "ok": true,
+        "tokens": 651,
+        "dt": 2.44
+      },
+      {
+        "id": "C3_topo_lex_smallest",
+        "kind": "code",
+        "ok": true,
+        "tokens": 216,
+        "dt": 0.77
+      },
+      {
+        "id": "C4_regex_star_dot_plus",
+        "kind": "code",
+        "ok": true,
+        "tokens": 879,
+        "dt": 3.46
+      },
+      {
+        "id": "C5_min_window_subseq",
+        "kind": "code",
+        "ok": true,
+        "tokens": 321,
+        "dt": 1.29
+      },
+      {
+        "id": "C6_lru_ttl_cache",
+        "kind": "code",
+        "ok": false,
+        "tokens": 228,
+        "dt": 0.93
+      },
+      {
+        "id": "C7_eval_rpn",
+        "kind": "code",
+        "ok": true,
+        "tokens": 125,
+        "dt": 0.44
+      },
+      {
+        "id": "C8_shortest_path",
+        "kind": "code",
+        "ok": true,
+        "tokens": 175,
+        "dt": 0.63
+      }
+    ]
+  },
+  "needle_256k_p4_135k_note": "135k passed on --context 262144 --parallel 4 (prompt=135279, cached=15, prefill=10575.28 tok/s, decode=131.52 tok/s, found=yes, answer=gilded-prism-4557). target=262000 produced prompt=262556 > 262144 ctx on 256k server (HTTP 400), and passed cleanly on --context 1048576 --parallel 2.",
+  "needles_1m_p2": {
+    "results": [
+      {
+        "label": "needle_135000",
+        "target_tokens": 135000,
+        "prompt_tokens": 135279,
+        "cached_tokens": 15,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 12.089,
+        "prefill_tok_s": 11188.6,
+        "decode_tok_s": 129.09,
+        "total_seconds": 12.2
+      },
+      {
+        "label": "needle_262000",
+        "target_tokens": 262000,
+        "prompt_tokens": 262556,
+        "cached_tokens": 15,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 26.221,
+        "prefill_tok_s": 10012.47,
+        "decode_tok_s": 100.07,
+        "total_seconds": 26.39
+      }
+    ]
+  },
+  "exact_smoke": {
+    "flips": 0,
+    "total": 4,
+    "checks_per_prompt": 6,
+    "rows": [
+      {
+        "id": "prose_greedy",
+        "cold_plain_sha": "aebaf59be0ae22a1",
+        "cold_draft_sha": "aebaf59be0ae22a1",
+        "warm_draft_sha": "aebaf59be0ae22a1",
+        "s4_draft_shas": [
+          "aebaf59be0ae22a1",
+          "aebaf59be0ae22a1",
+          "aebaf59be0ae22a1",
+          "aebaf59be0ae22a1"
+        ],
+        "draft_vs_plain_eq": true,
+        "cold_vs_warm_eq": true,
+        "s4_concurrent_eq": true,
+        "seed_control_differs": true,
+        "n_tokens": 128,
+        "spec_cold": {
+          "rounds": 79,
+          "drafted": 94,
+          "accepted": 48,
+          "acceptance_rate": 0.5106382978723404,
+          "tokens_per_round": 1.620253164556962
+        }
+      },
+      {
+        "id": "code_greedy",
+        "cold_plain_sha": "9bce257b299d3be9",
+        "cold_draft_sha": "9bce257b299d3be9",
+        "warm_draft_sha": "9bce257b299d3be9",
+        "s4_draft_shas": [
+          "9bce257b299d3be9",
+          "9bce257b299d3be9",
+          "9bce257b299d3be9",
+          "9bce257b299d3be9"
+        ],
+        "draft_vs_plain_eq": true,
+        "cold_vs_warm_eq": true,
+        "s4_concurrent_eq": true,
+        "seed_control_differs": true,
+        "n_tokens": 128,
+        "spec_cold": {
+          "rounds": 60,
+          "drafted": 92,
+          "accepted": 67,
+          "acceptance_rate": 0.7282608695652174,
+          "tokens_per_round": 2.1333333333333333
+        }
+      },
+      {
+        "id": "reasoning_greedy",
+        "cold_plain_sha": "360cd030359f818b",
+        "cold_draft_sha": "360cd030359f818b",
+        "warm_draft_sha": "360cd030359f818b",
+        "s4_draft_shas": [
+          "360cd030359f818b",
+          "360cd030359f818b",
+          "360cd030359f818b",
+          "360cd030359f818b"
+        ],
+        "draft_vs_plain_eq": true,
+        "cold_vs_warm_eq": true,
+        "s4_concurrent_eq": true,
+        "seed_control_differs": true,
+        "n_tokens": 128,
+        "spec_cold": {
+          "rounds": 44,
+          "drafted": 101,
+          "accepted": 83,
+          "acceptance_rate": 0.8217821782178217,
+          "tokens_per_round": 2.909090909090909
+        }
+      },
+      {
+        "id": "prose_seeded",
+        "cold_plain_sha": "a59e65296eae9730",
+        "cold_draft_sha": "a59e65296eae9730",
+        "warm_draft_sha": "a59e65296eae9730",
+        "s4_draft_shas": [
+          "a59e65296eae9730",
+          "a59e65296eae9730",
+          "a59e65296eae9730",
+          "a59e65296eae9730"
+        ],
+        "draft_vs_plain_eq": true,
+        "cold_vs_warm_eq": true,
+        "s4_concurrent_eq": true,
+        "seed_control_differs": true,
+        "n_tokens": 64,
+        "spec_cold": {
+          "rounds": 49,
+          "drafted": 50,
+          "accepted": 14,
+          "acceptance_rate": 0.28,
+          "tokens_per_round": 1.3061224489795917
+        }
+      }
+    ]
+  },
+  "build_and_static_gates": {
+    "dflash2_sha256_verified": true,
+    "fp8_experts_sm120a_f2fp_sass_count": 256,
+    "fp8_experts_ptxas_spills_sm80_to_sm121a": "0 B stack / 0 B spill stores / 0 B spill loads (including sm_120a -DTF_NATIVE_FP_DECODE)",
+    "flashnext_gdn_ptxas_spills_sm80_to_sm121a": "0 B stack / 0 B spills",
+    "preexisting_upstream_ptxas_notes": [
+      "flashnext_attn.cu (fn_attn_prep_lanes, fn_attn_prep_lanes_kv8, fn_qsa_pool_lanes): 32 B stack frame, 0 B spills across sm_80..sm_121a",
+      "flashnext_dflash.cu (df_ctx_kv, df_block_qkv): 40 B stack frame, 0 B spills across sm_80..sm_121a",
+      "flashnext_batch.cu: fn_shift_window 32 B stack (sm_80..sm_121a); fn_gdn_fused 8 B stack / 8 B spills on sm_80/sm_89 (0 B on sm_110..sm_121a); fn_gdn_chain_tpr{_h8} 64 B stack on sm_80/sm_89",
+      "flashnext_hc.cu: fn_hc_upmix{_up} 64 B stack (80 B / 8 B spills on sm_89); fn_hc_writeback_norm_moe 8 B stack / 8 B spill stores / 4 B spill loads on sm_120 & sm_121a"
+    ],
+    "host_tests": {
+      "passed": [
+        "test-flashnext-dflash-host",
+        "test-flashnext-contract-host",
+        "test-flashnext-loader-host",
+        "test-flashnext-completion-host",
+        "test-flashnext-window-host"
+      ],
+      "preexisting_failures": [
+        "test-flashnext-warm-host (40/43: cuda_kv.zig:23 corrupt switch in admission test)",
+        "test-flashnext-draft-rule-host (378/390: 1 fail + 11 crashes in cuda_kv.zig/cuda_collective.zig CPU-only test fixtures)"
+      ]
+    },
+    "env_names_py": "851 variables read, 10 pre-existing undocumented devopsfortunato TF_FLASHNEXT_DFLASH*/HEAD_KV rows in docs/environment-names.md",
+    "pr_check_base_3d0b1b50": "42 pre-existing lean errors from devopsfortunato 0001..0011 (file >600 lines / comment >120 cols); 0 new errors from FN-0 attribution or TF_KPROF commits"
+  },
+  "nvml_telemetry": {
+    "run1_256k_p4": {
+      "samples": 233,
+      "power_avg_w": 243.84,
+      "power_max_w": 303.33,
+      "power_limit_w": 300.0,
+      "vram_max_mib": 48258,
+      "vram_max_gib": 47.13,
+      "temp_max_c": 88
+    },
+    "run2_exact_and_1m_needle": {
+      "samples": 135,
+      "power_avg_w": 161.57,
+      "power_max_w": 302.09,
+      "power_limit_w": 300.0,
+      "vram_max_mib": 46794,
+      "vram_max_gib": 45.7,
+      "temp_max_c": 81
+    }
+  }
+}

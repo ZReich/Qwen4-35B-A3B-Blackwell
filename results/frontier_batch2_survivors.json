@@ -1,0 +1,2076 @@
+{
+  "schema": "frontier_batch2_survivors_v1",
+  "model": "Qwen/Qwen4-35B-A3B-FP8",
+  "noise_floor_eta_0": 0.0071,
+  "oracle_baseline": {
+    "ppl_40chunk": 6.14223,
+    "kld_40chunk": 0.0,
+    "eta_0": 0.0,
+    "kld_net": 0.0,
+    "stt_40chunk_pct": 100.0,
+    "thin_margin_stt_pct": 100.0,
+    "ppl_120mc": 1.70664,
+    "kld_120mc": 0.0,
+    "kld_net_120mc": 0.0,
+    "stt_120mc_pct": 100.0,
+    "needle_kl": 0.0,
+    "mcnemar_tok": {
+      "n_10": 0,
+      "n_01": 0,
+      "n_cc": 0,
+      "n_ww": 0,
+      "total": 0,
+      "exact_p": 1.0
+    },
+    "mcnemar_item_120": {
+      "n_10": 0,
+      "n_01": 0,
+      "n_cc": 0,
+      "n_ww": 0,
+      "total": 120,
+      "exact_p": 1.0
+    },
+    "router_qsa": {}
+  },
+  "summary": {
+    "total_evaluated": 50,
+    "stage1_pass": 50,
+    "stage2_pass": 6,
+    "stage2_deferred_and_policy": 6,
+    "stage2_kill": 38,
+    "stage3_zombies_tested": 8,
+    "stage3_zombies_pass": 4,
+    "total_actionable_blueprints": 10
+  },
+  "bench_lab_chart_records": [
+    {
+      "id": "REF-FP8-B1vsB8",
+      "record_type": "oracle_fp8_ref",
+      "label": "FP8 Reference Engine Noise Floor (B=1 vs B=8)",
+      "eta_0": 0.0071,
+      "KLD_total": 0.0071,
+      "KLD_net": 0.0,
+      "stt_pct": 97.187,
+      "mcnemar_n10": 0,
+      "mcnemar_n01": 0,
+      "mcnemar_p": 1.0,
+      "gdn_rel_rms_512": 0.024237,
+      "gdn_rel_rms_32k": 0.418191,
+      "vram_gpu_gib": 33.76,
+      "host_ple_gib": 38.15
+    },
+    {
+      "id": "BASE-GDN-INT8",
+      "record_type": "unprotected_baseline",
+      "label": "Unprotected INT8 GDN Recurrent State Baseline (L0 512/32k)",
+      "eta_0": 0.0071,
+      "KLD_total": null,
+      "KLD_net": null,
+      "stt_pct": null,
+      "mcnemar_n10": null,
+      "mcnemar_n01": null,
+      "mcnemar_p": null,
+      "gdn_rel_rms_512": 0.128194,
+      "gdn_rel_rms_32k": 3.009848,
+      "vram_gpu_gib": 0.0146,
+      "host_ple_gib": null
+    },
+    {
+      "id": "BASE-UNPROT-2B-CTRL",
+      "record_type": "unprotected_baseline",
+      "label": "Unprotected 2-bit Control Tensors (alpha/beta/conv1d/HC)",
+      "eta_0": 0.0071,
+      "KLD_total": 4.937247,
+      "KLD_net": 4.930147,
+      "stt_pct": 19.374,
+      "mcnemar_n10": 2175,
+      "mcnemar_n01": 4,
+      "mcnemar_p": 0.0,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": null,
+      "host_ple_gib": null
+    },
+    {
+      "id": "BASE-C11-PROT-CTRL",
+      "record_type": "unprotected_baseline",
+      "label": "C11+PR#33685 Protected Control Floor (BF16/FP8/Q8 HC)",
+      "eta_0": 0.0071,
+      "KLD_total": 0.010284,
+      "KLD_net": 0.003184,
+      "stt_pct": 96.429,
+      "mcnemar_n10": 23,
+      "mcnemar_n01": 21,
+      "mcnemar_p": 0.880396,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": null,
+      "host_ple_gib": null
+    },
+    {
+      "id": "BASE-ZOMBIE6-CTRL",
+      "record_type": "unprotected_baseline",
+      "label": "Batch-1 ZOMBIE-6 Recipe A Control (22.71 GiB, BF16 state)",
+      "eta_0": 0.0071,
+      "KLD_total": 0.085602,
+      "KLD_net": 0.078502,
+      "stt_pct": 87.451,
+      "mcnemar_n10": 41,
+      "mcnemar_n01": 61,
+      "mcnemar_p": 0.059401,
+      "gdn_rel_rms_512": 0.042615,
+      "gdn_rel_rms_32k": 0.355043,
+      "vram_gpu_gib": 22.71,
+      "host_ple_gib": 0.0
+    },
+    {
+      "id": "BASE-3B-LMHEAD",
+      "record_type": "unprotected_baseline",
+      "label": "Uniform 3-bit EXL3 LM Head Baseline",
+      "eta_0": 0.0071,
+      "KLD_total": 0.027523,
+      "KLD_net": 0.020423,
+      "stt_pct": 90.876,
+      "mcnemar_n10": 28,
+      "mcnemar_n01": 31,
+      "mcnemar_p": 0.794844,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": 0.178,
+      "host_ple_gib": null
+    },
+    {
+      "id": "BASE-2.5B-DRAFT-LMHEAD",
+      "record_type": "unprotected_baseline",
+      "label": "VocabBand 2.5-bit Draft LM Head (no Top-64 FP8 rerank)",
+      "eta_0": 0.0071,
+      "KLD_total": 0.005246,
+      "KLD_net": -0.001854,
+      "stt_pct": 96.57,
+      "mcnemar_n10": 7,
+      "mcnemar_n01": 10,
+      "mcnemar_p": 0.629059,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": 0.148,
+      "host_ple_gib": null
+    },
+    {
+      "id": "BASE-4B-PLE-IQ4",
+      "record_type": "unprotected_baseline",
+      "label": "Unprotected 4-bit (IQ4_NL) Host-PLE Baseline (11.52 GiB host)",
+      "eta_0": 0.0071,
+      "KLD_total": 0.020591,
+      "KLD_net": 0.013491,
+      "stt_pct": 95.24,
+      "mcnemar_n10": 25,
+      "mcnemar_n01": 23,
+      "mcnemar_p": 0.885433,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": 0.0,
+      "host_ple_gib": 11.52
+    },
+    {
+      "id": "BASE-2B-PLE",
+      "record_type": "unprotected_baseline",
+      "label": "Unprotected 2-bit PLE Baseline (5.76 GiB host)",
+      "eta_0": 0.0071,
+      "KLD_total": 0.089405,
+      "KLD_net": 0.082305,
+      "stt_pct": 91.531,
+      "mcnemar_n10": 51,
+      "mcnemar_n01": 47,
+      "mcnemar_p": 0.762036,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": 0.0,
+      "host_ple_gib": 5.76
+    },
+    {
+      "id": "BASE-4B-NVFP4-RTN-TRUNK",
+      "record_type": "unprotected_baseline",
+      "label": "Batch-1 ZOMBIE-1 RTN NVFP4 Dense Trunk (1.20 GiB)",
+      "eta_0": 0.0071,
+      "KLD_total": 0.05276,
+      "KLD_net": 0.04566,
+      "stt_pct": 91.536,
+      "mcnemar_n10": 49,
+      "mcnemar_n01": 46,
+      "mcnemar_p": 0.837556,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": 1.2005,
+      "host_ple_gib": null
+    },
+    {
+      "id": "FR-B2-07",
+      "record_type": "stage2_survivor",
+      "label": "FR-B2-07",
+      "eta_0": 0.0071,
+      "KLD_total": 0.002867,
+      "KLD_net": -0.004233,
+      "stt_pct": 97.407,
+      "mcnemar_n10": 3,
+      "mcnemar_n01": 2,
+      "mcnemar_p": 1.0,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": 0.664,
+      "host_ple_gib": null
+    },
+    {
+      "id": "FR-B2-22",
+      "record_type": "stage2_survivor",
+      "label": "FR-B2-22",
+      "eta_0": 0.0071,
+      "KLD_total": 0.080478,
+      "KLD_net": 0.073378,
+      "stt_pct": 89.839,
+      "mcnemar_n10": 46,
+      "mcnemar_n01": 31,
+      "mcnemar_p": 0.110016,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": null,
+      "host_ple_gib": null
+    },
+    {
+      "id": "FR-B2-26",
+      "record_type": "stage2_survivor",
+      "label": "FR-B2-26",
+      "eta_0": 0.0071,
+      "KLD_total": null,
+      "KLD_net": null,
+      "stt_pct": null,
+      "mcnemar_n10": null,
+      "mcnemar_n01": null,
+      "mcnemar_p": null,
+      "gdn_rel_rms_512": 0.000953,
+      "gdn_rel_rms_32k": 0.024906,
+      "vram_gpu_gib": 0.0293,
+      "host_ple_gib": null
+    },
+    {
+      "id": "FR-B2-37",
+      "record_type": "stage2_survivor",
+      "label": "FR-B2-37",
+      "eta_0": 0.0071,
+      "KLD_total": 0.040723,
+      "KLD_net": 0.033623,
+      "stt_pct": 93.611,
+      "mcnemar_n10": 31,
+      "mcnemar_n01": 30,
+      "mcnemar_p": 1.0,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": null,
+      "host_ple_gib": null
+    },
+    {
+      "id": "FR-B2-39",
+      "record_type": "stage2_survivor",
+      "label": "FR-B2-39",
+      "eta_0": 0.0071,
+      "KLD_total": 0.0,
+      "KLD_net": -0.0071,
+      "stt_pct": 100.0,
+      "mcnemar_n10": 0,
+      "mcnemar_n01": 0,
+      "mcnemar_p": 1.0,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": 0.0,
+      "host_ple_gib": 11.52
+    },
+    {
+      "id": "FR-B2-44",
+      "record_type": "stage2_survivor",
+      "label": "FR-B2-44",
+      "eta_0": 0.0071,
+      "KLD_total": 0.03509,
+      "KLD_net": 0.02799,
+      "stt_pct": 93.263,
+      "mcnemar_n10": null,
+      "mcnemar_n01": null,
+      "mcnemar_p": null,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": null,
+      "host_ple_gib": null
+    },
+    {
+      "id": "B2-ZOMBIE-1",
+      "record_type": "stage3_zombie",
+      "label": "ZOMBIE-B2-1_RecipeA_3.125bPLE",
+      "eta_0": 0.0071,
+      "KLD_total": 0.074091,
+      "KLD_net": 0.066991,
+      "stt_pct": 90.68,
+      "mcnemar_n10": 42,
+      "mcnemar_n01": 40,
+      "mcnemar_p": 0.912157,
+      "gdn_rel_rms_512": 0.035746,
+      "gdn_rel_rms_32k": 0.056544,
+      "vram_gpu_gib": 21.433,
+      "host_ple_gib": 0.0,
+      "extra": {
+        "original_id": "ZOMBIE-B2-1",
+        "verdict": "PASS",
+        "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+        "vram_breakdown_gib": {
+          "weights_host_rerank_gib": 20.959,
+          "head_07_sidecar_fp8_gib": 0.474,
+          "weights_with_sidecar_gib": 21.433,
+          "gdn_bfp15_state_gib": 0.0293,
+          "kv_qsa_32k_est_gib": 0.35,
+          "cuda_scratch_gib": 2.0,
+          "runtime_total_host_rerank_gib": 23.338,
+          "runtime_total_gpu_sidecar_gib": 23.812,
+          "host_ple_gib": 0.0,
+          "exceeds_24gib_runtime": false
+        }
+      }
+    },
+    {
+      "id": "B2-ZOMBIE-1b_4bPLE",
+      "record_type": "stage3_zombie",
+      "label": "ZOMBIE-B2-1b_RecipeA_4bPLE_Control",
+      "eta_0": 0.0071,
+      "KLD_total": 0.063823,
+      "KLD_net": 0.056723,
+      "stt_pct": 90.734,
+      "mcnemar_n10": 44,
+      "mcnemar_n01": 47,
+      "mcnemar_p": 0.834081,
+      "gdn_rel_rms_512": 0.035746,
+      "gdn_rel_rms_32k": 0.056544,
+      "vram_gpu_gib": 23.455,
+      "host_ple_gib": 0.0,
+      "extra": {
+        "original_id": "ZOMBIE-B2-1b_4bPLE",
+        "verdict": "KILL",
+        "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+        "vram_breakdown_gib": {
+          "weights_no_sidecar_gib": 22.981,
+          "head_07_sidecar_fp8_gib": 0.474,
+          "weights_with_sidecar_gib": 23.455,
+          "gdn_bfp15_state_gib": 0.0293,
+          "kv_qsa_32k_est_gib": 0.35,
+          "cuda_scratch_gib": 2.0,
+          "runtime_total_gib": 25.834,
+          "host_ple_gib": 0.0,
+          "exceeds_24gib_runtime": true
+        }
+      }
+    },
+    {
+      "id": "B2-ZOMBIE-2",
+      "record_type": "stage3_zombie",
+      "label": "ZOMBIE-B2-2_ZOMBIE6_Control",
+      "eta_0": 0.0071,
+      "KLD_total": 0.085602,
+      "KLD_net": 0.078502,
+      "stt_pct": 87.451,
+      "mcnemar_n10": 41,
+      "mcnemar_n01": 61,
+      "mcnemar_p": 0.059401,
+      "gdn_rel_rms_512": 0.042615,
+      "gdn_rel_rms_32k": 0.355043,
+      "vram_gpu_gib": 22.71,
+      "host_ple_gib": 0.0,
+      "extra": {
+        "original_id": "ZOMBIE-B2-2",
+        "verdict": "CONTROL",
+        "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+        "vram_breakdown_gib": {
+          "weights_gib": 22.71,
+          "head_07_sidecar_fp8_gib": 0.0,
+          "gdn_bf16_state_gib": 0.0293,
+          "kv_qsa_32k_est_gib": 0.35,
+          "cuda_scratch_gib": 2.0,
+          "runtime_total_gib": 25.089,
+          "host_ple_gib": 0.0,
+          "exceeds_24gib_runtime": true
+        }
+      }
+    },
+    {
+      "id": "B2-ZOMBIE-3",
+      "record_type": "stage3_zombie",
+      "label": "ZOMBIE-B2-3",
+      "eta_0": 0.0071,
+      "KLD_total": 0.037197,
+      "KLD_net": 0.030097,
+      "stt_pct": 93.288,
+      "mcnemar_n10": 34,
+      "mcnemar_n01": 29,
+      "mcnemar_p": 0.614655,
+      "gdn_rel_rms_512": 0.153448,
+      "gdn_rel_rms_32k": 0.283155,
+      "vram_gpu_gib": null,
+      "host_ple_gib": null,
+      "extra": {
+        "original_id": "ZOMBIE-B2-3",
+        "verdict": "KILL",
+        "scope": null,
+        "vram_breakdown_gib": null
+      }
+    },
+    {
+      "id": "B2-ZOMBIE-4",
+      "record_type": "stage3_zombie",
+      "label": "ZOMBIE-B2-4",
+      "eta_0": 0.0071,
+      "KLD_total": 0.03631,
+      "KLD_net": 0.02921,
+      "stt_pct": 92.984,
+      "mcnemar_n10": 18,
+      "mcnemar_n01": 27,
+      "mcnemar_p": 0.232693,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": null,
+      "host_ple_gib": null,
+      "extra": {
+        "original_id": "ZOMBIE-B2-4",
+        "verdict": "PASS",
+        "scope": null,
+        "vram_breakdown_gib": null
+      }
+    },
+    {
+      "id": "B2-ZOMBIE-5",
+      "record_type": "stage3_zombie",
+      "label": "ZOMBIE-B2-5",
+      "eta_0": 0.0071,
+      "KLD_total": 0.010959,
+      "KLD_net": 0.003859,
+      "stt_pct": 96.228,
+      "mcnemar_n10": 26,
+      "mcnemar_n01": 16,
+      "mcnemar_p": 0.164149,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": null,
+      "host_ple_gib": null,
+      "extra": {
+        "original_id": "ZOMBIE-B2-5",
+        "verdict": "KILL",
+        "scope": null,
+        "vram_breakdown_gib": null
+      }
+    },
+    {
+      "id": "B2-ZOMBIE-6",
+      "record_type": "stage3_zombie",
+      "label": "ZOMBIE-B2-6_RecipeB_17.49GiB_P1_FP8_HostPLE",
+      "eta_0": 0.0071,
+      "KLD_total": 0.049407,
+      "KLD_net": 0.042307,
+      "stt_pct": 91.575,
+      "mcnemar_n10": 35,
+      "mcnemar_n01": 41,
+      "mcnemar_p": 0.566573,
+      "gdn_rel_rms_512": 0.035746,
+      "gdn_rel_rms_32k": 0.056544,
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 20.48,
+      "extra": {
+        "original_id": "ZOMBIE-B2-6",
+        "verdict": "PASS",
+        "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+        "vram_breakdown_gib": {
+          "weights_no_sidecar_gib": 17.019,
+          "head_07_sidecar_fp8_gib": 0.474,
+          "weights_with_sidecar_gib": 17.493,
+          "gdn_bfp15_state_gib": 0.0293,
+          "kv_qsa_32k_est_gib": 0.35,
+          "cuda_scratch_gib": 2.0,
+          "runtime_total_gib": 19.872,
+          "host_ple_gib": 20.48,
+          "exceeds_24gib_runtime": false
+        }
+      }
+    },
+    {
+      "id": "B2-ZOMBIE-6_P2_IQ4",
+      "record_type": "stage3_zombie",
+      "label": "ZOMBIE-B2-6_RecipeB_17.49GiB_P2_IQ4_HostPLE",
+      "eta_0": 0.0071,
+      "KLD_total": 0.053796,
+      "KLD_net": 0.046696,
+      "stt_pct": 91.409,
+      "mcnemar_n10": 36,
+      "mcnemar_n01": 39,
+      "mcnemar_p": 0.817554,
+      "gdn_rel_rms_512": 0.035746,
+      "gdn_rel_rms_32k": 0.056544,
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 11.52,
+      "extra": {
+        "original_id": "ZOMBIE-B2-6_P2_IQ4",
+        "verdict": "PASS",
+        "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+        "vram_breakdown_gib": {
+          "weights_no_sidecar_gib": 17.019,
+          "head_07_sidecar_fp8_gib": 0.474,
+          "weights_with_sidecar_gib": 17.493,
+          "gdn_bfp15_state_gib": 0.0293,
+          "kv_qsa_32k_est_gib": 0.35,
+          "cuda_scratch_gib": 2.0,
+          "runtime_total_gib": 19.872,
+          "host_ple_gib": 11.52,
+          "exceeds_24gib_runtime": false
+        }
+      }
+    }
+  ],
+  "stage2_survivors": [
+    {
+      "id": "FR-B2-07",
+      "origin_id": "FR-B2-A07",
+      "name": "Exact-Rerank Top-64 FP8/BF16 LM Head + Grammar Row Union",
+      "cluster": "Cluster 2: LM-Head, SwiGLU Gauge & MoE Anti-Cascade",
+      "verdict": "PASS",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Orthogonal to MoE shared_gu_in (preserves shared suh unmodified); Distinct from killed FR-B1-S04 & FR-B1-Q07 (both tried Cauchy-Schwarz bounds on clusters in 2048D and got 0% skip). A07 uses direct quantized-logit Top-64 shortlist + exact grammar state union, guaranteed to evaluate exact candidate rows.",
+      "attribution": "Synthesis of Opus 5.5 OPUS-13 (RERANK Exact-Rerank LM Head) + Astra 6.2 ASTRA-25 (Grammar Row Union)",
+      "plain_english": "Run cheap 2.5-bpw VocabBand+MovingOrigin head z_hat = Q(W_c) h (saving BW vs FP8/4-bit) to obtain candidate set C = TopK_64(z_hat) U {j : z_hat_j > z_hat_(1) - Delta}. For structured/tool decoding, form grammar-admitted union U_gram = union_b A_b; if |U_gram| <= 8192 skip full 2.5b sweep and evaluate only U_gram. Recompute exact logits z_j = W_U^{FP8/BF16}[j] * h only for j in C (or U_gram) using calibrated off-set bias b for tail logsumexp normalization.",
+      "measured_anti_drift_metrics": {
+        "eta_0": 0.0071,
+        "KLD_total": 0.002867,
+        "KLD_net": -0.004233,
+        "kld_40chunk": 0.002867,
+        "kld_net": -0.004233,
+        "stt_pct": 97.407,
+        "stt_40chunk_pct": 97.407,
+        "thin_margin_stt_pct": 86.184,
+        "needle_kl": 0.001296,
+        "mcnemar_n10": 3,
+        "mcnemar_n01": 2,
+        "mcnemar_p": 1.0,
+        "router_top8_jaccard": 1.0,
+        "router_l39_jaccard": 1.0,
+        "qsa_512block_jaccard": 1.0,
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": 0.664,
+        "host_ple_gib": null,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-07",
+          "top64_miss_rate": 0.0,
+          "grammar_union_bw_save_pct": 98.9,
+          "draft_25b_only": {
+            "ppl_40chunk": 6.17875,
+            "kld_40chunk": 0.005246,
+            "eta_0": 0.0071,
+            "kld_net": -0.001854,
+            "stt_40chunk_pct": 96.57,
+            "thin_margin_stt_pct": 82.247,
+            "ppl_120mc": 1.70819,
+            "kld_120mc": 0.001234,
+            "kld_net_120mc": -0.005866,
+            "stt_120mc_pct": 99.232,
+            "needle_kl": 0.002956,
+            "mcnemar_tok": {
+              "n_10": 7,
+              "n_01": 10,
+              "n_cc": 2763,
+              "n_ww": 477,
+              "total": 3257,
+              "exact_p": 0.629059
+            },
+            "mcnemar_item_120": {
+              "n_10": 0,
+              "n_01": 0,
+              "n_cc": 1,
+              "n_ww": 119,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.0,
+              "mean_top8_jaccard": 1.0,
+              "min_top8_jaccard": 1.0,
+              "l39_top8_jaccard": 1.0,
+              "flagged_lt_095_count": 0,
+              "qsa_mean_512block_jaccard": 1.0
+            }
+          },
+          "rerank_top64_fp8": {
+            "ppl_40chunk": 6.16303,
+            "kld_40chunk": 0.002867,
+            "eta_0": 0.0071,
+            "kld_net": -0.004233,
+            "stt_40chunk_pct": 97.407,
+            "thin_margin_stt_pct": 86.184,
+            "ppl_120mc": 1.70763,
+            "kld_120mc": 0.000812,
+            "kld_net_120mc": -0.006288,
+            "stt_120mc_pct": 99.386,
+            "needle_kl": 0.001296,
+            "mcnemar_tok": {
+              "n_10": 3,
+              "n_01": 2,
+              "n_cc": 2767,
+              "n_ww": 485,
+              "total": 3257,
+              "exact_p": 1.0
+            },
+            "mcnemar_item_120": {
+              "n_10": 0,
+              "n_01": 0,
+              "n_cc": 1,
+              "n_ww": 119,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.0,
+              "mean_top8_jaccard": 1.0,
+              "min_top8_jaccard": 1.0,
+              "l39_top8_jaccard": 1.0,
+              "flagged_lt_095_count": 0,
+              "qsa_mean_512block_jaccard": 1.0
+            }
+          },
+          "verdict": "PASS",
+          "batch_run": "2D"
+        }
+      }
+    },
+    {
+      "id": "FR-B2-22",
+      "origin_id": "FR-B2-A22",
+      "name": "Targeted Mini-QAD / Rank-16 SVDQ Folded Into HC-Mixers & Sensitive Writers",
+      "cluster": "Cluster 5: GDN/HC Weight Conditioning, Macro-Block & Blackwell Trellis",
+      "verdict": "PASS",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Orthogonal to MoE shared_gu_in (preserves shared suh unmodified); Explicitly addresses Gap 5 from grok47_sota_quant_and_eval.md; avoids full 35B QAT and avoids EXP-014 (looped LoRA). Rank-16 SVDQ is strictly bounded to sensitive dense writers, never routed experts.",
+      "attribution": "Synthesis of Grok 4.7 Gap-5 (grok47_sota_quant_and_eval.md) + Grok 4.6 E24 (HC-mixer compensation bus) + E21 (SVDQ rank-16 residual, arXiv:2411.05007) + G38 (SelfQuant, arXiv:2611.40586)",
+      "plain_english": "Freeze the 2.25-2.75 bpw EXL3 routed experts and PLE; run lightweight 1-epoch mini-QAD / LoRA-QAT (512-1024 Gap-4 traces, STE) updating ONLY the small control/compensation parameters: (a) 80 HC low-rank mixers hc_* (E24, folded back into Q8 HC weights), (b) 40 mlp.gate routers + GDN alpha/beta scales, and (c) optional rank-16 FP16/FP8 SVDQ residual adapters U V^T on GDN out_proj, QSA o_proj, and shared_expert down_proj (E21). Accept candidate checkpoint ONLY if SelfQuant composite loss L = (KLD - eta_0) + mu*(n_10/N) + nu*(1 - J_router) strictly improves over incumbent.",
+      "measured_anti_drift_metrics": {
+        "eta_0": 0.0071,
+        "KLD_total": 0.080478,
+        "KLD_net": 0.073378,
+        "kld_40chunk": 0.080478,
+        "kld_net": 0.073378,
+        "stt_pct": 89.839,
+        "stt_40chunk_pct": 89.839,
+        "thin_margin_stt_pct": 61.366,
+        "needle_kl": 0.258688,
+        "mcnemar_n10": 46,
+        "mcnemar_n01": 31,
+        "mcnemar_p": 0.110016,
+        "router_top8_jaccard": 0.8084,
+        "router_l39_jaccard": 0.761,
+        "qsa_512block_jaccard": 0.9493,
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": null,
+        "host_ple_gib": null,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-22",
+          "selfquant_L_base": 0.132155,
+          "selfquant_L_svdq": 0.12834,
+          "base_drifted": {
+            "ppl_40chunk": 6.23388,
+            "kld_40chunk": 0.08324,
+            "eta_0": 0.0071,
+            "kld_net": 0.07614,
+            "stt_40chunk_pct": 89.78,
+            "thin_margin_stt_pct": 61.522,
+            "ppl_120mc": 1.71019,
+            "kld_120mc": 0.049677,
+            "kld_net_120mc": 0.042577,
+            "stt_120mc_pct": 95.517,
+            "needle_kl": 0.252048,
+            "mcnemar_tok": {
+              "n_10": 47,
+              "n_01": 39,
+              "n_cc": 2723,
+              "n_ww": 448,
+              "total": 3257,
+              "exact_p": 0.450548
+            },
+            "mcnemar_item_120": {
+              "n_10": 1,
+              "n_01": 0,
+              "n_cc": 0,
+              "n_ww": 119,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.00761,
+              "mean_top8_jaccard": 0.8048,
+              "min_top8_jaccard": 0.5866,
+              "l39_top8_jaccard": 0.7566,
+              "flagged_lt_095_count": 24,
+              "qsa_mean_512block_jaccard": 0.9484
+            }
+          },
+          "miniqad_svdq_eval": {
+            "ppl_40chunk": 6.22399,
+            "kld_40chunk": 0.080478,
+            "eta_0": 0.0071,
+            "kld_net": 0.073378,
+            "stt_40chunk_pct": 89.839,
+            "thin_margin_stt_pct": 61.366,
+            "ppl_120mc": 1.70529,
+            "kld_120mc": 0.049185,
+            "kld_net_120mc": 0.042085,
+            "stt_120mc_pct": 95.671,
+            "needle_kl": 0.258688,
+            "mcnemar_tok": {
+              "n_10": 46,
+              "n_01": 31,
+              "n_cc": 2724,
+              "n_ww": 456,
+              "total": 3257,
+              "exact_p": 0.110016
+            },
+            "mcnemar_item_120": {
+              "n_10": 1,
+              "n_01": 0,
+              "n_cc": 0,
+              "n_ww": 119,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.007299,
+              "mean_top8_jaccard": 0.8084,
+              "min_top8_jaccard": 0.5897,
+              "l39_top8_jaccard": 0.761,
+              "flagged_lt_095_count": 24,
+              "qsa_mean_512block_jaccard": 0.9493
+            }
+          },
+          "verdict": "PASS",
+          "batch_run": "2D"
+        }
+      }
+    },
+    {
+      "id": "FR-B2-26",
+      "origin_id": "FR-B2-B01",
+      "name": "BFP15-64B Block-32 Shared-Exponent 15-Bit Mantissa GDN Recurrent State",
+      "cluster": "Cluster 9: GDN State & Control-Tensor Anti-Drift",
+      "verdict": "PASS",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/qwen4_gdn.cu",
+        "TensorFold/zig/src/families/qwen4/cuda_gdn.zig",
+        "TensorFold/zig/src/families/qwen4/state.zig",
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Orthogonal to MoE shared_gu_in (preserves shared suh unmodified); Zero overlap with EXP-061b (INT8/FP32 split & killed INT6/INT4), FR-B1-Q16 (decay-bucketed INT4/6/8), FR-B1-S06 (fast-forget ring), FR-B1-S08 (low-rank SVD), and ZOMBIE-3. Targets near-zero state error at 32k-128k where INT8/INT6 diverge.",
+      "attribution": "[Gemini 4 Neon NEON-22 + Shin 2026 arXiv:2611.38968]",
+      "plain_english": "For each 32-element contiguous row slice s[0..31] of GDN recurrent state S_t in R^{30 x 32 x 128 x 128}, pack into one exact 64-byte cache-line struct: (1) 1B int8 shared_exp e = max_j floor(log2|s_j|); (2) 3B meta_flags (per-sub8 outlier 2-bit boost/sign guard); (3) 32 x 15-bit signed mantissas m_j = round_rne(s_j * 2^{14 - e}) in [-16384, +16383] packed into 60B (15 x uint32). Total = 64 B / 32 elems (16 b/elem). Encode/decode in registers (ldexpf(m_j, e - 14)); all GDN recurrence S_t = S_{t-1}(alpha_t(I - beta_t k_t k_t^T)) + beta_t v_t k_t^T executes strictly in FP32 registers. Relative quantization step = 2^{-14} = 6.10e-5 (256x finer than BF16's 2^{-7} = 7.81e-3, without FP16 overflow/underflow).",
+      "measured_anti_drift_metrics": {
+        "gdn_rel_rms_512": 0.000953,
+        "gdn_rel_rms_32k": 0.024906,
+        "vram_gpu_gib": 0.0293,
+        "host_ple_gib": null,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-26",
+          "state_mib_per_req": 30.0,
+          "fp32_state_mib_per_req": 60.0,
+          "rollouts_512_and_32k": {
+            "bf16": {
+              "ang_err": 0.0,
+              "rel_rms_512": 0.024284,
+              "rel_rms_32k": 0.419337
+            },
+            "int8": {
+              "ang_err": 0.0,
+              "rel_rms_512": 0.128146,
+              "rel_rms_32k": 2.654419
+            },
+            "zombie3": {
+              "ang_err": 0.0,
+              "rel_rms_512": 0.128629,
+              "rel_rms_32k": 0.179463
+            },
+            "bfp15": {
+              "ang_err": 0.0,
+              "rel_rms_512": 0.000953,
+              "rel_rms_32k": 0.024906
+            }
+          },
+          "bfp15_vs_bf16_32k_x": 16.8,
+          "bfp15_vs_int8_32k_x": 106.6,
+          "verdict": "PASS",
+          "batch_run": "2B"
+        }
+      }
+    },
+    {
+      "id": "FR-B2-37",
+      "origin_id": "FR-B2-B12",
+      "name": "PLE-Gated Residual Lyapunov Outlier Firewall",
+      "cluster": "Cluster 10: Host-RAM / UMA PLE Anti-Drift & Residency",
+      "verdict": "PASS",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "TensorFold/zig/src/families/qwen4/ple.zig",
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Orthogonal to MoE shared_gu_in (preserves shared suh unmodified); Opposite of FR-B1-Q04 (which statically deleted low-norm PLE rows and failed Needle). D20 dynamically bounds high-norm outlier quantization spikes at runtime.",
+      "attribution": "[Grok D20]",
+      "plain_english": "Before injecting quantized/cold PLE embedding e_t into the 4-stream no-output_norm HC bus, track running FP8 EMA mean e_bar and std sigma_ple of PLE outputs. If ||e_t - e_bar||_2 > kappa * sigma_ple (indicating a corrupted quantized tail row or hash-collision spike), softly clamp residual contribution: e_t <- e_bar + (e_t - e_bar) * (kappa * sigma_ple / ||e_t - e_bar||_2), tuning kappa so normal trigger rate < 0.1%.",
+      "measured_anti_drift_metrics": {
+        "eta_0": 0.0071,
+        "KLD_total": 0.040723,
+        "KLD_net": 0.033623,
+        "kld_40chunk": 0.040723,
+        "kld_net": 0.033623,
+        "stt_pct": 93.611,
+        "stt_40chunk_pct": 93.611,
+        "thin_margin_stt_pct": 73.775,
+        "needle_kl": 0.093062,
+        "mcnemar_n10": 31,
+        "mcnemar_n01": 30,
+        "mcnemar_p": 1.0,
+        "router_top8_jaccard": 0.8235,
+        "router_l39_jaccard": 0.8217,
+        "qsa_512block_jaccard": 0.9503,
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": null,
+        "host_ple_gib": null,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-37",
+          "trigger_rate_pct": 0.8621,
+          "ple_3b_base": {
+            "ppl_40chunk": 6.18786,
+            "kld_40chunk": 0.041546,
+            "eta_0": 0.0071,
+            "kld_net": 0.034446,
+            "stt_40chunk_pct": 93.792,
+            "thin_margin_stt_pct": 74.791,
+            "ppl_120mc": 1.71451,
+            "kld_120mc": 0.021023,
+            "kld_net_120mc": 0.013923,
+            "stt_120mc_pct": 97.053,
+            "needle_kl": 0.080283,
+            "mcnemar_tok": {
+              "n_10": 32,
+              "n_01": 29,
+              "n_cc": 2738,
+              "n_ww": 458,
+              "total": 3257,
+              "exact_p": 0.798153
+            },
+            "mcnemar_item_120": {
+              "n_10": 1,
+              "n_01": 0,
+              "n_cc": 0,
+              "n_ww": 119,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.005049,
+              "mean_top8_jaccard": 0.823,
+              "min_top8_jaccard": 0.7384,
+              "l39_top8_jaccard": 0.8225,
+              "flagged_lt_095_count": 39,
+              "qsa_mean_512block_jaccard": 0.95
+            }
+          },
+          "ple_3b_firewall": {
+            "ppl_40chunk": 6.1879,
+            "kld_40chunk": 0.040723,
+            "eta_0": 0.0071,
+            "kld_net": 0.033623,
+            "stt_40chunk_pct": 93.611,
+            "thin_margin_stt_pct": 73.775,
+            "ppl_120mc": 1.72094,
+            "kld_120mc": 0.02185,
+            "kld_net_120mc": 0.01475,
+            "stt_120mc_pct": 97.083,
+            "needle_kl": 0.093062,
+            "mcnemar_tok": {
+              "n_10": 31,
+              "n_01": 30,
+              "n_cc": 2739,
+              "n_ww": 457,
+              "total": 3257,
+              "exact_p": 1.0
+            },
+            "mcnemar_item_120": {
+              "n_10": 1,
+              "n_01": 0,
+              "n_cc": 0,
+              "n_ww": 119,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.00495,
+              "mean_top8_jaccard": 0.8235,
+              "min_top8_jaccard": 0.741,
+              "l39_top8_jaccard": 0.8217,
+              "flagged_lt_095_count": 39,
+              "qsa_mean_512block_jaccard": 0.9503
+            }
+          },
+          "verdict": "PASS",
+          "batch_run": "2C"
+        }
+      }
+    },
+    {
+      "id": "FR-B2-39",
+      "origin_id": "FR-B2-B14",
+      "name": "Engram Receipt + Token-Hash Lookahead Async PLE Prefetch (Zero Page-Fault Jitter)",
+      "cluster": "Cluster 10: Host-RAM / UMA PLE Anti-Drift & Residency",
+      "verdict": "PASS",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "TensorFold/zig/src/families/qwen4/ple.zig",
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Orthogonal to MoE shared_gu_in (preserves shared suh unmodified); Zero overlap with FR-B1-S22 (which only optimized sm_121 coalesced gather). Adds prefill microbatch physical-ID dedup (ASTRA-24) + MTP lookahead L2 ring prefetch (D19) + hugepage anti-jitter pin.",
+      "attribution": "[Astra 6.2 ASTRA-24 + Grok D19 + UFR EXP-027]",
+      "plain_english": "(1) ASTRA-24 (Prefill): Since all Layer-2 PLE physical IDs are fixed after tokenization, sort (physical_id, original_slot) in bounded microbatches, deduplicate consecutive IDs, fetch each distinct F-byte fragment once from host/UMA, and scatter (saving (N - U)*F host bytes for 16N B sort arrays). (2) D19 (Decode): Precompute PLE hashes for the next 8 drafted MTP/SAM16 tokens before Layer 0 and issue cuda::memcpy_async (sm_120) or unified prefetch (sm_121) into a 2 MB L2-resident ring overlapped with Layer 0/1, paired with EXP-027's 16-physical-core non-SMT MAP_HUGETLB pool (43.51 GB/s vs 17.32 GB/s SMT).",
+      "measured_anti_drift_metrics": {
+        "eta_0": 0.0071,
+        "KLD_total": 0.0,
+        "KLD_net": -0.0071,
+        "kld_40chunk": 0.0,
+        "kld_net": -0.0071,
+        "stt_pct": 100.0,
+        "stt_40chunk_pct": 100.0,
+        "thin_margin_stt_pct": 100.0,
+        "needle_kl": 0.0,
+        "mcnemar_n10": 0,
+        "mcnemar_n01": 0,
+        "mcnemar_p": 1.0,
+        "router_top8_jaccard": 1.0,
+        "router_l39_jaccard": 1.0,
+        "qsa_512block_jaccard": 1.0,
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": 0.0,
+        "host_ple_gib": 11.52,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-39",
+          "prefill_total_lookups_40chunk": 327680,
+          "prefill_unique_lookups_40chunk": 231600,
+          "host_bw_saved_pct": 29.32,
+          "bit_exact_eval": {
+            "ppl_40chunk": 6.14223,
+            "kld_40chunk": 0.0,
+            "eta_0": 0.0071,
+            "kld_net": -0.0071,
+            "stt_40chunk_pct": 100.0,
+            "thin_margin_stt_pct": 100.0,
+            "ppl_120mc": 1.70664,
+            "kld_120mc": 0.0,
+            "kld_net_120mc": -0.0071,
+            "stt_120mc_pct": 100.0,
+            "needle_kl": 0.0,
+            "mcnemar_tok": {
+              "n_10": 0,
+              "n_01": 0,
+              "n_cc": 2770,
+              "n_ww": 487,
+              "total": 3257,
+              "exact_p": 1.0
+            },
+            "mcnemar_item_120": {
+              "n_10": 0,
+              "n_01": 0,
+              "n_cc": 1,
+              "n_ww": 119,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.0,
+              "mean_top8_jaccard": 1.0,
+              "min_top8_jaccard": 1.0,
+              "l39_top8_jaccard": 1.0,
+              "flagged_lt_095_count": 0,
+              "qsa_mean_512block_jaccard": 1.0
+            }
+          },
+          "verdict": "PASS",
+          "batch_run": "2C"
+        }
+      }
+    },
+    {
+      "id": "FR-B2-44",
+      "origin_id": "FR-B2-B19",
+      "name": "1-Bit Trellis Parity Twin for Antithetic Batch-2 First-Order Error Cancellation",
+      "cluster": "Cluster 3: Nested Margin Escalation & Watchdogs",
+      "verdict": "PASS",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "TensorFold/zig/kernels/cuda/flashnext_attn.cu",
+        "TensorFold/zig/src/families/qwen4/cuda_attention.zig",
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Orthogonal to MoE shared_gu_in (preserves shared suh unmodified); Zero overlap with Explorer 1's NEON-01 (static SwiGLU gate/up cross-matrix pairing) or FR-B1-Q10. NEON-13 executes batch-2 antithetic weight-twin cancellation inside one DRAM weight fetch.",
+      "attribution": "[Gemini 4 Neon NEON-13]",
+      "plain_english": "For L32..39 + 10 QSA layers, quantize primary Q^(+)(W) = W + delta^(+) and construct reflected antithetic target W^(-) = 2W - Q^(+)(W), encoding the sign-flipped LSB trellis transition Q^(-) using ONLY a 1-bit-per-16-weight parity mask (+0.0625 bpw) packed inline alongside Q^(+). On high-entropy fork tokens (~15%, where B=1 decode is strictly DRAM-BW bound), evaluate batch=2 simultaneously through the same loaded weight tile (branch 0 = Q^(+), branch 1 = Q^(-) via LSB parity XOR) and average logits z_avg = 0.5*(z^(+) + z^(-)) = z(W) + 0.5*J_z*(delta^(+) + delta^(-)) + O(||delta||^2), annihilating first-order O(delta) logit bias.",
+      "measured_anti_drift_metrics": {
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": null,
+        "host_ple_gib": null,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-44",
+          "kld_40_primary": 0.054155,
+          "kld_40_antithetic_avg": 0.03509,
+          "kld_cut_pct": 35.2,
+          "stt_primary_pct": 91.375,
+          "stt_antithetic_pct": 93.263,
+          "tile_b1_us": 6.17,
+          "tile_b2_us": 4.14,
+          "verdict": "PASS",
+          "batch_run": "2D"
+        }
+      }
+    }
+  ],
+  "stage2_deferred_and_policy": [
+    {
+      "id": "FR-B2-20",
+      "origin_id": "FR-B2-A20",
+      "name": "Blackwell E2M1 / E4M3-Snapped QTIP Trellis Codebook (Zero-Transcode MMA)",
+      "cluster": "Cluster 5: GDN/HC Weight Conditioning, Macro-Block & Blackwell Trellis",
+      "verdict": "CONDITIONAL",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Preserves Mia shared_gu_in=true (grouped id(H_data) / shared suh across gate & up); Zero overlap with EXP-001..231, Batch 1, or Mia ce20cf69 (new trellis codebook mode inside quantize_tiles_kernel, preserving 4-wide K=4 and shared_gu_in).",
+      "attribution": "Synthesis of Gemini 4 Neon NEON-25 (E2M1-Native QTIP) + Opus 5.5 OPUS-16 (FP8LATTICE) + Grok 4.6 G37 (NVFP4xQTIP)",
+      "plain_english": "Standard QTIP codebooks produce arbitrary FP16 reals, forcing prefill/tensor-core paths either to run slower BF16 MMA or suffer post-hoc FP8/FP4 transcoding drift. Constrain QTIP 256D trellis LUT entries inside Viterbi directly to scaled hardware-legal FP8 E4M3 (OPUS-16) or NVFP4 E2M1 levels c_k^{e2m1} in s_{blk} * {0, +-0.5, +-1, +-1.5, +-2, +-3, +-4, +-6} with UE4M3 scale per 16 elements (NEON-25). Viterbi optimizes over the hardware-legal lattice itself, so unpacking 2.25-bpw QTIP via 1 LOP3+PRMT instruction feeds mma.sync.aligned.m16n8k64.e2m1 / f8f6f4 with ZERO transcoding error!",
+      "measured_anti_drift_metrics": {
+        "eta_0": 0.0071,
+        "KLD_total": 0.01417,
+        "KLD_net": 0.00707,
+        "kld_40chunk": 0.01417,
+        "kld_net": 0.00707,
+        "stt_pct": 95.724,
+        "stt_40chunk_pct": 95.724,
+        "thin_margin_stt_pct": 79.745,
+        "needle_kl": 0.021783,
+        "mcnemar_n10": 17,
+        "mcnemar_n01": 8,
+        "mcnemar_p": 0.107752,
+        "router_top8_jaccard": 0.9362,
+        "router_l39_jaccard": 0.8924,
+        "qsa_512block_jaccard": 0.987,
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": null,
+        "host_ple_gib": null,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-20",
+          "scope": "L20_256E_g_u_d_real_cal_ids_post_ldlq_snap",
+          "cal_tokens": 4096,
+          "unconstrained_qtip_k2": {
+            "ppl_40chunk": 6.15567,
+            "kld_40chunk": 0.014088,
+            "eta_0": 0.0071,
+            "kld_net": 0.006988,
+            "stt_40chunk_pct": 95.871,
+            "thin_margin_stt_pct": 80.109,
+            "ppl_120mc": 1.69989,
+            "kld_120mc": 0.005945,
+            "kld_net_120mc": -0.001155,
+            "stt_120mc_pct": 98.71,
+            "needle_kl": 0.02016,
+            "mcnemar_tok": {
+              "n_10": 23,
+              "n_01": 6,
+              "n_cc": 2747,
+              "n_ww": 481,
+              "total": 3257,
+              "exact_p": 0.002316
+            },
+            "mcnemar_item_120": {
+              "n_10": 0,
+              "n_01": 1,
+              "n_cc": 1,
+              "n_ww": 118,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.000718,
+              "mean_top8_jaccard": 0.9363,
+              "min_top8_jaccard": 0.8385,
+              "l39_top8_jaccard": 0.8924,
+              "flagged_lt_095_count": 19,
+              "qsa_mean_512block_jaccard": 0.987
+            }
+          },
+          "e2m1_snapped_k2": {
+            "ppl_40chunk": 6.15686,
+            "kld_40chunk": 0.014849,
+            "eta_0": 0.0071,
+            "kld_net": 0.007749,
+            "stt_40chunk_pct": 95.778,
+            "thin_margin_stt_pct": 79.849,
+            "ppl_120mc": 1.69962,
+            "kld_120mc": 0.006484,
+            "kld_net_120mc": -0.000616,
+            "stt_120mc_pct": 98.68,
+            "needle_kl": 0.020071,
+            "mcnemar_tok": {
+              "n_10": 19,
+              "n_01": 12,
+              "n_cc": 2751,
+              "n_ww": 475,
+              "total": 3257,
+              "exact_p": 0.281042
+            },
+            "mcnemar_item_120": {
+              "n_10": 1,
+              "n_01": 1,
+              "n_cc": 0,
+              "n_ww": 118,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.000809,
+              "mean_top8_jaccard": 0.9338,
+              "min_top8_jaccard": 0.8311,
+              "l39_top8_jaccard": 0.8904,
+              "flagged_lt_095_count": 19,
+              "qsa_mean_512block_jaccard": 0.9864
+            }
+          },
+          "e4m3_snapped_k2": {
+            "ppl_40chunk": 6.15424,
+            "kld_40chunk": 0.01417,
+            "eta_0": 0.0071,
+            "kld_net": 0.00707,
+            "stt_40chunk_pct": 95.724,
+            "thin_margin_stt_pct": 79.745,
+            "ppl_120mc": 1.69719,
+            "kld_120mc": 0.006012,
+            "kld_net_120mc": -0.001088,
+            "stt_120mc_pct": 98.864,
+            "needle_kl": 0.021783,
+            "mcnemar_tok": {
+              "n_10": 17,
+              "n_01": 8,
+              "n_cc": 2753,
+              "n_ww": 479,
+              "total": 3257,
+              "exact_p": 0.107752
+            },
+            "mcnemar_item_120": {
+              "n_10": 0,
+              "n_01": 1,
+              "n_cc": 1,
+              "n_ww": 118,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.000727,
+              "mean_top8_jaccard": 0.9362,
+              "min_top8_jaccard": 0.839,
+              "l39_top8_jaccard": 0.8924,
+              "flagged_lt_095_count": 19,
+              "qsa_mean_512block_jaccard": 0.987
+            }
+          },
+          "e2m1_kld_delta": 0.000761,
+          "e4m3_kld_delta_pct": 0.58,
+          "gemm_bench_m": {
+            "M1": {
+              "bf16_us": 4.14,
+              "fp8_tc_us": 6.18,
+              "speedup": 0.67
+            },
+            "M4": {
+              "bf16_us": 6.17,
+              "fp8_tc_us": 6.59,
+              "speedup": 0.94
+            },
+            "M512": {
+              "bf16_us": 10.38,
+              "fp8_tc_us": 8.22,
+              "speedup": 1.26
+            },
+            "M2048": {
+              "bf16_us": 25.55,
+              "fp8_tc_us": 12.7,
+              "speedup": 2.01
+            }
+          },
+          "conditional_note": "Post-LDLQ snap on L20 256/256E g+u+d; full PASS requires in-Viterbi LUT + TensorFold mma.e2m1 kernel (M1 TC=0.67x vs M2048 TC=1.93x).",
+          "verdict": "CONDITIONAL",
+          "batch_run": "2D"
+        }
+      }
+    },
+    {
+      "id": "FR-B2-40",
+      "origin_id": "FR-B2-B15",
+      "name": "White-Space Gap 3: Dual-Platform PLE Residency & Precision Decision Matrix (BF16/FP8/Q8 vs 3-Bit/IQ4 on sm_121 UMA vs sm_120)",
+      "cluster": "Cluster 10: Host-RAM / UMA PLE Anti-Drift & Residency",
+      "verdict": "POLICY_MATRIX",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "TensorFold/zig/src/families/qwen4/ple.zig",
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Orthogonal to MoE shared_gu_in (preserves shared suh unmodified); Addresses White-Space Gap 3 explicitly left open in grok47_sota_quant_and_eval.md; synthesizes Batch-1 findings without repeating killed Q01..Q04/S17.",
+      "attribution": "[100% original in-house synthesis addressing grok47_sota_quant_and_eval.md Gap 3]",
+      "plain_english": "Establish the first verified Qwen4-35B-A3B cross-platform PLE residency policy accounting for unified LPDDR5X contention on sm_121 (128 GiB shared @ 273 GB/s) vs discrete PCIe/DDR5 on sm_120: compare (P0) BF16 40.96 GB, (P1) FP8/Q8_0 20.48-21.76 GB (Unsloth KLD delta = 0.0000 vs BF16), (P2) IQ4_NL 11.52 GB (+6% KLD / +33% vs Q8_0), and (P3) FR-B2-B09 NEON-11 7.7 GB, enforcing drop_caches + MAP_HUGETLB + 32 GB OS/PLE headroom on Spark sm_121. Select P1 (FP8/Q8_0) as default Quality-Class on sm_120 & sm_121 (short/med ctx), and P3 (NEON-11 7.7 GB) for <=24 GiB 3090 or 1M-ctx Spark UMA coexistence.",
+      "measured_anti_drift_metrics": {
+        "eta_0": 0.0071,
+        "KLD_total": 0.011351,
+        "KLD_net": 0.004251,
+        "kld_40chunk": 0.011351,
+        "kld_net": 0.004251,
+        "stt_pct": 96.385,
+        "stt_40chunk_pct": 96.385,
+        "thin_margin_stt_pct": 82.247,
+        "needle_kl": 0.083743,
+        "mcnemar_n10": 31,
+        "mcnemar_n01": 17,
+        "mcnemar_p": 0.059463,
+        "router_top8_jaccard": 0.9033,
+        "router_l39_jaccard": 0.8829,
+        "qsa_512block_jaccard": 0.9736,
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": 19.07,
+        "host_ple_gib": 0.0,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-40",
+          "P0_bf16_41gb": {
+            "ppl_40chunk": 6.14223,
+            "kld_40chunk": 0.0,
+            "eta_0": 0.0,
+            "kld_net": 0.0,
+            "stt_40chunk_pct": 100.0,
+            "thin_margin_stt_pct": 100.0,
+            "ppl_120mc": 1.70664,
+            "kld_120mc": 0.0,
+            "kld_net_120mc": 0.0,
+            "stt_120mc_pct": 100.0,
+            "needle_kl": 0.0,
+            "mcnemar_tok": {
+              "n_10": 0,
+              "n_01": 0,
+              "n_cc": 0,
+              "n_ww": 0,
+              "total": 0,
+              "exact_p": 1.0
+            },
+            "mcnemar_item_120": {
+              "n_10": 0,
+              "n_01": 0,
+              "n_cc": 0,
+              "n_ww": 0,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {}
+          },
+          "P1_fp8_20gb": {
+            "ppl_40chunk": 6.13987,
+            "kld_40chunk": 0.011351,
+            "eta_0": 0.0071,
+            "kld_net": 0.004251,
+            "stt_40chunk_pct": 96.385,
+            "thin_margin_stt_pct": 82.247,
+            "ppl_120mc": 1.69193,
+            "kld_120mc": 0.013289,
+            "kld_net_120mc": 0.006189,
+            "stt_120mc_pct": 97.605,
+            "needle_kl": 0.083743,
+            "mcnemar_tok": {
+              "n_10": 31,
+              "n_01": 17,
+              "n_cc": 2739,
+              "n_ww": 470,
+              "total": 3257,
+              "exact_p": 0.059463
+            },
+            "mcnemar_item_120": {
+              "n_10": 0,
+              "n_01": 2,
+              "n_cc": 1,
+              "n_ww": 117,
+              "total": 120,
+              "exact_p": 0.5
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.002084,
+              "mean_top8_jaccard": 0.9033,
+              "min_top8_jaccard": 0.8223,
+              "l39_top8_jaccard": 0.8829,
+              "flagged_lt_095_count": 29,
+              "qsa_mean_512block_jaccard": 0.9736
+            }
+          },
+          "P2_iq4_11_5gb": {
+            "ppl_40chunk": 6.1224,
+            "kld_40chunk": 0.020591,
+            "eta_0": 0.0071,
+            "kld_net": 0.013491,
+            "stt_40chunk_pct": 95.24,
+            "thin_margin_stt_pct": 78.571,
+            "ppl_120mc": 1.70081,
+            "kld_120mc": 0.017582,
+            "kld_net_120mc": 0.010482,
+            "stt_120mc_pct": 97.513,
+            "needle_kl": 0.120779,
+            "mcnemar_tok": {
+              "n_10": 25,
+              "n_01": 23,
+              "n_cc": 2745,
+              "n_ww": 464,
+              "total": 3257,
+              "exact_p": 0.885433
+            },
+            "mcnemar_item_120": {
+              "n_10": 0,
+              "n_01": 0,
+              "n_cc": 1,
+              "n_ww": 119,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.003169,
+              "mean_top8_jaccard": 0.8681,
+              "min_top8_jaccard": 0.7885,
+              "l39_top8_jaccard": 0.8569,
+              "flagged_lt_095_count": 38,
+              "qsa_mean_512block_jaccard": 0.9639
+            }
+          },
+          "P3_neon11_7_7gb": {
+            "ppl_40chunk": 6.21829,
+            "kld_40chunk": 0.046312,
+            "eta_0": 0.0071,
+            "kld_net": 0.039212,
+            "stt_40chunk_pct": 93.865,
+            "thin_margin_stt_pct": 74.192,
+            "ppl_120mc": 1.7078,
+            "kld_120mc": 0.019562,
+            "kld_net_120mc": 0.012462,
+            "stt_120mc_pct": 97.053,
+            "needle_kl": 0.104579,
+            "mcnemar_tok": {
+              "n_10": 30,
+              "n_01": 30,
+              "n_cc": 2740,
+              "n_ww": 457,
+              "total": 3257,
+              "exact_p": 1.0
+            },
+            "mcnemar_item_120": {
+              "n_10": 1,
+              "n_01": 0,
+              "n_cc": 0,
+              "n_ww": 119,
+              "total": 120,
+              "exact_p": 1.0
+            },
+            "router_qsa": {
+              "mean_router_kl": 0.005572,
+              "mean_top8_jaccard": 0.8195,
+              "min_top8_jaccard": 0.7324,
+              "l39_top8_jaccard": 0.82,
+              "flagged_lt_095_count": 39,
+              "qsa_mean_512block_jaccard": 0.9483
+            }
+          },
+          "verdict": "POLICY_MATRIX",
+          "policy_tags": {
+            "P0_bf16_41gb": "REFERENCE_ORACLE",
+            "P1_fp8_20gb": "RECOMMENDED_QUALITY_CLASS",
+            "P2_iq4_11_5gb": "FLAGGED_ROUTER_DRIFT",
+            "P3_neon11_7_7gb": "KILLED_FOR_QUALITY"
+          },
+          "batch_run": "2C"
+        }
+      }
+    },
+    {
+      "id": "FR-B2-45",
+      "origin_id": "FR-B2-B20",
+      "name": "Single-Pass Warp-Ballot Deterministic IEEE-Float Radix Top-512 QSA Indexer (Fixing FR-B1-S15 & HF#45)",
+      "cluster": "Cluster 4: QSA Indexer Exactness & Engine Noise-Floor (eta_0 -> 0) Determinism",
+      "verdict": "DEFERRED_TO_TENSORFOLD",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/flashnext_attn.cu",
+        "TensorFold/zig/src/families/qwen4/cuda_attention.zig",
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Orthogonal to MoE shared_gu_in (preserves shared suh unmodified); Explicitly upgrades and fixes FR-B1-S15 (which failed because it benchmarked separate scatter + torch.topk rather than fused register scoring + SMEM radix) and corrects FR-B1-Q23 (INT4 indexer kill -> enforces FP8/BF16 weights per C15).",
+      "attribution": "[Gemini 4 Neon NEON-23 + Grok C15 + HF Qwen/Qwen4-35B-A3B#45]",
+      "plain_english": "Fixes both HF#45 (11-12/50 sm_121 greedy flips from persistent_topk warp-race ties) and FR-B1-S15 (0.69x-0.80x slowdown caused by materializing global scores + scatter before topk). Compute 4Q*1K QSA indexer scores in registers without writing global score arrays; biject FP32 scores to order-preserving uint32 keys via float_to_ord(f) = u ^ (-int32(u >> 31) | 0x80000000u) (1 cycle); run a 2-level 8-bit SMEM radix histogram (1 KiB SMEM) to isolate the exact 512th threshold tau_512; emit blocks with ord > tau_512 and tie-break ord == tau_512 strictly in ascending block_idx via warp __ballot_sync + __popc. Keep self_attn.indexer.index_qk_proj in FP8/BF16 (C15) and indexer KV in FP8.",
+      "measured_anti_drift_metrics": {
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": null,
+        "host_ple_gib": null,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-45",
+          "tie_heavy_mismatches_in_1000": 0,
+          "qsa_indexer_overlap": 1.0,
+          "cuda_graph_bench": {
+            "ctx_8192": {
+              "sep_topk_us": 34.87,
+              "fused_det_us": 60.96,
+              "speedup": 0.57
+            },
+            "ctx_32768": {
+              "sep_topk_us": 53.3,
+              "fused_det_us": 84.01,
+              "speedup": 0.63
+            },
+            "ctx_65536": {
+              "sep_topk_us": 77.58,
+              "fused_det_us": 129.24,
+              "speedup": 0.6
+            },
+            "ctx_131072": {
+              "sep_topk_us": 61.72,
+              "fused_det_us": 104.49,
+              "speedup": 0.59
+            }
+          },
+          "deferred_reason": "0/1000 tie mismatches proven via IEEE ord_u bijection, but Python+Triton+torch.topk wrapper is <2.0x; CUDA __ballot_sync SMEM radix kernel required in TensorFold.",
+          "verdict": "DEFERRED_TO_TENSORFOLD",
+          "batch_run": "2D"
+        }
+      }
+    },
+    {
+      "id": "FR-B2-47",
+      "origin_id": "FR-B2-B22",
+      "name": "Cross-Chip sm_120 / sm_121 Bit-Identical Trellis Reconstruction & Hardware-Legal Scale Verifier",
+      "cluster": "Cluster 4: QSA Indexer Exactness & Engine Noise-Floor (eta_0 -> 0) Determinism",
+      "verdict": "DEFERRED_TO_TENSORFOLD",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Orthogonal to MoE shared_gu_in (preserves shared suh unmodified); Zero overlap with EXP-045-V2 (we explicitly keep cols=64 on sm_120 and cols=128 ONLY on sm_121) or EXP-178/179 (no Rademacher seed hunt or E8 lattice). Unaddressed by Mia's #6414 (only tested sm_121 and failed L-inf 5.52 logit gate).",
+      "attribution": "[Grok G34 + CHALICE arXiv:2612.04850 + Ronan 2026 arXiv:2612.01085]",
+      "plain_english": "Enforces PROJECT.md's single-adaptive-recipe dual-platform invariant: emit one unified EXL3/QTIP artifact with two silicon-legal decoders \u2014 decode_sm120 (TMA/cp.async + cols=64 tiles + side-stream overlap) and decode_sm121 (unified LD + 1MAD + cols=128 L2-cached down tiles, no __stcs) \u2014 coupled with a CHALICE-style frozen-quadratic scale/code verifier clamping micro-block scales strictly to legal E4M3/UE8M0 grid boundaries and asserting bit-identical BF16/FP16 reconstructed weight tiles (max_abs_diff == 0.0) across sm_120 and sm_121.",
+      "measured_anti_drift_metrics": {
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": null,
+        "host_ple_gib": null,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-47",
+          "exl3_bc_vs_hgemm_diffs": {
+            "K2_bc_vs_hgemm_max_abs_diff": 0.000122,
+            "K3_bc_vs_hgemm_max_abs_diff": 6.1e-05,
+            "K4_bc_vs_hgemm_max_abs_diff": 6.1e-05
+          },
+          "exl3_bc_vs_hgemm_max_abs_diff": 0.000122,
+          "ue4m3_scale_exact_fp8": true,
+          "e2m1_codebook_max_residual": 0.0,
+          "chalice_scale_legal": true,
+          "deferred_reason": "Cross-chip sm_120 (cols=64) vs sm_121 (cols=128) tile bit-identity requires TensorFold CUDA kernel verification in M4.",
+          "verdict": "DEFERRED_TO_TENSORFOLD",
+          "batch_run": "2D"
+        }
+      }
+    },
+    {
+      "id": "FR-B2-49",
+      "origin_id": "FR-B2-B24",
+      "name": "B10 Speculative MTP n_max=2 >= 0.62 Quant-Fidelity Gate & MTP Trunk-Residual Co-Calibration",
+      "cluster": "Cluster 4: QSA Indexer Exactness & Engine Noise-Floor (eta_0 -> 0) Determinism",
+      "verdict": "HARNESS_INVALID",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "exl3-fast-quant/exllamav3/modules/quant/exl3_lib/quantize.py",
+        "exl3-fast-quant/exllamav3/conversion/convert_model.py",
+        "TensorFold/zig/src/families/qwen4/mtp.zig",
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Orthogonal to MoE shared_gu_in (preserves shared suh unmodified); 100% distinct from FR-B2-07 (A07: OPUS-13 lm_head Top-64 exact rerank + ASTRA-25 grammar union). B24 is strictly scoped to MTP draft-layer post-trunk co-calibration (fixing FR-B1-Q09) and enforcing the Grok B10 MTP n_max=2 >= 0.62 fidelity gate on trunk quantization.",
+      "attribution": "[Grok B10 Speculative KL Gate + Batch-1 FR-B1-Q09 Remediation]",
+      "plain_english": "Batch 1's FR-B1-Q09 showed naive 2.5b MTP collapses draft top-1 agreement to 29.54%. Under B24 (Grok B10): (1) Always quantize/calibrate the 0.859B MTP draft layer AFTER the 40-layer trunk is quantized, minimizing KL(p_fp^{draft} || p_q^{draft}) on trunk-corrupted hidden states (retaining MTP at FP8/BF16 or co-calibrated 4-bit, never blind 2.5b); (2) Use live MTP verification acceptance rate at n_max=2 as a zero-extra-cost distributional fidelity probe and hard quant gate: if trunk quant drops MTP n_max=2 accept below >= 0.62 (vs BF16 0.68), automatically escalate L39 GDN-out and lm_head precision until accept >= 0.62.",
+      "measured_anti_drift_metrics": {
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": 0.72,
+        "host_ple_gib": null,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-49",
+          "fp16_trunk_fp16_mtp": {
+            "n1_accept": 0.0,
+            "n2_pair_accept": 0.0,
+            "eval_rounds_n1": 0,
+            "eval_rounds_n2": 0,
+            "accepted_draft_tokens": 0,
+            "rejected_draft_tokens": 0,
+            "prompts_evaluated": 16,
+            "max_new_tokens": 64,
+            "stateful_generator": true,
+            "passes_b10_n2_062": false
+          },
+          "q09_25b_trunk_25b_mtp": {
+            "n1_accept": 0.0,
+            "n2_pair_accept": 0.0,
+            "eval_rounds_n1": 0,
+            "eval_rounds_n2": 0,
+            "accepted_draft_tokens": 0,
+            "rejected_draft_tokens": 0,
+            "prompts_evaluated": 16,
+            "max_new_tokens": 64,
+            "stateful_generator": true,
+            "passes_b10_n2_062": false
+          },
+          "b24_protected_trunk_4b_mtp": {
+            "n1_accept": 0.0,
+            "n2_pair_accept": 0.0,
+            "eval_rounds_n1": 0,
+            "eval_rounds_n2": 0,
+            "accepted_draft_tokens": 0,
+            "rejected_draft_tokens": 0,
+            "prompts_evaluated": 16,
+            "max_new_tokens": 64,
+            "stateful_generator": true,
+            "passes_b10_n2_062": false
+          },
+          "verdict": "HARNESS_INVALID",
+          "batch_run": "2C"
+        }
+      }
+    },
+    {
+      "id": "FR-B2-50",
+      "origin_id": "FR-B2-B25",
+      "name": "Zero-Drift Device-Side GDN/PLE State Commit-Rollback Contract & Bit-Exact Rewind Tape",
+      "cluster": "Cluster 4: QSA Indexer Exactness & Engine Noise-Floor (eta_0 -> 0) Determinism",
+      "verdict": "DEFERRED_TO_TENSORFOLD",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "target_files": [
+        "TensorFold/zig/kernels/cuda/qwen4_gdn.cu",
+        "TensorFold/zig/src/families/qwen4/cuda_gdn.zig",
+        "TensorFold/zig/src/families/qwen4/state.zig",
+        "TensorFold/zig/src/families/qwen4/model.zig"
+      ],
+      "shared_gu_in_notes": "Orthogonal to MoE shared_gu_in (preserves shared suh unmodified); Zero overlap with EXP-079/081/083 (100% device-side pointer commit, zero CPU-GPU sync), FR-B1-S07 (forward conv1d ring only), or FR-B1-S09 (forward verify only). Adds exact ple.conv1d history isolation + WY/tape rollback SHA invariant.",
+      "attribution": "[100% original in-house synthesis extending Astra 6.2 ASTRA-21 + UFR EXP-041/065 + Basalt ple_prev diagnosis]",
+      "plain_english": "Eliminates speculative-rejection & prefix-branching state drift (e.g., Basalt 4e74c440 ple_prev leak corrupting 478/1,187 drafts; EXP-041 SuffixReplay 30.7% GDN error): (1) Maintain 4-deep device-side circular pointer rings for linear_attn.conv1d(k=4) and layers.1.ple.conv1d(k=4) states with atomic epoch commit (zero host-sync, guarding against partial draft-reject contamination); (2) For K<=16 speculative rollback (paired with FR-B1-S09), store exact WY factors (K, U, W) (5.33x smaller than FP32 state, 4.88e-16 bit-exact per EXP-041); (3) For multi-turn agent forks (ASTRA-21), snapshot GDN state every 64 tokens + store exact post-norm operands (744,960 B/tok) to replay j<=63 steps in exact native arithmetic order.",
+      "measured_anti_drift_metrics": {
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": null,
+        "host_ple_gib": null,
+        "eta_0_reference": 0.0071,
+        "raw_details": {
+          "id": "FR-B2-50",
+          "gdn_corruption_norm": 331.8632,
+          "ple_corruption_norm": 273.1732,
+          "tape_64tok_rewind_rel_rms": 0.0,
+          "wy_k16_inverse_rollback_rel_rms": null,
+          "wy_k16_diverged": true,
+          "wy_min_abs_denom": 0.000264,
+          "ple_conv_ring_rollback_rel_err": 0.0,
+          "deferred_reason": "Requires live TensorFold state.zig/lanes_adapter.zig/cuda_gdn.zig integration & SHA-exactness check (real Qwen4Exp g_t/beta_t can have small WY inverse denominators, making tape rewind safer than naive inverse).",
+          "verdict": "DEFERRED_TO_TENSORFOLD",
+          "batch_run": "2D"
+        }
+      }
+    }
+  ],
+  "stage3_zombie_synergy_survivors": [
+    {
+      "id": "B2-ZOMBIE-1",
+      "legacy_id": "ZOMBIE-B2-1",
+      "name": "ZOMBIE-B2-1_RecipeA_3.125bPLE",
+      "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+      "verdict": "PASS",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "vram_gpu_gib": 21.433,
+      "host_ple_gib": 0.0,
+      "vram_breakdown_gib": {
+        "weights_host_rerank_gib": 20.959,
+        "head_07_sidecar_fp8_gib": 0.474,
+        "weights_with_sidecar_gib": 21.433,
+        "gdn_bfp15_state_gib": 0.0293,
+        "kv_qsa_32k_est_gib": 0.35,
+        "cuda_scratch_gib": 2.0,
+        "runtime_total_host_rerank_gib": 23.338,
+        "runtime_total_gpu_sidecar_gib": 23.812,
+        "host_ple_gib": 0.0,
+        "exceeds_24gib_runtime": false
+      },
+      "measured_anti_drift_metrics": {
+        "eta_0": 0.0071,
+        "KLD_total": 0.074091,
+        "KLD_net": 0.066991,
+        "kld_40chunk": 0.074091,
+        "kld_net": 0.066991,
+        "stt_pct": 90.68,
+        "stt_40chunk_pct": 90.68,
+        "thin_margin_stt_pct": 64.025,
+        "needle_kl": 0.221108,
+        "mcnemar_n10": 42,
+        "mcnemar_n01": 40,
+        "mcnemar_p": 0.912157,
+        "router_top8_jaccard": 0.7739,
+        "router_l39_jaccard": 0.7595,
+        "qsa_512block_jaccard": 0.938,
+        "gdn_rel_rms_512": 0.035746,
+        "gdn_rel_rms_32k": 0.056544,
+        "vram_gpu_gib": 21.433,
+        "host_ple_gib": 0.0
+      },
+      "raw_details": {
+        "stack": "ZOMBIE-B2-1_RecipeA_3.125bPLE",
+        "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+        "ple_hook_mode": "zipf_10m_hot8_fp8_cold_3.125b",
+        "eval": {
+          "ppl_40chunk": 6.30354,
+          "kld_40chunk": 0.074091,
+          "eta_0": 0.0071,
+          "kld_net": 0.066991,
+          "stt_40chunk_pct": 90.68,
+          "thin_margin_stt_pct": 64.025,
+          "ppl_120mc": 1.69154,
+          "kld_120mc": 0.048458,
+          "kld_net_120mc": 0.041358,
+          "stt_120mc_pct": 95.64,
+          "needle_kl": 0.221108,
+          "mcnemar_tok": {
+            "n_10": 42,
+            "n_01": 40,
+            "n_cc": 2728,
+            "n_ww": 447,
+            "total": 3257,
+            "exact_p": 0.912157
+          },
+          "mcnemar_item_120": {
+            "n_10": 0,
+            "n_01": 4,
+            "n_cc": 1,
+            "n_ww": 115,
+            "total": 120,
+            "exact_p": 0.125
+          },
+          "router_qsa": {
+            "mean_router_kl": 0.007204,
+            "mean_top8_jaccard": 0.7739,
+            "min_top8_jaccard": 0.6627,
+            "l39_top8_jaccard": 0.7595,
+            "flagged_lt_095_count": 39,
+            "qsa_mean_512block_jaccard": 0.938
+          }
+        },
+        "gdn_rollout": {
+          "ang_err": 0.000247,
+          "rel_rms_512": 0.035746,
+          "rel_rms_32k": 0.056544
+        },
+        "vram_total_gib": 21.433,
+        "vram_breakdown_gib": {
+          "weights_host_rerank_gib": 20.959,
+          "head_07_sidecar_fp8_gib": 0.474,
+          "weights_with_sidecar_gib": 21.433,
+          "gdn_bfp15_state_gib": 0.0293,
+          "kv_qsa_32k_est_gib": 0.35,
+          "cuda_scratch_gib": 2.0,
+          "runtime_total_host_rerank_gib": 23.338,
+          "runtime_total_gpu_sidecar_gib": 23.812,
+          "host_ple_gib": 0.0,
+          "exceeds_24gib_runtime": false
+        },
+        "verdict": "PASS",
+        "mquant_note": "Evaluated on 40L x 64/256E (25%) g+u+d + hooked 3.125b PLE; M-Quant full 40L x 256E EXL3 checkpoint verification required for <=0.05 absolute KLD."
+      },
+      "attribution": "Synthesis of Batch 2 Stage-2 survivors & near-misses (100% original in-house + Mia ce20cf69 shared_gu_in)"
+    },
+    {
+      "id": "B2-ZOMBIE-4",
+      "legacy_id": "ZOMBIE-B2-4",
+      "name": "ZOMBIE-B2-4",
+      "scope": null,
+      "verdict": "PASS",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "vram_gpu_gib": null,
+      "host_ple_gib": null,
+      "vram_breakdown_gib": null,
+      "measured_anti_drift_metrics": {
+        "KLD_total": 0.03631,
+        "KLD_net": 0.02921,
+        "stt_pct": 92.984,
+        "mcnemar_n10": 18,
+        "mcnemar_n01": 27,
+        "mcnemar_p": 0.232693,
+        "gdn_rel_rms_512": null,
+        "gdn_rel_rms_32k": null,
+        "vram_gpu_gib": null,
+        "host_ple_gib": null
+      },
+      "raw_details": {
+        "id": "ZOMBIE-B2-4",
+        "kld_40_primary": 0.057974,
+        "kld_40_batch2_avg": 0.03631,
+        "kld_net": 0.02921,
+        "kld_drop_pct": 37.37,
+        "stt_40_primary_pct": 91.257,
+        "stt_40_batch2_avg_pct": 92.984,
+        "mcnemar_tok": {
+          "n_10": 18,
+          "n_01": 27,
+          "n_cc": 2752,
+          "n_ww": 460,
+          "total": 3257,
+          "exact_p": 0.232693
+        },
+        "verdict": "PASS"
+      },
+      "attribution": "Synthesis of Batch 2 Stage-2 survivors & near-misses (100% original in-house + Mia ce20cf69 shared_gu_in)"
+    },
+    {
+      "id": "B2-ZOMBIE-6",
+      "legacy_id": "ZOMBIE-B2-6",
+      "name": "ZOMBIE-B2-6_RecipeB_17.49GiB_P1_FP8_HostPLE",
+      "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+      "verdict": "PASS",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 20.48,
+      "vram_breakdown_gib": {
+        "weights_no_sidecar_gib": 17.019,
+        "head_07_sidecar_fp8_gib": 0.474,
+        "weights_with_sidecar_gib": 17.493,
+        "gdn_bfp15_state_gib": 0.0293,
+        "kv_qsa_32k_est_gib": 0.35,
+        "cuda_scratch_gib": 2.0,
+        "runtime_total_gib": 19.872,
+        "host_ple_gib": 20.48,
+        "exceeds_24gib_runtime": false
+      },
+      "measured_anti_drift_metrics": {
+        "eta_0": 0.0071,
+        "KLD_total": 0.049407,
+        "KLD_net": 0.042307,
+        "kld_40chunk": 0.049407,
+        "kld_net": 0.042307,
+        "stt_pct": 91.575,
+        "stt_40chunk_pct": 91.575,
+        "thin_margin_stt_pct": 64.911,
+        "needle_kl": 0.223152,
+        "mcnemar_n10": 35,
+        "mcnemar_n01": 41,
+        "mcnemar_p": 0.566573,
+        "router_top8_jaccard": 0.8052,
+        "router_l39_jaccard": 0.7859,
+        "qsa_512block_jaccard": 0.9476,
+        "gdn_rel_rms_512": 0.035746,
+        "gdn_rel_rms_32k": 0.056544,
+        "vram_gpu_gib": 17.493,
+        "host_ple_gib": 20.48
+      },
+      "raw_details": {
+        "stack": "ZOMBIE-B2-6_RecipeB_17.49GiB_P1_FP8_HostPLE",
+        "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+        "ple_hook_mode": "host_p1_fp8",
+        "eval": {
+          "ppl_40chunk": 6.26803,
+          "kld_40chunk": 0.049407,
+          "eta_0": 0.0071,
+          "kld_net": 0.042307,
+          "stt_40chunk_pct": 91.575,
+          "thin_margin_stt_pct": 64.911,
+          "ppl_120mc": 1.71415,
+          "kld_120mc": 0.03837,
+          "kld_net_120mc": 0.03127,
+          "stt_120mc_pct": 96.162,
+          "needle_kl": 0.223152,
+          "mcnemar_tok": {
+            "n_10": 35,
+            "n_01": 41,
+            "n_cc": 2735,
+            "n_ww": 446,
+            "total": 3257,
+            "exact_p": 0.566573
+          },
+          "mcnemar_item_120": {
+            "n_10": 1,
+            "n_01": 0,
+            "n_cc": 0,
+            "n_ww": 119,
+            "total": 120,
+            "exact_p": 1.0
+          },
+          "router_qsa": {
+            "mean_router_kl": 0.005444,
+            "mean_top8_jaccard": 0.8052,
+            "min_top8_jaccard": 0.6913,
+            "l39_top8_jaccard": 0.7859,
+            "flagged_lt_095_count": 37,
+            "qsa_mean_512block_jaccard": 0.9476
+          }
+        },
+        "gdn_rollout": {
+          "ang_err": 0.000247,
+          "rel_rms_512": 0.035746,
+          "rel_rms_32k": 0.056544
+        },
+        "vram_total_gib": 17.493,
+        "host_ple_gib": 20.48,
+        "vram_breakdown_gib": {
+          "weights_no_sidecar_gib": 17.019,
+          "head_07_sidecar_fp8_gib": 0.474,
+          "weights_with_sidecar_gib": 17.493,
+          "gdn_bfp15_state_gib": 0.0293,
+          "kv_qsa_32k_est_gib": 0.35,
+          "cuda_scratch_gib": 2.0,
+          "runtime_total_gib": 19.872,
+          "host_ple_gib": 20.48,
+          "exceeds_24gib_runtime": false
+        },
+        "verdict": "PASS",
+        "mquant_note": "Evaluated on 40L x 64/256E (25%) g+u+d + hooked PLE; M-Quant full 40L x 256E EXL3 checkpoint verification required for <=0.05 absolute KLD."
+      },
+      "attribution": "Synthesis of Batch 2 Stage-2 survivors & near-misses (100% original in-house + Mia ce20cf69 shared_gu_in)"
+    },
+    {
+      "id": "B2-ZOMBIE-6_P2_IQ4",
+      "legacy_id": "ZOMBIE-B2-6_P2_IQ4",
+      "name": "ZOMBIE-B2-6_RecipeB_17.49GiB_P2_IQ4_HostPLE",
+      "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+      "verdict": "PASS",
+      "platforms": [
+        "sm_120",
+        "sm_121"
+      ],
+      "vram_gpu_gib": 17.493,
+      "host_ple_gib": 11.52,
+      "vram_breakdown_gib": {
+        "weights_no_sidecar_gib": 17.019,
+        "head_07_sidecar_fp8_gib": 0.474,
+        "weights_with_sidecar_gib": 17.493,
+        "gdn_bfp15_state_gib": 0.0293,
+        "kv_qsa_32k_est_gib": 0.35,
+        "cuda_scratch_gib": 2.0,
+        "runtime_total_gib": 19.872,
+        "host_ple_gib": 11.52,
+        "exceeds_24gib_runtime": false
+      },
+      "measured_anti_drift_metrics": {
+        "eta_0": 0.0071,
+        "KLD_total": 0.053796,
+        "KLD_net": 0.046696,
+        "kld_40chunk": 0.053796,
+        "kld_net": 0.046696,
+        "stt_pct": 91.409,
+        "stt_40chunk_pct": 91.409,
+        "thin_margin_stt_pct": 64.885,
+        "needle_kl": 0.189228,
+        "mcnemar_n10": 36,
+        "mcnemar_n01": 39,
+        "mcnemar_p": 0.817554,
+        "router_top8_jaccard": 0.7951,
+        "router_l39_jaccard": 0.7786,
+        "qsa_512block_jaccard": 0.944,
+        "gdn_rel_rms_512": 0.035746,
+        "gdn_rel_rms_32k": 0.056544,
+        "vram_gpu_gib": 17.493,
+        "host_ple_gib": 11.52
+      },
+      "raw_details": {
+        "stack": "ZOMBIE-B2-6_RecipeB_17.49GiB_P2_IQ4_HostPLE",
+        "scope": "40L x 64/256E (25%) g+u+d + hooked PLE",
+        "ple_hook_mode": "host_p2_iq4_nl_4b",
+        "eval": {
+          "ppl_40chunk": 6.25169,
+          "kld_40chunk": 0.053796,
+          "eta_0": 0.0071,
+          "kld_net": 0.046696,
+          "stt_40chunk_pct": 91.409,
+          "thin_margin_stt_pct": 64.885,
+          "ppl_120mc": 1.70929,
+          "kld_120mc": 0.037346,
+          "kld_net_120mc": 0.030246,
+          "stt_120mc_pct": 96.162,
+          "needle_kl": 0.189228,
+          "mcnemar_tok": {
+            "n_10": 36,
+            "n_01": 39,
+            "n_cc": 2734,
+            "n_ww": 448,
+            "total": 3257,
+            "exact_p": 0.817554
+          },
+          "mcnemar_item_120": {
+            "n_10": 1,
+            "n_01": 0,
+            "n_cc": 0,
+            "n_ww": 119,
+            "total": 120,
+            "exact_p": 1.0
+          },
+          "router_qsa": {
+            "mean_router_kl": 0.006022,
+            "mean_top8_jaccard": 0.7951,
+            "min_top8_jaccard": 0.6843,
+            "l39_top8_jaccard": 0.7786,
+            "flagged_lt_095_count": 39,
+            "qsa_mean_512block_jaccard": 0.944
+          }
+        },
+        "gdn_rollout": {
+          "ang_err": 0.000247,
+          "rel_rms_512": 0.035746,
+          "rel_rms_32k": 0.056544
+        },
+        "vram_total_gib": 17.493,
+        "host_ple_gib": 11.52,
+        "vram_breakdown_gib": {
+          "weights_no_sidecar_gib": 17.019,
+          "head_07_sidecar_fp8_gib": 0.474,
+          "weights_with_sidecar_gib": 17.493,
+          "gdn_bfp15_state_gib": 0.0293,
+          "kv_qsa_32k_est_gib": 0.35,
+          "cuda_scratch_gib": 2.0,
+          "runtime_total_gib": 19.872,
+          "host_ple_gib": 11.52,
+          "exceeds_24gib_runtime": false
+        },
+        "verdict": "PASS",
+        "mquant_note": "Evaluated on 40L x 64/256E (25%) g+u+d + hooked PLE; M-Quant full 40L x 256E EXL3 checkpoint verification required for <=0.05 absolute KLD."
+      },
+      "attribution": "Synthesis of Batch 2 Stage-2 survivors & near-misses (100% original in-house + Mia ce20cf69 shared_gu_in)"
+    }
+  ],
+  "vram_budget_recipes": {
+    "recipe_a_all_in_vram_4b_ple_weights_no_sidecar_gib": 22.981,
+    "recipe_a_all_in_vram_4b_ple_gib": 23.455,
+    "recipe_a_all_in_vram_4b_runtime_gib": 25.834,
+    "recipe_a_all_in_vram_4b_fits_24gib": false,
+    "recipe_a_all_in_vram_3125b_ple_gib": 20.959,
+    "recipe_a_all_in_vram_3125b_ple_with_sidecar_gib": 21.433,
+    "recipe_a_all_in_vram_3125b_runtime_host_rerank_gib": 23.338,
+    "recipe_a_all_in_vram_3125b_runtime_gpu_sidecar_gib": 23.812,
+    "recipe_a_all_in_vram_3125b_fits_24gib": true,
+    "recipe_b_hybrid_hot_ple_350b_moe_no_sidecar_gib": 17.019,
+    "recipe_b_hybrid_hot_ple_350b_moe_gib": 17.493,
+    "recipe_b_hybrid_all_host_ple_with_sidecar_gib": 15.967,
+    "recipe_b_hybrid_runtime_gib": 19.872,
+    "recipe_b_hybrid_fits_24gib": true,
+    "host_ple_ram_gib": {
+      "P1_fp8": 20.48,
+      "P2_iq4_nl": 11.52,
+      "P3_neon11": 7.68
+    },
+    "components_gib": {
+      "moe_275b": 10.312,
+      "moe_350b": 13.125,
+      "ple_4b_cold": 10.3,
+      "ple_3125b_cold": 8.381,
+      "ple_hot8_only": 1.526,
+      "dense_z1b": 1.201,
+      "dense_z1b_gdnout_fp8": 1.303,
+      "head_q06": 0.19,
+      "head_07_sidecar_fp8": 0.474,
+      "emb_z2b": 0.307,
+      "smalls_and_ctrl": 0.118,
+      "mtp_q4": 0.45,
+      "gdn_bfp15_state": 0.0293,
+      "kv_qsa_32k_est": 0.35,
+      "cuda_scratch": 2.0
+    },
+    "calibration_disjointness_note": "Raw standard_cal_data had 58 boilerplate 13-gram overlaps between cal_head and held_tail; frontier_b2_common.build_disjoint_eval_and_cal now enforces a strict 0-overlap 13-gram filter against both eval_40 and tokenized mcnemar_items."
+  }
+}

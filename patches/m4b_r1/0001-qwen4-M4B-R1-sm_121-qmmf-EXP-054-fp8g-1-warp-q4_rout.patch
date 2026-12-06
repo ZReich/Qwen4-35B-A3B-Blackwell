@@ -1,0 +1,2680 @@
+From bf009aa2ff2fbc258c384c85cabb30460a224597 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 20:53:23 +0000
+Subject: [PATCH 1/2] qwen4: M4B-R1 sm_121 qmmf, EXP-054 fp8g, 1-warp q4_route,
+ 2048 prefill & 36KiB Chunk-WY GDN
+
+---
+ docs/environment-names.md                    |   9 +-
+ docs/environment.md                          |   7 +
+ zig/build/cuda_kernels.zig                   |   1 +
+ zig/kernels/cuda/qwen4_gdn_wy.cu             | 505 +++++++++++++++++++
+ zig/kernels/cuda/qwen4_gdn_wy.cuh            | 248 +++++++++
+ zig/kernels/cuda/qwen4_moe_route.cuh         |  75 ++-
+ zig/src/core/hc_activation.zig               |   2 +-
+ zig/src/core/hc_pointwise.zig                |   2 +-
+ zig/src/core/weight_only.zig                 |   2 +-
+ zig/src/cuda/kernels.zig                     |   1 +
+ zig/src/families/qwen4/attention_plan.zig    |   1 +
+ zig/src/families/qwen4/cuda_attention.zig    |   2 +-
+ zig/src/families/qwen4/cuda_experts.zig      |   2 +-
+ zig/src/families/qwen4/cuda_fp8_experts.zig  |   2 +-
+ zig/src/families/qwen4/cuda_gdn.zig          |  23 +-
+ zig/src/families/qwen4/cuda_gdn_wy.zig       | 164 ++++++
+ zig/src/families/qwen4/cuda_gpu.zig          |  63 ++-
+ zig/src/families/qwen4/cuda_ple.zig          |  16 +-
+ zig/src/families/qwen4/cuda_qmmf.zig         | 124 +++++
+ zig/src/families/qwen4/cuda_storage.zig      |  48 ++
+ zig/src/families/qwen4/dense_fp8.zig         | 141 ++++++
+ zig/src/families/qwen4/device_weights.zig    |  60 ++-
+ zig/src/families/qwen4/engine.zig            |  20 +-
+ zig/src/families/qwen4/engine_test.zig       |  20 +-
+ zig/src/families/qwen4/gpu_ops.zig           |  11 +-
+ zig/src/families/qwen4/hc_layout.zig         |   4 +-
+ zig/src/families/qwen4/lanes_adapter.zig     |   4 +-
+ zig/src/families/qwen4/native_admission.zig  |  23 +-
+ zig/src/families/qwen4/native_host.zig       |   8 +-
+ zig/src/families/qwen4/qwen4.zig             |   4 +
+ zig/src/families/qwen4/state.zig             |  34 +-
+ zig/src/native/qwen4_cuda.zig                |  38 +-
+ zig/src/platform/environment.zig             |   7 +
+ zig/src/platform/environment_valid_cases.zig |  17 +
+ zig/tests/cuda/contract_qwen4_moe.zig        |   2 +-
+ zig/tests/cuda/main.zig                      |   3 +
+ zig/tests/cuda/qwen4_gdn_wy_test.zig         | 180 +++++++
+ zig/tests/qwen4/hc_ops_launch_test.zig       |   2 +-
+ 38 files changed, 1778 insertions(+), 97 deletions(-)
+ create mode 100644 zig/kernels/cuda/qwen4_gdn_wy.cu
+ create mode 100644 zig/kernels/cuda/qwen4_gdn_wy.cuh
+ create mode 100644 zig/src/families/qwen4/cuda_gdn_wy.zig
+ create mode 100644 zig/src/families/qwen4/cuda_qmmf.zig
+ create mode 100644 zig/src/families/qwen4/dense_fp8.zig
+ create mode 100644 zig/tests/cuda/qwen4_gdn_wy_test.zig
+
+diff --git a/docs/environment-names.md b/docs/environment-names.md
+index 15b3878d2..1dc3f0d49 100644
+--- a/docs/environment-names.md
++++ b/docs/environment-names.md
+@@ -672,9 +672,9 @@ reports the setting's own value, does not count as logging.
+ | `TF_INK2_PROF` | release, tool, test | logs |
+ | `TF_INK2_ROUND_TRACE` | release, tool, test | logs-content |
+ | `TF_INKLING2_BATCH_RESET` | release, tool, test | other |
+-| `TF_INKLING2_PREFILL_CHUNKS` | release, tool, test | other |
+ | `TF_INKLING2_DRAFT_HEAD_Q4` | release, tool, test | other |
+ | `TF_INKLING2_EXL3_DIR` | release, tool, test | loads |
++| `TF_INKLING2_PREFILL_CHUNKS` | release, tool, test | other |
+ | `TF_INKLING2_RELBIAS` | release, tool, test | other |
+ | `TF_INK_AUTO_DRAFTER` | release, tool, test | other |
+ | `TF_INK_DF2_CHANCES` | release, tool, test | other |
+@@ -770,7 +770,14 @@ reports the setting's own value, does not count as logging.
+ | `TF_QWEN35_CHUNK_SOLO` | release, tool, test | other |
+ | `TF_QWEN35_METAL_KV_PAGES` | release, tool, test | other |
+ | `TF_QWEN35_METAL_SERIAL` | release, tool, test | other |
++| `TF_QWEN4_DENSE_FP8` | release, tool, test | other |
++| `TF_QWEN4_GDN_WY` | release, tool, test | other |
++| `TF_QWEN4_GDN_WY_TILE` | release, tool, test | other |
++| `TF_QWEN4_GROUP_PROJ` | release, tool, test | other |
++| `TF_QWEN4_LMHEAD_FP8` | release, tool, test | other |
++| `TF_QWEN4_PREFILL_ROWS` | release, tool, test | other |
+ | `TF_QWEN4_PROFILE` | release, tool | logs |
++| `TF_QWEN4_QMMF` | release, tool, test | other |
+ | `TF_QWEN_BYTEHINGE_EMBED` | release, tool, test | other |
+ | `TF_QWEN_DECODE_W2` | release, tool, test | other |
+ | `TF_QWEN_DRAFT_FULL_HEAD` | release, tool, test | other |
+diff --git a/docs/environment.md b/docs/environment.md
+index 87d9fe2f2..f76858fb8 100644
+--- a/docs/environment.md
++++ b/docs/environment.md
+@@ -44,6 +44,13 @@ Diagnostics quote and escape the supplied text so it cannot create another termi
+ | `TF_CUDA_POOL_AFTER_WARMUP` | Dense Qwen 3.5/3.8 on CUDA: exactly `0` or `1`; default `0` (blank is refused). `1` sizes the still-empty KV page pool again after warm-up from the free memory then measured, under the same reserve and cap; it applies only to a one-rank paged serve with `--prompt-cache-gib 0` and without `--slide` or vision, and other modes keep their startup pool. A pool that cannot keep its pages and the reserve is refused by name; `/memory` reports the decision |
+ | `TF_DRM_CARD` | A device path without control characters to a DRM card, or empty for `/dev/dri/card0`; read only while the carveout is on and its source is `drm` |
+ | `TF_QWEN4_PROFILE` | Whole u64 decode-token count; default `0` (off). Native Metal Qwen4 logs each layer part's GPU and host-encode time per decode token every N tokens; `1` means every 64. Diagnostic: it waits at each part, so tokens run slower, but the same kernels run in the same order |
++| `TF_QWEN4_QMMF` | Qwen4 on CUDA: `0` or `1`; default `1`. Packs BF16 dense projections into `qmmf` Tensor Core tiles |
++| `TF_QWEN4_DENSE_FP8` | Qwen4 on CUDA: `0`, `1`, or `2`; default `1`. Online block-128 `.fp8g` dense quant (`0` off, `1` all eligible, `2` keeps HC BF16) |
++| `TF_QWEN4_LMHEAD_FP8` | Qwen4 on CUDA: `0` or `1`; default `0`. Quantizes `lm_head` to `.fp8g` when `TF_QWEN4_DENSE_FP8` is active |
++| `TF_QWEN4_GROUP_PROJ` | Qwen4 on CUDA: `0` or `1`; default `1`. Groups compatible same-input decode projections via `qmmf_group` |
++| `TF_QWEN4_PREFILL_ROWS` | Qwen4 on CUDA: whole u32 prompt chunk rows, `16` through `4096`; default `2048` |
++| `TF_QWEN4_GDN_WY` | Qwen4 on CUDA: `0` or `1`; default `1`. Dispatches Chunk-WY GDN prefill on single-stream prompt chunks (`rows >= 64`) |
++| `TF_QWEN4_GDN_WY_TILE` | Qwen4 on CUDA: `0`, `32`, or `64`; default `0`. Chunk-WY GDN tile override (`0` auto `BT=64` on `sms>=96`, `BT=32` on `sms<96`) |
+ | `TF_Q27_COPY_ROWS` | Whole u32 count; zero disables copied rows; default 48 |
+ | `TF_Q27_DRAFT_SLOTS` | Whole u32 count, clamped to 1 through the lane stream limit; default 8. DFlash2 can draft for at most the smaller of this count and the admitted streams, and none without a drafter. Under `--mtp-drafts` the MTP head drafts every stream and this does nothing. |
+ | `TF_Q27_DFLASH_ADAPTIVE_BLOCK` | Qwen3.8-27B on Metal: exactly `0` or `1`; default 0. `1` lets a lone stream's DFlash2 block narrow from 16 to 8 rows after 8 consecutive rounds landing at most 4 tree drafts, and return to 16 after a round landing 6 or more. Only the drafter's proposal changes. |
+diff --git a/zig/build/cuda_kernels.zig b/zig/build/cuda_kernels.zig
+index e796fb71b..a9df4c869 100644
+--- a/zig/build/cuda_kernels.zig
++++ b/zig/build/cuda_kernels.zig
+@@ -67,6 +67,7 @@ const glue = &[_][]const u8{ "-O3", "--fmad=false", "--ftz=false", "--prec-div=t
+ pub const kernels = [_]Kernel{
+     .{ .name = "qwen4_projection", .flags = glue },
+     .{ .name = "qwen4_gdn", .flags = glue },
++    .{ .name = "qwen4_gdn_wy", .flags = &.{"-O3"}, .min_sm = 80 },
+     .{ .name = "qwen4_hc", .flags = glue },
+     .{ .name = "qwen4_ple", .flags = glue },
+     .{ .name = "attn_train", .flags = &.{"-O3"} },
+diff --git a/zig/kernels/cuda/qwen4_gdn_wy.cu b/zig/kernels/cuda/qwen4_gdn_wy.cu
+new file mode 100644
+index 000000000..b4203621e
+--- /dev/null
++++ b/zig/kernels/cuda/qwen4_gdn_wy.cu
+@@ -0,0 +1,505 @@
++// EXP-061a Chunk-WY GDN prefill (TF32 MMA): BT=64 (<=80 KiB sm_120) and BT=32 (<=36 KiB sm_121).
++#include "qwen4_gdn_wy.cuh"
++
++namespace tf_q4_wy {
++
++template <int BT>
++struct WyPrepSmem {
++    static constexpr int BK = 32;
++    static constexpr int LDC = BK + 4;
++    static constexpr int LDT = BT + 4;
++    union {
++        float tile[2][BT][LDC];
++        float V_T[32][LDT];
++    } buf;
++    float T[BT][LDT];
++    float G[BT];
++    float B[BT];
++};
++
++template <int BT>
++struct WyScanSmem {
++    static constexpr int BK = 32;
++    static constexpr int BV = 32;
++    static constexpr int LDC = BK + 4;
++    static constexpr int LDM = BT + 4;
++    union {
++        float A_stage[2][BT][LDC];
++        float K_T[BV][LDM];
++    } a_buf;
++    union {
++        float S_kb[BV][LDC];
++        float V_new_T[BV][LDM];
++    } b_buf;
++    float M_qk[BT][LDM];
++    float G[BT];
++};
++
++static_assert(sizeof(WyPrepSmem<64>) <= 81920, "sm_120 prep SMEM <= 80 KiB");
++static_assert(sizeof(WyScanSmem<64>) <= 81920, "sm_120 scan SMEM <= 80 KiB");
++static_assert(sizeof(WyPrepSmem<32>) <= 36864, "sm_121 prep SMEM <= 36 KiB");
++static_assert(sizeof(WyScanSmem<32>) <= 36864, "sm_121 scan SMEM <= 36 KiB");
++
++template <int BT>
++__device__ __forceinline__ void wy_prepare_body(
++        const float* __restrict__ K, const float* __restrict__ V,
++        const float* __restrict__ G_in, const float* __restrict__ B_in, int rows, int NK, int NV,
++        float* __restrict__ W_out, float* __restrict__ U_out) {
++    extern __shared__ __align__(16) unsigned char smem_raw[];
++    auto& sm = *reinterpret_cast<WyPrepSmem<BT>*>(smem_raw);
++    const int c0 = blockIdx.x * BT;
++    const int hv = blockIdx.y;
++    const int hk = hv / (NV / NK);
++    const int len = min(BT, rows - c0);
++    const int tid = threadIdx.x;
++    const int warp = tid >> 5;
++    const int lane = tid & 31;
++    const int wm = warp >> 2;
++    const int wn = warp & 3;
++    constexpr int MT = (BT / 2) / 16;
++    constexpr int NT = (BT / 4) / 8;
++
++    if (tid < BT) {
++        sm.G[tid] = tid < len ? G_in[(size_t)(c0 + tid) * NV + hv] : 0.0f;
++        sm.B[tid] = tid < len ? B_in[(size_t)(c0 + tid) * NV + hv] : 0.0f;
++    }
++    auto load_k = [&](int stage, int k0) {
++        for (int e = tid; e < BT * 8; e += 256) {
++            const int t = e / 8, cg = (e % 8) * 4;
++            qmm_frag::cp16z(&sm.buf.tile[stage][t][cg], K + ((size_t)(c0 + t) * NK + hk) * DK + k0 + cg, t < len);
++        }
++        qmm_frag::commit();
++    };
++    load_k(0, 0);
++    load_k(1, 32);
++    float acc[MT][NT][4];
++#pragma unroll
++    for (int i = 0; i < MT; ++i)
++#pragma unroll
++        for (int j = 0; j < NT; ++j)
++#pragma unroll
++            for (int e = 0; e < 4; ++e) acc[i][j][e] = 0.0f;
++    qmm_frag::wait<1>();
++    __syncthreads();
++#pragma unroll
++    for (int kb = 0; kb < 4; ++kb) {
++#pragma unroll
++        for (int ks = 0; ks < 32; ks += 8) {
++#pragma unroll
++            for (int i = 0; i < MT; ++i) {
++                uint32_t a[4];
++                ld_a_tf32(a, &sm.buf.tile[kb & 1][0][0], WyPrepSmem<BT>::LDC, wm * (BT / 2) + i * 16, ks, lane);
++                if constexpr (NT == 2) {
++                    uint32_t b[4];
++                    ld_b_tf32_2(b, &sm.buf.tile[kb & 1][0][0], WyPrepSmem<BT>::LDC, wn * (BT / 4), ks, lane);
++                    mma_tf32(acc[i][0], a, b[0], b[1]);
++                    mma_tf32(acc[i][1], a, b[2], b[3]);
++                } else {
++                    uint32_t b[2];
++                    ld_b_tf32_1(b, &sm.buf.tile[kb & 1][0][0], WyPrepSmem<BT>::LDC, wn * (BT / 4), ks, lane);
++                    mma_tf32(acc[i][0], a, b[0], b[1]);
++                }
++            }
++        }
++        __syncthreads();
++        if (kb + 2 < 4) {
++            load_k(kb & 1, (kb + 2) * 32);
++            qmm_frag::wait<1>();
++            __syncthreads();
++        } else if (kb + 1 < 4) {
++            qmm_frag::wait<0>();
++            __syncthreads();
++        }
++    }
++#pragma unroll
++    for (int i = 0; i < MT; ++i) {
++#pragma unroll
++        for (int j = 0; j < NT; ++j) {
++            const int c_base = wn * (BT / 4) + j * 8 + (lane & 3) * 2;
++#pragma unroll
++            for (int h = 0; h < 2; ++h) {
++                const int r = wm * (BT / 2) + i * 16 + (lane >> 2) + h * 8;
++#pragma unroll
++                for (int e = 0; e < 2; ++e) {
++                    const int c = c_base + e;
++                    float v = 0.0f;
++                    if (r == c) v = 1.0f;
++                    else if (r > c && r < len) v = -sm.B[r] * expf(sm.G[r] - sm.G[c]) * acc[i][j][h * 2 + e];
++                    sm.T[r][c] = v;
++                }
++            }
++        }
++    }
++    __syncthreads();
++    for (int m = 1; m < len - 1; ++m) {
++        const int total = (len - 1 - m) * m;
++        for (int idx = tid; idx < total; idx += 256) {
++            const int i = m + 1 + idx / m;
++            const int j = idx % m;
++            sm.T[i][j] += sm.T[i][m] * sm.T[m][j];
++        }
++        __syncthreads();
++    }
++
++    auto mul_t = [&](const float* src, int src_heads, int src_head, float* dst, bool decay) {
++#pragma unroll
++        for (int kb = 0; kb < 4; ++kb) {
++            const int k0 = kb * 32;
++            for (int idx = tid; idx < BT * 32; idx += 256) {
++                const int t = idx / 32;
++                const int c = idx % 32;
++                float v = 0.0f;
++                if (t < len) {
++                    v = src[((size_t)(c0 + t) * src_heads + src_head) * DK + k0 + c] * sm.B[t];
++                    if (decay) v *= expf(sm.G[t]);
++                }
++                sm.buf.V_T[c][t] = v;
++            }
++            __syncthreads();
++            float out_acc[MT][4];
++#pragma unroll
++            for (int i = 0; i < MT; ++i)
++#pragma unroll
++                for (int e = 0; e < 4; ++e) out_acc[i][e] = 0.0f;
++#pragma unroll
++            for (int ks = 0; ks < BT; ks += 8) {
++#pragma unroll
++                for (int i = 0; i < MT; ++i) {
++                    uint32_t a[4], b[2];
++                    ld_a_tf32(a, &sm.T[0][0], WyPrepSmem<BT>::LDT, wm * (BT / 2) + i * 16, ks, lane);
++                    ld_b_tf32_1(b, &sm.buf.V_T[0][0], WyPrepSmem<BT>::LDT, wn * 8, ks, lane);
++                    mma_tf32(out_acc[i], a, b[0], b[1]);
++                }
++            }
++            const int c = k0 + wn * 8 + (lane & 3) * 2;
++#pragma unroll
++            for (int i = 0; i < MT; ++i) {
++#pragma unroll
++                for (int h = 0; h < 2; ++h) {
++                    const int r = wm * (BT / 2) + i * 16 + (lane >> 2) + h * 8;
++                    if (r < len) {
++                        *reinterpret_cast<float2*>(dst + ((size_t)(c0 + r) * NV + hv) * DK + c) =
++                            make_float2(out_acc[i][h * 2], out_acc[i][h * 2 + 1]);
++                    }
++                }
++            }
++            __syncthreads();
++        }
++    };
++    mul_t(K, NK, hk, W_out, true);
++    mul_t(V, NV, hv, U_out, false);
++}
++
++template <int BT>
++__device__ __forceinline__ void wy_scan_body(
++        const float* __restrict__ Q, const float* __restrict__ K,
++        const float* __restrict__ W, const float* __restrict__ U,
++        const float* __restrict__ G_in, const float* __restrict__ state_in, int rows, int NK, int NV,
++        float* __restrict__ Y_out, float* __restrict__ state_out) {
++    extern __shared__ __align__(16) unsigned char smem_raw[];
++    auto& sm = *reinterpret_cast<WyScanSmem<BT>*>(smem_raw);
++    const int v0 = blockIdx.x * 32;
++    const int hv = blockIdx.y;
++    const int hk = hv / (NV / NK);
++    const int tid = threadIdx.x;
++    const int warp = tid >> 5;
++    const int lane = tid & 31;
++    const int wm = warp >> 2;
++    const int wn = warp & 3;
++    constexpr int MT = (BT / 2) / 16;
++    constexpr int NT_QK = (BT / 4) / 8;
++
++    float s[4][4];
++    const size_t sbase = (size_t)hv * DV * DK;
++#pragma unroll
++    for (int nj = 0; nj < 4; ++nj) {
++        const int c = wn * 32 + nj * 8 + (lane & 3) * 2;
++#pragma unroll
++        for (int h = 0; h < 2; ++h) {
++            const int r = v0 + wm * 16 + (lane >> 2) + h * 8;
++            const float2 v = *reinterpret_cast<const float2*>(state_in + sbase + (size_t)r * DK + c);
++            s[nj][h * 2] = v.x;
++            s[nj][h * 2 + 1] = v.y;
++        }
++    }
++
++    const int nchunks = (rows + BT - 1) / BT;
++    for (int chunk = 0; chunk < nchunks; ++chunk) {
++        const int c0 = chunk * BT;
++        const int len = min(BT, rows - c0);
++        if (tid < BT) sm.G[tid] = tid < len ? G_in[(size_t)(c0 + tid) * NV + hv] : 0.0f;
++        __syncthreads();
++
++        float v_acc[MT][4];
++        float o_acc[MT][4];
++#pragma unroll
++        for (int i = 0; i < MT; ++i)
++#pragma unroll
++            for (int e = 0; e < 4; ++e) {
++                v_acc[i][e] = 0.0f;
++                o_acc[i][e] = 0.0f;
++            }
++        const int uc = v0 + wn * 8 + (lane & 3) * 2;
++#pragma unroll
++        for (int i = 0; i < MT; ++i) {
++#pragma unroll
++            for (int h = 0; h < 2; ++h) {
++                const int r = wm * (BT / 2) + i * 16 + (lane >> 2) + h * 8;
++                if (r < len) {
++                    const float2 uv = *reinterpret_cast<const float2*>(U + ((size_t)(c0 + r) * NV + hv) * DV + uc);
++                    v_acc[i][h * 2] = uv.x;
++                    v_acc[i][h * 2 + 1] = uv.y;
++                }
++            }
++        }
++
++#pragma unroll
++        for (int kb = 0; kb < 4; ++kb) {
++            const int k0 = kb * 32;
++            if (wn == kb) {
++#pragma unroll
++                for (int nj = 0; nj < 4; ++nj) {
++                    const int c = nj * 8 + (lane & 3) * 2;
++#pragma unroll
++                    for (int h = 0; h < 2; ++h) {
++                        const int r = wm * 16 + (lane >> 2) + h * 8;
++                        *reinterpret_cast<float2*>(&sm.b_buf.S_kb[r][c]) =
++                            make_float2(s[nj][h * 2], s[nj][h * 2 + 1]);
++                    }
++                }
++            }
++            for (int e = tid; e < BT * 8; e += 256) {
++                const int t = e / 8, cg = (e % 8) * 4;
++                qmm_frag::cp16z(&sm.a_buf.A_stage[0][t][cg], W + ((size_t)(c0 + t) * NV + hv) * DK + k0 + cg, t < len);
++                qmm_frag::cp16z(&sm.a_buf.A_stage[1][t][cg], Q + ((size_t)(c0 + t) * NK + hk) * DK + k0 + cg, t < len);
++            }
++            qmm_frag::commit();
++            qmm_frag::wait<0>();
++            __syncthreads();
++            float ws_tmp[MT][4];
++#pragma unroll
++            for (int i = 0; i < MT; ++i)
++#pragma unroll
++                for (int e = 0; e < 4; ++e) ws_tmp[i][e] = 0.0f;
++#pragma unroll
++            for (int ks = 0; ks < 32; ks += 8) {
++#pragma unroll
++                for (int i = 0; i < MT; ++i) {
++                    uint32_t aw[4], aq[4], bs[2];
++                    ld_a_tf32(aw, &sm.a_buf.A_stage[0][0][0], WyScanSmem<BT>::LDC, wm * (BT / 2) + i * 16, ks, lane);
++                    ld_a_tf32(aq, &sm.a_buf.A_stage[1][0][0], WyScanSmem<BT>::LDC, wm * (BT / 2) + i * 16, ks, lane);
++                    ld_b_tf32_1(bs, &sm.b_buf.S_kb[0][0], WyScanSmem<BT>::LDC, wn * 8, ks, lane);
++                    mma_tf32(ws_tmp[i], aw, bs[0], bs[1]);
++#pragma unroll
++                    for (int idx = 0; idx < 4; ++idx) {
++                        const int row = wm * (BT / 2) + i * 16 + (lane >> 2) + ((idx & 1) != 0 ? 8 : 0);
++                        const float gq = row < len ? expf(sm.G[row]) : 0.0f;
++                        aq[idx] = as_u32(as_f32(aq[idx]) * gq);
++                    }
++                    mma_tf32(o_acc[i], aq, bs[0], bs[1]);
++                }
++            }
++#pragma unroll
++            for (int i = 0; i < MT; ++i)
++#pragma unroll
++                for (int e = 0; e < 4; ++e) v_acc[i][e] -= ws_tmp[i][e];
++            __syncthreads();
++        }
++
++        const int vc = wn * 8 + (lane & 3) * 2;
++#pragma unroll
++        for (int i = 0; i < MT; ++i) {
++#pragma unroll
++            for (int h = 0; h < 2; ++h) {
++                const int r = wm * (BT / 2) + i * 16 + (lane >> 2) + h * 8;
++                sm.b_buf.V_new_T[vc][r] = r < len ? v_acc[i][h * 2] : 0.0f;
++                sm.b_buf.V_new_T[vc + 1][r] = r < len ? v_acc[i][h * 2 + 1] : 0.0f;
++            }
++        }
++        float qk[MT][NT_QK][4];
++#pragma unroll
++        for (int i = 0; i < MT; ++i)
++#pragma unroll
++            for (int j = 0; j < NT_QK; ++j)
++#pragma unroll
++                for (int e = 0; e < 4; ++e) qk[i][j][e] = 0.0f;
++#pragma unroll
++        for (int kb = 0; kb < 4; ++kb) {
++            const int k0 = kb * 32;
++            for (int e = tid; e < BT * 8; e += 256) {
++                const int t = e / 8, cg = (e % 8) * 4;
++                qmm_frag::cp16z(&sm.a_buf.A_stage[0][t][cg], Q + ((size_t)(c0 + t) * NK + hk) * DK + k0 + cg, t < len);
++                qmm_frag::cp16z(&sm.a_buf.A_stage[1][t][cg], K + ((size_t)(c0 + t) * NK + hk) * DK + k0 + cg, t < len);
++            }
++            qmm_frag::commit();
++            qmm_frag::wait<0>();
++            __syncthreads();
++#pragma unroll
++            for (int ks = 0; ks < 32; ks += 8) {
++#pragma unroll
++                for (int i = 0; i < MT; ++i) {
++                    uint32_t a[4];
++                    ld_a_tf32(a, &sm.a_buf.A_stage[0][0][0], WyScanSmem<BT>::LDC, wm * (BT / 2) + i * 16, ks, lane);
++                    if constexpr (NT_QK == 2) {
++                        uint32_t b[4];
++                        ld_b_tf32_2(b, &sm.a_buf.A_stage[1][0][0], WyScanSmem<BT>::LDC, wn * (BT / 4), ks, lane);
++                        mma_tf32(qk[i][0], a, b[0], b[1]);
++                        mma_tf32(qk[i][1], a, b[2], b[3]);
++                    } else {
++                        uint32_t b[2];
++                        ld_b_tf32_1(b, &sm.a_buf.A_stage[1][0][0], WyScanSmem<BT>::LDC, wn * (BT / 4), ks, lane);
++                        mma_tf32(qk[i][0], a, b[0], b[1]);
++                    }
++                }
++            }
++            __syncthreads();
++        }
++#pragma unroll
++        for (int i = 0; i < MT; ++i) {
++#pragma unroll
++            for (int j = 0; j < NT_QK; ++j) {
++                const int c_base = wn * (BT / 4) + j * 8 + (lane & 3) * 2;
++#pragma unroll
++                for (int h = 0; h < 2; ++h) {
++                    const int r = wm * (BT / 2) + i * 16 + (lane >> 2) + h * 8;
++                    const float m0 = (r >= c_base && r < len) ? qk[i][j][h * 2] * expf(sm.G[r] - sm.G[c_base]) : 0.0f;
++                    const float m1 = (r >= c_base + 1 && r < len) ? qk[i][j][h * 2 + 1] * expf(sm.G[r] - sm.G[c_base + 1]) : 0.0f;
++                    *reinterpret_cast<float2*>(&sm.M_qk[r][c_base]) = make_float2(m0, m1);
++                }
++            }
++        }
++        __syncthreads();
++
++#pragma unroll
++        for (int ks = 0; ks < BT; ks += 8) {
++#pragma unroll
++            for (int i = 0; i < MT; ++i) {
++                uint32_t a[4], b[2];
++                ld_a_tf32(a, &sm.M_qk[0][0], WyScanSmem<BT>::LDM, wm * (BT / 2) + i * 16, ks, lane);
++                ld_b_tf32_1(b, &sm.b_buf.V_new_T[0][0], WyScanSmem<BT>::LDM, wn * 8, ks, lane);
++                mma_tf32(o_acc[i], a, b[0], b[1]);
++            }
++        }
++#pragma unroll
++        for (int i = 0; i < MT; ++i) {
++#pragma unroll
++            for (int h = 0; h < 2; ++h) {
++                const int r = wm * (BT / 2) + i * 16 + (lane >> 2) + h * 8;
++                if (r < len) {
++                    *reinterpret_cast<float2*>(Y_out + ((size_t)(c0 + r) * NV + hv) * DV + uc) =
++                        make_float2(o_acc[i][h * 2], o_acc[i][h * 2 + 1]);
++                }
++            }
++        }
++
++        const float g_last = expf(sm.G[len - 1]);
++#pragma unroll
++        for (int nj = 0; nj < 4; ++nj)
++#pragma unroll
++            for (int e = 0; e < 4; ++e) s[nj][e] *= g_last;
++
++#pragma unroll
++        for (int kb = 0; kb < 4; ++kb) {
++            const int k0 = kb * 32;
++            for (int idx = tid; idx < BT * 32; idx += 256) {
++                const int t = idx / 32;
++                const int c = idx % 32;
++                float kv = 0.0f;
++                if (t < len) {
++                    kv = K[((size_t)(c0 + t) * NK + hk) * DK + k0 + c] * expf(sm.G[len - 1] - sm.G[t]);
++                }
++                sm.a_buf.K_T[c][t] = kv;
++            }
++            __syncthreads();
++            if (wn == kb) {
++#pragma unroll
++                for (int ks = 0; ks < BT; ks += 8) {
++                    uint32_t a[4];
++                    ld_a_tf32(a, &sm.b_buf.V_new_T[0][0], WyScanSmem<BT>::LDM, wm * 16, ks, lane);
++#pragma unroll
++                    for (int nj = 0; nj < 4; ++nj) {
++                        uint32_t b[2];
++                        ld_b_tf32_1(b, &sm.a_buf.K_T[0][0], WyScanSmem<BT>::LDM, nj * 8, ks, lane);
++                        mma_tf32(s[nj], a, b[0], b[1]);
++                    }
++                }
++            }
++            __syncthreads();
++        }
++    }
++
++#pragma unroll
++    for (int nj = 0; nj < 4; ++nj) {
++        const int c = wn * 32 + nj * 8 + (lane & 3) * 2;
++#pragma unroll
++        for (int h = 0; h < 2; ++h) {
++            const int r = v0 + wm * 16 + (lane >> 2) + h * 8;
++            *reinterpret_cast<float2*>(state_out + sbase + (size_t)r * DK + c) = make_float2(s[nj][h * 2], s[nj][h * 2 + 1]);
++        }
++    }
++}
++
++}  // namespace tf_q4_wy
++
++extern "C" __global__ void __launch_bounds__(256, 1) qwen4_gdn_prep_qk_64(
++        const __nv_bfloat16* __restrict__ P, const __nv_bfloat16* __restrict__ cs, const void* __restrict__ cw,
++        int rows, int NK, int NV, int weight_flags, float* __restrict__ Q_out, float* __restrict__ K_out) {
++    tf_q4_wy::prep_qk_kernel<64>(P, cs, cw, rows, NK, NV, weight_flags, Q_out, K_out);
++}
++
++extern "C" __global__ void __launch_bounds__(256, 1) qwen4_gdn_prep_qk_32(
++        const __nv_bfloat16* __restrict__ P, const __nv_bfloat16* __restrict__ cs, const void* __restrict__ cw,
++        int rows, int NK, int NV, int weight_flags, float* __restrict__ Q_out, float* __restrict__ K_out) {
++    tf_q4_wy::prep_qk_kernel<32>(P, cs, cw, rows, NK, NV, weight_flags, Q_out, K_out);
++}
++
++extern "C" __global__ void __launch_bounds__(256, 1) qwen4_gdn_prep_vg_64(
++        const __nv_bfloat16* __restrict__ P, const __nv_bfloat16* __restrict__ cs, const void* __restrict__ cw,
++        const float* __restrict__ a_log, const float* __restrict__ dt_bias, int rows, int NK, int NV, int weight_flags,
++        float* __restrict__ V_out, float* __restrict__ G_out, float* __restrict__ B_out) {
++    tf_q4_wy::prep_vg_kernel<64>(P, cs, cw, a_log, dt_bias, rows, NK, NV, weight_flags, V_out, G_out, B_out);
++}
++
++extern "C" __global__ void __launch_bounds__(256, 1) qwen4_gdn_prep_vg_32(
++        const __nv_bfloat16* __restrict__ P, const __nv_bfloat16* __restrict__ cs, const void* __restrict__ cw,
++        const float* __restrict__ a_log, const float* __restrict__ dt_bias, int rows, int NK, int NV, int weight_flags,
++        float* __restrict__ V_out, float* __restrict__ G_out, float* __restrict__ B_out) {
++    tf_q4_wy::prep_vg_kernel<32>(P, cs, cw, a_log, dt_bias, rows, NK, NV, weight_flags, V_out, G_out, B_out);
++}
++
++extern "C" __global__ void __launch_bounds__(256, 1) qwen4_gdn_wy_prepare_64(
++        const float* __restrict__ K, const float* __restrict__ V,
++        const float* __restrict__ G_in, const float* __restrict__ B_in, int rows, int NK, int NV,
++        float* __restrict__ W_out, float* __restrict__ U_out) {
++    tf_q4_wy::wy_prepare_body<64>(K, V, G_in, B_in, rows, NK, NV, W_out, U_out);
++}
++
++extern "C" __global__ void __launch_bounds__(256, 1) qwen4_gdn_wy_prepare_32(
++        const float* __restrict__ K, const float* __restrict__ V,
++        const float* __restrict__ G_in, const float* __restrict__ B_in, int rows, int NK, int NV,
++        float* __restrict__ W_out, float* __restrict__ U_out) {
++    tf_q4_wy::wy_prepare_body<32>(K, V, G_in, B_in, rows, NK, NV, W_out, U_out);
++}
++
++extern "C" __global__ void __launch_bounds__(256, 1) qwen4_gdn_wy_scan_64(
++        const float* __restrict__ Q, const float* __restrict__ K,
++        const float* __restrict__ W, const float* __restrict__ U,
++        const float* __restrict__ G_in, const float* __restrict__ state_in, int rows, int NK, int NV,
++        float* __restrict__ Y_out, float* __restrict__ state_out) {
++    tf_q4_wy::wy_scan_body<64>(Q, K, W, U, G_in, state_in, rows, NK, NV, Y_out, state_out);
++}
++
++extern "C" __global__ void __launch_bounds__(256, 1) qwen4_gdn_wy_scan_32(
++        const float* __restrict__ Q, const float* __restrict__ K,
++        const float* __restrict__ W, const float* __restrict__ U,
++        const float* __restrict__ G_in, const float* __restrict__ state_in, int rows, int NK, int NV,
++        float* __restrict__ Y_out, float* __restrict__ state_out) {
++    tf_q4_wy::wy_scan_body<32>(Q, K, W, U, G_in, state_in, rows, NK, NV, Y_out, state_out);
++}
++
++extern "C" __global__ void __launch_bounds__(128) qwen4_gdn_norm_gate(
++        const float* __restrict__ Y, const __nv_bfloat16* __restrict__ P, const void* __restrict__ norm_w,
++        float eps, int rows, int NK, int NV, int gate, int weight_flags, __nv_bfloat16* __restrict__ out,
++        float* __restrict__ xs) {
++    tf_q4_wy::norm_gate_kernel(Y, P, norm_w, eps, rows, NK, NV, gate, weight_flags, out, xs);
++}
+diff --git a/zig/kernels/cuda/qwen4_gdn_wy.cuh b/zig/kernels/cuda/qwen4_gdn_wy.cuh
+new file mode 100644
+index 000000000..e20a25cd2
+--- /dev/null
++++ b/zig/kernels/cuda/qwen4_gdn_wy.cuh
+@@ -0,0 +1,248 @@
++#pragma once
++#include <cuda_bf16.h>
++#include <cuda_runtime.h>
++#include <stdint.h>
++#include "common/act.cuh"
++#include "common/qmm_frag.cuh"
++#include "common/reduce.cuh"
++
++namespace tf_q4_wy {
++
++constexpr int DK = 128;
++constexpr int DV = 128;
++constexpr int TAPS = 4;
++
++__device__ __forceinline__ float bf(float x) {
++    return __bfloat162float(__float2bfloat16_rn(x));
++}
++
++__device__ __forceinline__ float sigmoidf_(float x) {
++    const float e = expf(-fabsf(x));
++    return (x < 0 ? e : 1.0f) / (1.0f + e);
++}
++
++__device__ __forceinline__ float siluf_(float x) {
++    const float e = expf(-fabsf(x));
++    return (x < 0 ? x * e : x) / (1.0f + e);
++}
++
++__device__ __forceinline__ uint32_t as_u32(float x) {
++    return *reinterpret_cast<const uint32_t*>(&x);
++}
++
++__device__ __forceinline__ float as_f32(uint32_t b) {
++    return *reinterpret_cast<const float*>(&b);
++}
++
++__device__ __forceinline__ uint32_t cvt_tf32(float x) {
++    uint32_t r;
++    asm("cvt.rna.tf32.f32 %0, %1;\n" : "=r"(r) : "f"(x));
++    return r;
++}
++
++__device__ __forceinline__ void mma_tf32_raw(
++        float (&d)[4], const uint32_t (&a)[4], uint32_t b0, uint32_t b1) {
++    asm("mma.sync.aligned.m16n8k8.row.col.f32.tf32.tf32.f32 "
++        "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {%0, %1, %2, %3};\n"
++        : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
++        : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1));
++}
++
++__device__ __forceinline__ void mma_tf32(
++        float (&d)[4], const uint32_t (&a_f)[4], uint32_t b0_f, uint32_t b1_f) {
++    uint32_t ahi[4], alo[4];
++#pragma unroll
++    for (int i = 0; i < 4; ++i) {
++        const float af = as_f32(a_f[i]);
++        ahi[i] = cvt_tf32(af);
++        alo[i] = cvt_tf32(af - as_f32(ahi[i]));
++    }
++    const float b0f = as_f32(b0_f);
++    const float b1f = as_f32(b1_f);
++    const uint32_t b0hi = cvt_tf32(b0f);
++    const uint32_t b1hi = cvt_tf32(b1f);
++    const uint32_t b0lo = cvt_tf32(b0f - as_f32(b0hi));
++    const uint32_t b1lo = cvt_tf32(b1f - as_f32(b1hi));
++    mma_tf32_raw(d, ahi, b0hi, b1hi);
++    mma_tf32_raw(d, ahi, b0lo, b1lo);
++    mma_tf32_raw(d, alo, b0hi, b1hi);
++}
++
++__device__ __forceinline__ void ld_a_tf32(
++        uint32_t (&a)[4], const float* base, int ldm, int m0, int k0, int lane) {
++    const int r = m0 + (lane & 15);
++    const int c = k0 + ((lane >> 4) * 4);
++    qmm_frag::ldmatrix4(a, qmm_frag::smem(base + r * ldm + c));
++}
++
++__device__ __forceinline__ void ld_b_tf32_2(
++        uint32_t (&b)[4], const float* base, int ldn, int n0, int k0, int lane) {
++    const int n = n0 + ((lane >> 4) * 8) + (lane & 7);
++    const int k = k0 + (((lane >> 3) & 1) * 4);
++    qmm_frag::ldmatrix4(b, qmm_frag::smem(base + n * ldn + k));
++}
++
++__device__ __forceinline__ void ld_b_tf32_1(
++        uint32_t (&b)[2], const float* base, int ldn, int n0, int k0, int lane) {
++    const int n = n0 + (lane & 7);
++    const int k = k0 + (((lane >> 3) & 1) * 4);
++    qmm_frag::ldmatrix2(b, qmm_frag::smem(base + n * ldn + k));
++}
++
++template <int BT>
++__device__ __forceinline__ void prep_qk_kernel(
++        const __nv_bfloat16* __restrict__ P, const __nv_bfloat16* __restrict__ cs, const void* __restrict__ cw,
++        int rows, int NK, int NV, int weight_flags, float* __restrict__ Q_out, float* __restrict__ K_out) {
++    const int C = 2 * NK * DK + NV * DV;
++    const int PW = C + NV * DV + 2 * NV;
++    const int c0 = blockIdx.x * BT;
++    const int hk = blockIdx.y;
++    const int warp = threadIdx.x >> 5;
++    const int lane = threadIdx.x & 31;
++    const int end = min(c0 + BT, rows);
++#pragma unroll 1
++    for (int r = c0 + warp; r < end; r += 8) {
++        float q4[4], k4[4];
++        float ssq = 0.0f, ssk = 0.0f;
++#pragma unroll
++        for (int i = 0; i < 4; ++i) {
++            const int d = lane * 4 + i;
++            const int cq = hk * DK + d;
++            const int ck = NK * DK + hk * DK + d;
++            float aq = 0.0f, ak = 0.0f;
++#pragma unroll
++            for (int tap = 0; tap < TAPS; ++tap) {
++                const int at = r + tap;
++                const float xq = at < TAPS - 1 ? __bfloat162float(cs[at * C + cq])
++                                               : __bfloat162float(P[(size_t)(at - (TAPS - 1)) * PW + cq]);
++                const float xk = at < TAPS - 1 ? __bfloat162float(cs[at * C + ck])
++                                               : __bfloat162float(P[(size_t)(at - (TAPS - 1)) * PW + ck]);
++                const float wq = (weight_flags & 1) ? static_cast<const float*>(cw)[cq * TAPS + tap]
++                                                    : __bfloat162float(static_cast<const __nv_bfloat16*>(cw)[cq * TAPS + tap]);
++                const float wk = (weight_flags & 1) ? static_cast<const float*>(cw)[ck * TAPS + tap]
++                                                    : __bfloat162float(static_cast<const __nv_bfloat16*>(cw)[ck * TAPS + tap]);
++                aq = aq + wq * xq;
++                ak = ak + wk * xk;
++            }
++            const float qv = bf(siluf_((weight_flags & 8) ? bf(aq) : aq));
++            const float kv = bf(siluf_((weight_flags & 8) ? bf(ak) : ak));
++            q4[i] = qv;
++            k4[i] = kv;
++            ssq = ssq + qv * qv;
++            ssk = ssk + kv * kv;
++        }
++        ssq = tf_common::warp_sum(ssq);
++        ssk = tf_common::warp_sum(ssk);
++        const float invq = (1.0f / sqrtf(ssq + 1e-6f)) * (1.0f / sqrtf((float)DK));
++        const float invk = 1.0f / sqrtf(ssk + 1e-6f);
++        *reinterpret_cast<float4*>(Q_out + ((size_t)r * NK + hk) * DK + lane * 4) =
++            make_float4(q4[0] * invq, q4[1] * invq, q4[2] * invq, q4[3] * invq);
++        *reinterpret_cast<float4*>(K_out + ((size_t)r * NK + hk) * DK + lane * 4) =
++            make_float4(k4[0] * invk, k4[1] * invk, k4[2] * invk, k4[3] * invk);
++    }
++}
++
++template <int BT>
++__device__ __forceinline__ void prep_vg_kernel(
++        const __nv_bfloat16* __restrict__ P, const __nv_bfloat16* __restrict__ cs, const void* __restrict__ cw,
++        const float* __restrict__ a_log, const float* __restrict__ dt_bias, int rows, int NK, int NV, int weight_flags,
++        float* __restrict__ V_out, float* __restrict__ G_out, float* __restrict__ B_out) {
++    const int C = 2 * NK * DK + NV * DV;
++    const int PW = C + NV * DV + 2 * NV;
++    const int c0 = blockIdx.x * BT;
++    const int hv = blockIdx.y;
++    const int warp = threadIdx.x >> 5;
++    const int lane = threadIdx.x & 31;
++    const int end = min(c0 + BT, rows);
++#pragma unroll 1
++    for (int r = c0 + warp; r < end; r += 8) {
++        float v4[4];
++#pragma unroll
++        for (int i = 0; i < 4; ++i) {
++            const int d = lane * 4 + i;
++            const int cv = 2 * NK * DK + hv * DV + d;
++            float av = 0.0f;
++#pragma unroll
++            for (int tap = 0; tap < TAPS; ++tap) {
++                const int at = r + tap;
++                const float xv = at < TAPS - 1 ? __bfloat162float(cs[at * C + cv])
++                                               : __bfloat162float(P[(size_t)(at - (TAPS - 1)) * PW + cv]);
++                const float wv = (weight_flags & 1) ? static_cast<const float*>(cw)[cv * TAPS + tap]
++                                                    : __bfloat162float(static_cast<const __nv_bfloat16*>(cw)[cv * TAPS + tap]);
++                av = av + wv * xv;
++            }
++            v4[i] = bf(siluf_((weight_flags & 8) ? bf(av) : av));
++        }
++        *reinterpret_cast<float4*>(V_out + ((size_t)r * NV + hv) * DV + lane * 4) =
++            make_float4(v4[0], v4[1], v4[2], v4[3]);
++    }
++    if (warp == 0) {
++        const __nv_bfloat16* pb = P + C + NV * DV + hv;
++        const __nv_bfloat16* pa = pb + NV;
++        const float al = expf(a_log[hv]);
++        const float dtb = dt_bias[hv];
++        float carry = 0.0f;
++#pragma unroll
++        for (int rep = 0; rep < BT / 32; ++rep) {
++            const int t = rep * 32 + lane;
++            const int r = c0 + t;
++            float gl = 0.0f, beta = 0.0f;
++            if (r < rows) {
++                const float b = __bfloat162float(pb[(size_t)r * PW]);
++                const float a = __bfloat162float(pa[(size_t)r * PW]);
++                gl = -al * tf_common::softplusf_(a + dtb);
++                beta = bf(sigmoidf_(b));
++            }
++#pragma unroll
++            for (int off = 1; off < 32; off <<= 1) {
++                const float up = __shfl_up_sync(0xffffffffu, gl, off);
++                if (lane >= off) gl += up;
++            }
++            gl += carry;
++            if (r < rows) {
++                G_out[(size_t)r * NV + hv] = gl;
++                B_out[(size_t)r * NV + hv] = beta;
++            }
++            carry = __shfl_sync(0xffffffffu, gl, 31);
++        }
++    }
++}
++
++__device__ __forceinline__ void norm_gate_kernel(
++        const float* __restrict__ Y, const __nv_bfloat16* __restrict__ P, const void* __restrict__ norm_w,
++        float eps, int rows, int NK, int NV, int gate, int weight_flags, __nv_bfloat16* __restrict__ out,
++        float* __restrict__ xs) {
++    const int C = 2 * NK * DK + NV * DV;
++    const int PW = C + NV * DV + 2 * NV;
++    const int r = blockIdx.x;
++    const int hv = blockIdx.y;
++    const int t = threadIdx.x;
++    const int warp = t >> 5;
++    const int lane = t & 31;
++    __shared__ float ys[DV];
++    __shared__ float rinv;
++    ys[t] = bf(Y[((size_t)r * NV + hv) * DV + t]);
++    __syncthreads();
++    if (warp == 0) {
++        float ss = 0.0f;
++#pragma unroll
++        for (int i = 0; i < 4; ++i) {
++            const float y = ys[lane * 4 + i];
++            ss = ss + y * y;
++        }
++        ss = tf_common::warp_sum(ss);
++        if (lane == 0) rinv = 1.0f / sqrtf(ss / (float)DV + eps);
++    }
++    __syncthreads();
++    const float nw = (weight_flags & 2) ? static_cast<const float*>(norm_w)[t]
++                                        : __bfloat162float(static_cast<const __nv_bfloat16*>(norm_w)[t]);
++    const float weighted = bf(ys[t] * rinv) * nw;
++    const float yn = (weight_flags & 4) ? weighted : bf(weighted);
++    const float z = __bfloat162float(P[(size_t)r * PW + C + hv * DV + t]);
++    const float o = bf(yn * (gate ? sigmoidf_(z) : siluf_(z)));
++    out[(size_t)r * NV * DV + hv * DV + t] = __float2bfloat16_rn(o);
++    const float gs = tf_common::warp_sum(o);
++    if (lane == 0) xs[(size_t)r * (NV * DV / 32) + hv * (DV / 32) + warp] = gs;
++}
++
++}  // namespace tf_q4_wy
+diff --git a/zig/kernels/cuda/qwen4_moe_route.cuh b/zig/kernels/cuda/qwen4_moe_route.cuh
+index 40f438dd8..c2d9e5ac7 100644
+--- a/zig/kernels/cuda/qwen4_moe_route.cuh
++++ b/zig/kernels/cuda/qwen4_moe_route.cuh
+@@ -5,38 +5,61 @@ constexpr int q4_expert_count = 256;
+ constexpr int q4_top = 8;
+ 
+ // Ties retain the lower expert index; softmax normalizes the selected logits.
++static __device__ __forceinline__ bool q4_better(float a, int ia, float b, int ib) {
++    const bool an = isnan(a), bn = isnan(b);
++    if (an != bn) return an;
++    if (a > b) return true;
++    if (a < b) return false;
++    return ia < ib;
++}
+ template<int fault>
+ __device__ __forceinline__ void route_row(const __nv_bfloat16 *logits, int *picks, __nv_bfloat16 *weights, unsigned repeat) {
+-    const int row = blockIdx.x;
+-    int ids[q4_top];
+-    float values[q4_top];
+-    for (int j = 0; j < q4_top; ++j) {
+-        values[j] = -CUDART_INF_F;
+-        ids[j] = -1;
+-    }
+-    for (int i = 0; i < q4_expert_count; ++i) {
+-        float v = __bfloat162float(logits[row * q4_expert_count + i]);
+-        for (int j = 0; j < q4_top; ++j)
+-            if (ids[j] < 0 || v > values[j] || (isnan(v) && !isnan(values[j]))) {
+-                for (int k = q4_top - 1; k > j; --k) {
+-                    values[k] = values[k - 1];
+-                    ids[k] = ids[k - 1];
++    const int row = blockIdx.x, lane = threadIdx.x;
++    float v[8];
++    unsigned used_mask = 0;
++#pragma unroll
++    for (int j = 0; j < 8; ++j)
++        v[j] = __bfloat162float(logits[row * q4_expert_count + lane + 32 * j]);
++    float hi = 0.0f, sum = 0.0f, my_ex = 0.0f;
++    int my_id = 0;
++#pragma unroll
++    for (int slot = 0; slot < q4_top; ++slot) {
++        float bv = 0.0f;
++        int bi = -1;
++#pragma unroll
++        for (int j = 0; j < 8; ++j) {
++            if ((used_mask & (1u << j)) == 0) {
++                const int idx = lane + 32 * j;
++                if (bi < 0 || q4_better(v[j], idx, bv, bi)) {
++                    bv = v[j];
++                    bi = idx;
+                 }
+-                values[j] = v;
+-                ids[j] = i;
+-                break;
+             }
+-    }
+-    float hi = values[0], sum = 0;
+-    for (int j = 0; j < q4_top; ++j) {
+-        values[j] = expf(values[j] - hi);
+-        sum += values[j];
++        }
++#pragma unroll
++        for (int off = 16; off > 0; off >>= 1) {
++            const float ov = __shfl_xor_sync(0xffffffffu, bv, off);
++            const int oi = __shfl_xor_sync(0xffffffffu, bi, off);
++            if (oi >= 0 && (bi < 0 || q4_better(ov, oi, bv, bi))) {
++                bv = ov;
++                bi = oi;
++            }
++        }
++#pragma unroll
++        for (int j = 0; j < 8; ++j)
++            if (lane + 32 * j == bi) used_mask |= (1u << j);
++        if (slot == 0) hi = bv;
++        const float ex = expf(bv - hi);
++        sum += ex;
+         if (fault == 4) sum = __bfloat162float(__float2bfloat16(sum));
++        if (lane == slot) {
++            my_id = bi;
++            my_ex = ex;
++        }
+     }
+-    for (int j = 0; j < q4_top; ++j) {
+-        if (fault == 3 && j == q4_top - 1) continue;
+-        picks[row * q4_top + j] = ids[j] + (fault == 2 ? repeat : 0);
+-        weights[row * q4_top + j] = __float2bfloat16(fault == 1 && !isfinite(sum) ? 0.0f : values[j] / sum);
++    if (lane < q4_top && !(fault == 3 && lane == q4_top - 1)) {
++        picks[row * q4_top + lane] = my_id + (fault == 2 ? repeat : 0);
++        weights[row * q4_top + lane] = __float2bfloat16(fault == 1 && !isfinite(sum) ? 0.0f : my_ex / sum);
+     }
+ }
+ template<int fault>
+diff --git a/zig/src/core/hc_activation.zig b/zig/src/core/hc_activation.zig
+index 5196289f0..49d3fd1bb 100644
+--- a/zig/src/core/hc_activation.zig
++++ b/zig/src/core/hc_activation.zig
+@@ -4,7 +4,7 @@ const wo = @import("weight_only.zig");
+ pub const Range = wo.Range;
+ pub const Params = extern struct { rows: c_int, cols: c_int, streams: c_int, injection: c_int, repeat: c_int = 0 };
+ pub fn bytes(p: Params) !usize {
+-    if (p.rows < 1 or p.rows > 128 or p.cols < 1 or p.streams < 2 or p.streams > 8 or p.injection < 0 or p.injection > 1) return error.HcActivationShape;
++    if (p.rows < 1 or p.rows > 4096 or p.cols < 1 or p.streams < 2 or p.streams > 8 or p.injection < 0 or p.injection > 1) return error.HcActivationShape;
+     return std.math.mul(usize, try std.math.mul(usize, @intCast(p.rows), @intCast(p.cols)), 2);
+ }
+ pub fn validate(p: Params, x: wo.Range, out: wo.Range) !usize {
+diff --git a/zig/src/core/hc_pointwise.zig b/zig/src/core/hc_pointwise.zig
+index 3bcabe597..2fc824e2e 100644
+--- a/zig/src/core/hc_pointwise.zig
++++ b/zig/src/core/hc_pointwise.zig
+@@ -5,7 +5,7 @@ pub const Op = enum(c_int) { branch, output_gate };
+ pub const Rounding = enum(c_int) { native, hf };
+ pub const Params = extern struct { rows: c_int, hidden: c_int, streams: c_int, op: Op, round_mid: Rounding = .native, gate_stride: c_int = 0, gate_dim: c_int = 0, repeat: c_int = 0 };
+ pub fn sizes(p: Params) ![4]usize {
+-    if (p.rows < 1 or p.rows > 128 or p.hidden < 1 or p.streams < 1 or p.streams > 8 or (p.op == .branch and p.streams < 2) or (p.op == .output_gate and p.streams != 1)) return error.HcPointwiseShape;
++    if (p.rows < 1 or p.rows > 4096 or p.hidden < 1 or p.streams < 1 or p.streams > 8 or (p.op == .branch and p.streams < 2) or (p.op == .output_gate and p.streams != 1)) return error.HcPointwiseShape;
+     const n = try std.math.mul(usize, @intCast(p.rows), @intCast(p.hidden));
+     const streams: usize = @intCast(p.streams);
+     if (p.hidden > @divTrunc(std.math.maxInt(c_int), p.streams)) return error.HcPointwiseShape;
+diff --git a/zig/src/core/weight_only.zig b/zig/src/core/weight_only.zig
+index a1c5ba802..f018bb1c6 100644
+--- a/zig/src/core/weight_only.zig
++++ b/zig/src/core/weight_only.zig
+@@ -15,7 +15,7 @@ pub const Params = extern struct {
+ };
+ pub const Sizes = struct { x: usize, weight: usize, scales: usize, biases: usize, out: usize };
+ pub fn validate(p: Params) !Sizes {
+-    if (p.rows < 1 or p.rows > 128 or p.n < 1 or p.k < 1 or p.reserved0 != 0 or p.reserved1 != 0) return error.WeightOnlyShape;
++    if (p.rows < 1 or p.rows > 4096 or p.n < 1 or p.k < 1 or p.reserved0 != 0 or p.reserved1 != 0) return error.WeightOnlyShape;
+     if (!std.math.isFinite(p.global_scale)) return error.WeightOnlyScale;
+     switch (p.format) {
+         .mlx4, .mlx8 => if ((p.group != 32 and p.group != 64 and p.group != 128) or @mod(p.k, p.group) != 0) return error.WeightOnlyGroup,
+diff --git a/zig/src/cuda/kernels.zig b/zig/src/cuda/kernels.zig
+index 79ca1c78f..1ad59ff1e 100644
+--- a/zig/src/cuda/kernels.zig
++++ b/zig/src/cuda/kernels.zig
+@@ -35,6 +35,7 @@ pub const qwen4_hc: []const u8 = if (available) &Blob("fatbin_qwen4_hc").bytes e
+ pub const qwen4_ple: []const u8 = if (available) &Blob("fatbin_qwen4_ple").bytes else &.{};
+ pub const gemma4_ple: []const u8 = if (available) &Blob("fatbin_gemma4_ple").bytes else &.{};
+ pub const qwen4_gdn: []const u8 = if (available) &Blob("fatbin_qwen4_gdn").bytes else &.{};
++pub const qwen4_gdn_wy: []const u8 = if (available) &Blob("fatbin_qwen4_gdn_wy").bytes else &.{};
+ pub const qwen4_projection: []const u8 = if (available) &Blob("fatbin_qwen4_projection").bytes else &.{};
+ pub const gdn: []const u8 = if (available) &Blob("fatbin_gdn").bytes else &.{};
+ pub const flashnext_gdn: []const u8 = if (available) &Blob("fatbin_flashnext_gdn").bytes else &.{};
+diff --git a/zig/src/families/qwen4/attention_plan.zig b/zig/src/families/qwen4/attention_plan.zig
+index 3874ce485..5d6553de6 100644
+--- a/zig/src/families/qwen4/attention_plan.zig
++++ b/zig/src/families/qwen4/attention_plan.zig
+@@ -12,6 +12,7 @@ pub const Plan = struct {
+     keys: [128]i32 = undefined,
+     sparse: [128]i32 = undefined,
+     pub fn init(g: qsa.Geometry, p: qsa.Call) !Plan {
++        if (p.rows > 128) return error.Qwen4AttentionShape;
+         _ = try qsa.sizes(g, p);
+         var out: Plan = .{ .rows = p.rows, .start = p.start, .first_pool = p.start / g.ratio, .pool_count = (p.start + p.rows) / g.ratio - p.start / g.ratio };
+         for (0..p.rows) |r| {
+diff --git a/zig/src/families/qwen4/cuda_attention.zig b/zig/src/families/qwen4/cuda_attention.zig
+index dda9e4f37..e41f4d30d 100644
+--- a/zig/src/families/qwen4/cuda_attention.zig
++++ b/zig/src/families/qwen4/cuda_attention.zig
+@@ -42,7 +42,7 @@ fn mul(values: []const usize) !usize {
+ }
+ pub fn sizes(g: Geometry, p: Call) !Sizes {
+     try g.validate();
+-    if (p.rows == 0 or p.rows > 128 or p.capacity == 0 or p.start > p.capacity or p.rows > p.capacity - p.start or p.capacity > std.math.maxInt(c_int) or !std.math.isFinite(p.eps) or p.eps <= 0) return error.Qwen4AttentionShape;
++    if (p.rows == 0 or p.rows > 4096 or p.capacity == 0 or p.start > p.capacity or p.rows > p.capacity - p.start or p.capacity > std.math.maxInt(c_int) or !std.math.isFinite(p.eps) or p.eps <= 0) return error.Qwen4AttentionShape;
+     const stride = @max(@as(usize, 1), p.capacity / g.ratio);
+     if (try mul(&.{ p.rows, g.projectionWidth() }) > std.math.maxInt(c_int)) return error.Qwen4AttentionShape;
+     if (try mul(&.{ p.rows, g.heads, 256 }) > std.math.maxInt(c_int)) return error.Qwen4AttentionShape;
+diff --git a/zig/src/families/qwen4/cuda_experts.zig b/zig/src/families/qwen4/cuda_experts.zig
+index fa8a99ece..f2e2c162a 100644
+--- a/zig/src/families/qwen4/cuda_experts.zig
++++ b/zig/src/families/qwen4/cuda_experts.zig
+@@ -13,7 +13,7 @@ pub fn bind(t: anytype, rows: usize, width: usize, kind: arena.Kind) !Binding {
+ pub fn dispatchRoute(comptime C: type, f: C.Function, stream: C.Stream, scores: Binding, ids: Binding, weights: Binding, rows: usize) !void {
+     var args: C.Args = .{};
+     inline for (.{ scores, ids, weights }) |t| args.add(t.addr);
+-    try C.launch.launch(f, .{ .grid = .{ .x = @intCast(rows) }, .block = .{ .x = 1 } }, stream, &args);
++    try C.launch.launch(f, .{ .grid = .{ .x = @intCast(rows) }, .block = .{ .x = 32 } }, stream, &args);
+ }
+ 
+ pub fn dispatchMix(comptime C: type, f: C.Function, stream: C.Stream, experts: Binding, weights: Binding, shared: Binding, gate: Binding, out: Binding, rows: usize, width: usize) !void {
+diff --git a/zig/src/families/qwen4/cuda_fp8_experts.zig b/zig/src/families/qwen4/cuda_fp8_experts.zig
+index 419082b86..9dcfbc400 100644
+--- a/zig/src/families/qwen4/cuda_fp8_experts.zig
++++ b/zig/src/families/qwen4/cuda_fp8_experts.zig
+@@ -78,7 +78,7 @@ pub fn Experts(comptime C: type) type {
+ 
+         pub fn load(a: std.mem.Allocator, reader: anytype, g: anytype, rows: usize, budget: usize, p: *cfg.Problem) !Self {
+             try moe.geometry(g.c);
+-            if (rows == 0 or rows > 128 or g.c.hidden % blk != 0 or g.c.intermediate % blk != 0)
++            if (rows == 0 or rows > 4096 or g.c.hidden % blk != 0 or g.c.intermediate % blk != 0)
+                 return p.reject("FP8 expert launch geometry");
+             const need = try bytes(g.c, rows);
+             if (need > budget) return error.Qwen4WeightsDoNotFit;
+diff --git a/zig/src/families/qwen4/cuda_gdn.zig b/zig/src/families/qwen4/cuda_gdn.zig
+index da46fa5fb..7b62754f5 100644
+--- a/zig/src/families/qwen4/cuda_gdn.zig
++++ b/zig/src/families/qwen4/cuda_gdn.zig
+@@ -3,14 +3,14 @@ const std = @import("std");
+ const wo = @import("core").weight_only;
+ pub const Gate = enum(c_int) { silu, sigmoid };
+ pub const Control = @import("gdn_control_source.zig").Control;
+-pub const Params = struct { rows: usize, keys: usize, values: usize, eps: f32, gate: Gate = .silu, weight_flags: u4 = 3, row_stride: usize = 0 };
++pub const Params = struct { rows: usize, keys: usize, values: usize, eps: f32, gate: Gate = .silu, weight_flags: u4 = 3, row_stride: usize = 0, save_snapshots: bool = true };
+ /// Widened storage retains checkpoint dtypes at the convolution and norm rounding nodes.
+ pub fn weightFlags(conv_bf16: bool, norm_bf16: bool) u4 {
+     return @as(u4, if (norm_bf16) 3 else 7) | @as(u4, if (conv_bf16) 8 else 0);
+ }
+ pub const Sizes = struct { projection: usize, conv_state: usize, snapshots: usize, conv_weight: usize, state: usize, scalar: usize, norm: usize, output: usize, sums: usize };
+ pub fn sizes(p: Params) !Sizes {
+-    if (p.rows == 0 or p.rows > 128 or p.keys == 0 or p.values == 0 or p.keys > p.values or p.values % p.keys != 0 or !std.math.isFinite(p.eps) or p.eps <= 0) return error.Qwen4GdnShape;
++    if (p.rows == 0 or p.rows > 4096 or p.keys == 0 or p.values == 0 or p.keys > p.values or p.values % p.keys != 0 or !std.math.isFinite(p.eps) or p.eps <= 0) return error.Qwen4GdnShape;
+     if (p.weight_flags & 4 != 0 and p.weight_flags & 2 == 0) return error.Qwen4GdnShape;
+     const channels = try std.math.add(usize, try std.math.mul(usize, p.keys, 256), try std.math.mul(usize, p.values, 128));
+     const width = try std.math.add(usize, channels, try std.math.mul(usize, p.values, 130));
+@@ -23,7 +23,7 @@ pub fn sizes(p: Params) !Sizes {
+         .conv_state = try std.math.mul(usize, channels, 6),
+         .conv_weight = try std.math.mul(usize, channels, if (p.weight_flags & 1 != 0) @as(usize, 16) else 8),
+         .state = try std.math.mul(usize, p.values, 128 * 128 * 4),
+-        .snapshots = try extent(p, state),
++        .snapshots = if (p.save_snapshots) try extent(p, state) else state,
+         .scalar = try std.math.mul(usize, p.values, 4),
+         .norm = if (p.weight_flags & 2 != 0) 512 else 256,
+         .output = try std.math.mul(usize, try std.math.mul(usize, p.rows, p.values), 256),
+@@ -40,6 +40,19 @@ pub fn saveConv(backend: anytype, p: Params, dest: anytype, projection: anytype,
+     const width = z.conv_state / 3;
+     const input_stride = z.projection / p.rows;
+     const stride = if (p.row_stride == 0) z.conv_state else p.row_stride;
++    if (!p.save_snapshots) {
++        if (dest.len < z.conv_state or projection.len < z.projection or prior.len < z.conv_state) return error.Qwen4GdnBuffer;
++        const r = p.rows - 1;
++        for (0..3) |tap| {
++            const at = r + tap + 1;
++            if (at < 3) {
++                try backend.copy(dest.buffer, dest.offset + tap * width, prior.buffer, prior.offset + at * width, width);
++            } else {
++                try backend.copy(dest.buffer, dest.offset + tap * width, projection.buffer, projection.offset + (at - 3) * input_stride, width);
++            }
++        }
++        return;
++    }
+     if (dest.len < try extent(p, z.conv_state) or projection.len < z.projection or prior.len < z.conv_state) return error.Qwen4GdnBuffer;
+     for (0..p.rows) |r| for (0..3) |tap| {
+         const at = r + tap + 1;
+@@ -61,7 +74,7 @@ pub fn validate(p: Params, ranges: [10]wo.Range) !void {
+     }
+     for (7..10) |i| for (0..i) |j| {
+         // The recurrence may consume and publish exactly the same state allocation after all input cells are loaded.
+-        if (p.rows == 1 and i == 9 and j == 3 and ranges[i].address == ranges[j].address and ranges[i].len == ranges[j].len) continue;
++        if ((p.rows == 1 or !p.save_snapshots) and i == 9 and j == 3 and ranges[i].address == ranges[j].address and ranges[i].len == ranges[j].len) continue;
+         if (overlaps(ranges[i], ranges[j])) return error.Qwen4GdnAlias;
+     };
+ }
+@@ -113,7 +126,7 @@ pub fn Kernels(comptime cuda: type) type {
+             args.add(@as(c_int, @intCast(p.values)));
+             args.add(@as(c_int, @backingInt(p.gate)));
+             args.add(@as(c_int, p.weight_flags));
+-            args.add(@as(u64, @intCast((if (p.row_stride == 0) (try sizes(p)).state else p.row_stride) / 4)));
++            args.add(@as(u64, @intCast(if (!p.save_snapshots) 0 else (if (p.row_stride == 0) (try sizes(p)).state else p.row_stride) / 4)));
+             if (control != .production) args.add(@as(c_int, @intCast(repeat)));
+             try cuda.launch.launch(function, .{ .grid = .{ .x = @intCast(p.values) }, .block = .{ .x = 1024 } }, stream, &args);
+         }
+diff --git a/zig/src/families/qwen4/cuda_gdn_wy.zig b/zig/src/families/qwen4/cuda_gdn_wy.zig
+new file mode 100644
+index 000000000..109a21de9
+--- /dev/null
++++ b/zig/src/families/qwen4/cuda_gdn_wy.zig
+@@ -0,0 +1,164 @@
++//! EXP-061a Chunk-WY GDN prefill driver (BT=64 on sm_120, BT=32 on sm_121).
++const std = @import("std");
++const wo = @import("core").weight_only;
++const gdn = @import("cuda_gdn.zig");
++
++pub fn Kernels(comptime C: type) type {
++    return struct {
++        const Self = @This();
++        pub const prep_smem_64: u32 = 36352;
++        pub const scan_smem_64: u32 = 44800;
++        pub const prep_smem_32: u32 = 14080;
++        pub const scan_smem_32: u32 = 18560;
++        module: C.Module,
++        prep_qk_64: C.Function,
++        prep_qk_32: C.Function,
++        prep_vg_64: C.Function,
++        prep_vg_32: C.Function,
++        wy_prepare_64: C.Function,
++        wy_prepare_32: C.Function,
++        wy_scan_64: C.Function,
++        wy_scan_32: C.Function,
++        norm_gate: C.Function,
++        bt64: bool,
++
++        pub fn load(driver: *const C.Driver, sms: usize) !Self {
++            return loadTile(driver, sms, 0);
++        }
++
++        pub fn loadTile(driver: *const C.Driver, sms: usize, wy_tile: u32) !Self {
++            if (!C.kernels.available) return error.BuiltWithoutKernels;
++            var mod = try C.Module.load(driver, C.kernels.qwen4_gdn_wy);
++            errdefer mod.unload();
++            var out: Self = .{
++                .module = mod,
++                .prep_qk_64 = try mod.function("qwen4_gdn_prep_qk_64"),
++                .prep_qk_32 = try mod.function("qwen4_gdn_prep_qk_32"),
++                .prep_vg_64 = try mod.function("qwen4_gdn_prep_vg_64"),
++                .prep_vg_32 = try mod.function("qwen4_gdn_prep_vg_32"),
++                .wy_prepare_64 = try mod.function("qwen4_gdn_wy_prepare_64"),
++                .wy_prepare_32 = try mod.function("qwen4_gdn_wy_prepare_32"),
++                .wy_scan_64 = try mod.function("qwen4_gdn_wy_scan_64"),
++                .wy_scan_32 = try mod.function("qwen4_gdn_wy_scan_32"),
++                .norm_gate = try mod.function("qwen4_gdn_norm_gate"),
++                .bt64 = if (wy_tile == 64) true else if (wy_tile == 32) false else sms >= 96,
++            };
++            try out.wy_prepare_64.allowDynamicShared(prep_smem_64);
++            try out.wy_scan_64.allowDynamicShared(scan_smem_64);
++            try out.wy_prepare_32.allowDynamicShared(prep_smem_32);
++            try out.wy_scan_32.allowDynamicShared(scan_smem_32);
++            return out;
++        }
++
++        pub fn unload(self: *Self) void {
++            self.module.unload();
++            self.* = undefined;
++        }
++
++        pub fn scratchBytes(rows: usize, nk: usize, nv: usize) !usize {
++            const qk = std.mem.alignForward(usize, try std.math.mul(usize, try std.math.mul(usize, rows, nk), 128 * 4), 256);
++            const vu = std.mem.alignForward(usize, try std.math.mul(usize, try std.math.mul(usize, rows, nv), 128 * 4), 256);
++            const gb = std.mem.alignForward(usize, try std.math.mul(usize, try std.math.mul(usize, rows, nv), 4), 256);
++            return qk * 2 + vu * 4 + gb * 2;
++        }
++
++        pub fn encode(self: *const Self, stream: C.Stream, p: gdn.Params, ranges: [10]wo.Range, work_addr: u64, work_bytes: usize) !void {
++            return self.encodeTile(stream, p, ranges, work_addr, work_bytes, self.bt64);
++        }
++
++        pub fn encodeTile(self: *const Self, stream: C.Stream, p: gdn.Params, ranges: [10]wo.Range, work_addr: u64, work_bytes: usize, use_bt64: bool) !void {
++            if (stream.d != self.module.d) return error.Qwen4GdnContext;
++            try gdn.validate(p, ranges);
++            const need = try scratchBytes(p.rows, p.keys, p.values);
++            if (work_bytes < need or work_addr == 0 or work_addr % 256 != 0) return error.Qwen4GdnBuffer;
++            const qk = std.mem.alignForward(usize, p.rows * p.keys * 128 * 4, 256);
++            const vu = std.mem.alignForward(usize, p.rows * p.values * 128 * 4, 256);
++            const gb = std.mem.alignForward(usize, p.rows * p.values * 4, 256);
++            const q_addr = work_addr;
++            const k_addr = q_addr + qk;
++            const v_addr = k_addr + qk;
++            const w_addr = v_addr + vu;
++            const u_addr = w_addr + vu;
++            const y_addr = u_addr + vu;
++            const g_addr = y_addr + vu;
++            const b_addr = g_addr + gb;
++
++            const bt: usize = if (use_bt64) 64 else 32;
++            const nchunks = (p.rows + bt - 1) / bt;
++            const rows_i: c_int = @intCast(p.rows);
++            const nk_i: c_int = @intCast(p.keys);
++            const nv_i: c_int = @intCast(p.values);
++            const wf_i: c_int = p.weight_flags;
++            const gate_i: c_int = @backingInt(p.gate);
++
++            var a1: C.Args = .{};
++            a1.add(ranges[0].address);
++            a1.add(ranges[1].address);
++            a1.add(ranges[2].address);
++            a1.add(rows_i);
++            a1.add(nk_i);
++            a1.add(nv_i);
++            a1.add(wf_i);
++            a1.add(q_addr);
++            a1.add(k_addr);
++            try C.launch.launch(if (use_bt64) self.prep_qk_64 else self.prep_qk_32, .{ .grid = .{ .x = @intCast(nchunks), .y = @intCast(p.keys) }, .block = .{ .x = 256 } }, stream, &a1);
++
++            var a2: C.Args = .{};
++            a2.add(ranges[0].address);
++            a2.add(ranges[1].address);
++            a2.add(ranges[2].address);
++            a2.add(ranges[4].address);
++            a2.add(ranges[5].address);
++            a2.add(rows_i);
++            a2.add(nk_i);
++            a2.add(nv_i);
++            a2.add(wf_i);
++            a2.add(v_addr);
++            a2.add(g_addr);
++            a2.add(b_addr);
++            try C.launch.launch(if (use_bt64) self.prep_vg_64 else self.prep_vg_32, .{ .grid = .{ .x = @intCast(nchunks), .y = @intCast(p.values) }, .block = .{ .x = 256 } }, stream, &a2);
++
++            var a3: C.Args = .{};
++            a3.add(k_addr);
++            a3.add(v_addr);
++            a3.add(g_addr);
++            a3.add(b_addr);
++            a3.add(rows_i);
++            a3.add(nk_i);
++            a3.add(nv_i);
++            a3.add(w_addr);
++            a3.add(u_addr);
++            const prep_smem = if (use_bt64) prep_smem_64 else prep_smem_32;
++            try C.launch.launch(if (use_bt64) self.wy_prepare_64 else self.wy_prepare_32, .{ .grid = .{ .x = @intCast(nchunks), .y = @intCast(p.values) }, .block = .{ .x = 256 }, .shared = prep_smem }, stream, &a3);
++
++            var a4: C.Args = .{};
++            a4.add(q_addr);
++            a4.add(k_addr);
++            a4.add(w_addr);
++            a4.add(u_addr);
++            a4.add(g_addr);
++            a4.add(ranges[3].address);
++            a4.add(rows_i);
++            a4.add(nk_i);
++            a4.add(nv_i);
++            a4.add(y_addr);
++            a4.add(ranges[9].address);
++            const scan_smem = if (use_bt64) scan_smem_64 else scan_smem_32;
++            try C.launch.launch(if (use_bt64) self.wy_scan_64 else self.wy_scan_32, .{ .grid = .{ .x = 4, .y = @intCast(p.values) }, .block = .{ .x = 256 }, .shared = scan_smem }, stream, &a4);
++
++            var a5: C.Args = .{};
++            a5.add(y_addr);
++            a5.add(ranges[0].address);
++            a5.add(ranges[6].address);
++            a5.add(p.eps);
++            a5.add(rows_i);
++            a5.add(nk_i);
++            a5.add(nv_i);
++            a5.add(gate_i);
++            a5.add(wf_i);
++            a5.add(ranges[7].address);
++            a5.add(ranges[8].address);
++            try C.launch.launch(self.norm_gate, .{ .grid = .{ .x = @intCast(p.rows), .y = @intCast(p.values) }, .block = .{ .x = 128 } }, stream, &a5);
++        }
++    };
++}
+diff --git a/zig/src/families/qwen4/cuda_gpu.zig b/zig/src/families/qwen4/cuda_gpu.zig
+index b48cadbb8..88b4dd212 100644
+--- a/zig/src/families/qwen4/cuda_gpu.zig
++++ b/zig/src/families/qwen4/cuda_gpu.zig
+@@ -10,11 +10,13 @@ pub fn Gpu(comptime C: type) type {
+     const Routed = if (@hasDecl(C, "tfq5")) @import("cuda_experts.zig").Experts(C) else void;
+     const Tfp6 = if (@hasDecl(C, "tfq6")) @import("cuda_tfq6_experts.zig").Experts(C) else void;
+     const Fp8 = if (@hasDecl(C, "experts") and @hasDecl(C, "grouped")) @import("cuda_fp8_experts.zig").Experts(C) else void;
++    const Qmmf = if (@hasDecl(C, "qmmf")) @import("cuda_qmmf.zig").Qmmf(C) else void;
+     const Projection = core.weight_only_cuda_adapter(core.weight_only, C);
+     const Activation = core.hc_activation_cuda_adapter(core.hc_activation, C);
+     const Pointwise = core.hc_pointwise_cuda_adapter(core.hc_pointwise, C);
+     const Hc = @import("cuda_hc.zig").Kernels(C);
+     const Gdn = @import("cuda_gdn.zig").Kernels(C);
++    const GdnWy = if (@hasDecl(C, "kernels")) @import("cuda_gdn_wy.zig").Kernels(C) else void;
+     const Attention = @import("cuda_attention.zig").Kernels(C);
+     const Ple = @import("cuda_ple.zig").Kernels(C);
+     return struct {
+@@ -33,17 +35,24 @@ pub fn Gpu(comptime C: type) type {
+         pointwise: ?Pointwise.Kernels = null,
+         hc: ?Hc = null,
+         gdn: ?Gdn = null,
++        gdn_wy: ?GdnWy = null,
+         attention: ?Attention = null,
+         lexical: ?Ple = null,
++        qmmf: ?Qmmf = null,
++        use_gdn_wy: bool = true,
+         rope: ?C.DeviceBuffer = null,
+         trace: ?@import("node_trace.zig").Sink(B) = null,
+         pub fn load(a: std.mem.Allocator, b: *B, c: *const cfg.Config, p: *cfg.Problem, images: Images, rounding: core.hc_pointwise.Rounding) !Self {
++            return loadWithOptions(a, b, c, p, images, rounding, true, true, true, 0);
++        }
++        pub fn loadWithOptions(a: std.mem.Allocator, b: *B, c: *const cfg.Config, p: *cfg.Problem, images: Images, rounding: core.hc_pointwise.Rounding, qmmf_on: bool, group_proj_on: bool, gdn_wy_on: bool, gdn_wy_tile: u32) !Self {
+             try b.enter();
+             if (b.stream.d != b.driver) return error.Qwen4DeviceContext;
+             _ = try @import("native_admission.zig").check(c, .cuda, p);
+-            var out: Self = .{ .backend = b, .c = c, .rounding = rounding };
++            var out: Self = .{ .backend = b, .c = c, .rounding = rounding, .use_gdn_wy = gdn_wy_on };
+             errdefer out.drop();
+             out.projection = try Projection.Kernels.load(b.driver, images.projection, false);
++            if (Qmmf != void and qmmf_on and c.hidden >= 512) out.qmmf = try Qmmf.load(b.driver, group_proj_on);
+             out.activation = try Activation.Kernels.load(b.driver, images.hc_scalar, false);
+             out.pointwise = try Pointwise.Kernels.load(b.driver, images.hc_scalar, false);
+             out.hc = try Hc.load(b.driver, images.hc, .{ .hidden = c.hidden, .streams = c.streams });
+@@ -54,7 +63,13 @@ pub fn Gpu(comptime C: type) type {
+                 linear = linear or layer_kind == .linear_attention;
+                 sparse = sparse or layer_kind == .indexed_attention;
+             }
+-            if (linear) out.gdn = try Gdn.load(b.driver, images.gdn);
++            if (linear) {
++                out.gdn = try Gdn.load(b.driver, images.gdn);
++                if (GdnWy != void and gdn_wy_on and C.kernels.available) {
++                    const sms = try b.context.?.attribute(.multiprocessor_count);
++                    out.gdn_wy = try GdnWy.loadTile(b.driver, @intCast(@max(sms, 1)), gdn_wy_tile);
++                }
++            }
+             if (sparse) {
+                 out.attention = try Attention.load(b.driver, images.attention, images.batch);
+                 const table = try a.alloc(f32, 3 + c.rotary / 2);
+@@ -109,6 +124,8 @@ pub fn Gpu(comptime C: type) type {
+             if (Routed != void) if (g.experts) |*e| e.deinit();
+             if (Tfp6 != void) if (g.tfp6) |*e| e.deinit();
+             if (Fp8 != void) if (g.fp8) |*e| e.deinit();
++            if (Qmmf != void) if (g.qmmf) |*q| q.unload();
++            if (GdnWy != void) if (g.gdn_wy) |*w| w.unload();
+             inline for (.{ "lexical", "gdn", "hc", "pointwise", "activation", "projection" }) |field| if (@field(g, field)) |*k| k.module.unload();
+             if (g.attention) |*k| {
+                 k.batch.unload();
+@@ -141,6 +158,15 @@ pub fn Gpu(comptime C: type) type {
+             if (y.rows != x.rows or y.width != w.params.n) return error.Qwen4ProjectionShape;
+             try g.projection.?.encode(g.backend.stream, p, try view(Projection.View, &x), raw(Projection.View, &w.weight), raw(Projection.View, &w.scales), raw(Projection.View, &w.biases), try view(Projection.View, &y));
+         }
++        pub fn projectWithScratch(g: *Self, scratch: *Scratch, w: Model.Matrix, x: Tensor, y: Tensor) !void {
++            if (y.rows != x.rows or y.width != w.params.n) return error.Qwen4ProjectionShape;
++            if (Qmmf != void) if (g.qmmf) |*q| if (try q.project(scratch, g.backend.stream, w, x, y)) return;
++            try g.project(w, x, y);
++        }
++        pub fn pack(g: *Self, scratch: *Scratch, x: Tensor, out: Tensor, matrices: []const Model.Matrix) !bool {
++            if (Qmmf != void) if (g.qmmf) |*q| return q.pack(scratch, g.backend.stream, x, out, matrices);
++            return false;
++        }
+         pub fn hcNorm(g: *Self, n: Model.Norm, x: Tensor, sums: Tensor, y: Tensor, eps: f32) !void {
+             if (!n.prepared) return error.Qwen4NormNotPrepared;
+             const p: @import("hc_layout.zig").Call = .{ .rows = x.rows, .eps = eps };
+@@ -171,17 +197,35 @@ pub fn Gpu(comptime C: type) type {
+             try sink.view(try @import("node_trace.zig").label(&key, layer, scope, node), .{ .buffer = buffer, .offset = v.offset }, rows, width, element, first);
+         }
+         pub fn delta(g: *Self, w: Model.Linear, state: anytype, layer: usize, x: Tensor, y: Tensor, sums: Tensor) !void {
++            return g.deltaWithScratch(null, w, state, layer, x, y, sums);
++        }
++        pub fn deltaWithScratch(g: *Self, scratch_opt: ?*Scratch, w: Model.Linear, state: anytype, layer: usize, x: Tensor, y: Tensor, sums: Tensor) !void {
+             const l = state.layout.layers[layer];
++            const save_snaps = !state.prefill_mode;
+             const cs = try state.current(l.conv);
+             const input = try state.current(l.recurrent);
+-            const out = try state.rowSpan(l.recurrent);
+-            const p: @import("cuda_gdn.zig").Params = .{ .rows = x.rows, .keys = g.c.key_heads, .values = g.c.value_heads, .eps = g.c.eps, .gate = if (g.c.gate == .silu) .silu else .sigmoid, .row_stride = state.layout.state_bytes, .weight_flags = @import("cuda_gdn.zig").weightFlags(w.conv_bf16, w.norm.mid_bf16) };
+-            try g.gdn.?.encode(g.backend.stream, p, .{
++            const out = if (save_snaps) try state.rowSpan(l.recurrent) else input;
++            const conv_dest = if (save_snaps) try state.rowSpan(l.conv) else cs;
++            const p: @import("cuda_gdn.zig").Params = .{ .rows = x.rows, .keys = g.c.key_heads, .values = g.c.value_heads, .eps = g.c.eps, .gate = if (g.c.gate == .silu) .silu else .sigmoid, .row_stride = state.layout.state_bytes, .weight_flags = @import("cuda_gdn.zig").weightFlags(w.conv_bf16, w.norm.mid_bf16), .save_snapshots = save_snaps };
++            const ranges = [10]core.weight_only.Range{
+                 try g.range(x.buffer, x.offset, try x.bytes()),          try g.range(cs.buffer, cs.offset, cs.len),    try g.range(w.conv, 0, w.conv.len),               try g.range(input.buffer, input.offset, input.len),
+                 try g.range(w.alog, 0, w.alog.len),                      try g.range(w.dt, 0, w.dt.len),               try g.range(w.norm.buffer, 0, w.norm.buffer.len), try g.range(y.buffer, y.offset, try y.bytes()),
+                 try g.range(sums.buffer, sums.offset, try sums.bytes()), try g.range(out.buffer, out.offset, out.len),
+-            });
+-            try @import("cuda_gdn.zig").saveConv(g.backend, p, try state.rowSpan(l.conv), .{ .buffer = x.buffer, .offset = x.offset, .len = try x.bytes() }, cs);
++            };
++            var used_wy = false;
++            if (GdnWy != void and !save_snaps and x.rows >= 64 and g.use_gdn_wy) {
++                if (g.gdn_wy) |*wy| if (scratch_opt) |scratch| {
++                    const work_bytes = try GdnWy.scratchBytes(x.rows, g.c.key_heads, g.c.value_heads);
++                    const mark = scratch.used;
++                    defer scratch.rewind(mark) catch unreachable;
++                    const work = try scratch.take(1, (work_bytes + 255) / 4, .f32);
++                    const work_addr = std.mem.alignForward(u64, try work.buffer.at(work.offset), 256);
++                    try wy.encode(g.backend.stream, p, ranges, work_addr, work_bytes);
++                    used_wy = true;
++                };
++            }
++            if (!used_wy) try g.gdn.?.encode(g.backend.stream, p, ranges);
++            try @import("cuda_gdn.zig").saveConv(g.backend, p, conv_dest, .{ .buffer = x.buffer, .offset = x.offset, .len = try x.bytes() }, cs);
+             if (g.trace != null) for (0..x.rows) |r| {
+                 const conv = try state.row(r, l.conv);
+                 const recurrent = try state.row(r, l.recurrent);
+@@ -254,8 +298,9 @@ pub fn Gpu(comptime C: type) type {
+         }
+         pub fn ple(g: *Self, scratch: *Scratch, w: Model.Ple, state: anytype, layer: usize, projections: Tensor, h: Tensor, gated: Tensor, normed: Tensor, cin: Tensor) !void {
+             const l = state.layout.layers[layer];
++            const save_snaps = !state.prefill_mode;
+             const tail = try state.current(l.ple);
+-            const kept = try state.rowSpan(l.ple);
++            const kept = if (save_snaps) try state.rowSpan(l.ple) else tail;
+             const sums = try scratch.take(h.rows, g.c.streams, .f32);
+             const buffers = [_]C.DeviceBuffer{ projections.buffer, h.buffer, w.key_norm.buffer, w.query_norm.buffer, w.conv_norm.buffer, gated.buffer, normed.buffer, sums.buffer, w.conv, tail.buffer, cin.buffer, kept.buffer };
+             var views: [12]Ple.View = undefined;
+@@ -268,7 +313,7 @@ pub fn Gpu(comptime C: type) type {
+             views[10] = try view(Ple.View, &cin);
+             views[9] = .{ .buffer = &buffers[9], .offset = tail.offset, .len = tail.len };
+             views[11] = .{ .buffer = &buffers[11], .offset = kept.offset, .len = kept.len };
+-            try g.lexical.?.encode(g.backend, h.rows, views, state.layout.state_bytes);
++            try g.lexical.?.encodeMode(g.backend, h.rows, views, state.layout.state_bytes, save_snaps);
+         }
+     };
+ }
+diff --git a/zig/src/families/qwen4/cuda_ple.zig b/zig/src/families/qwen4/cuda_ple.zig
+index b3569a5f1..42b2ab060 100644
+--- a/zig/src/families/qwen4/cuda_ple.zig
++++ b/zig/src/families/qwen4/cuda_ple.zig
+@@ -40,16 +40,22 @@ pub fn Kernels(comptime cuda: type) type {
+             k.* = undefined;
+         }
+         pub fn encode(k: *const Self, b: anytype, rows: usize, v: [12]View, tail_stride: usize) !void {
+-            return k.testEncode(b, rows, v, tail_stride, .production, 0);
++            return k.encodeMode(b, rows, v, tail_stride, true);
++        }
++        pub fn encodeMode(k: *const Self, b: anytype, rows: usize, v: [12]View, tail_stride: usize, save_snapshots: bool) !void {
++            return k.runEncode(b, rows, v, tail_stride, save_snapshots, .production, 0);
+         }
+         pub fn testEncode(k: *const Self, b: anytype, rows: usize, v: [12]View, tail_stride: usize, control: @import("ple_control_source.zig").Control, repeat: u32) !void {
++            return k.runEncode(b, rows, v, tail_stride, true, control, repeat);
++        }
++        fn runEncode(k: *const Self, b: anytype, rows: usize, v: [12]View, tail_stride: usize, save_snapshots: bool, control: @import("ple_control_source.zig").Control, repeat: u32) !void {
+             const c = k.c;
+             const wide = c.wide();
+             const functions = if (control == .production) k.f else (k.controls orelse return error.Qwen4PleControls)[(@backingInt(control) - 1) * 2 ..][0..2].*;
+             const tail_rows = (c.ple_conv - 1) * c.ngram;
+-            if (rows == 0 or rows > 128 or rows * wide > std.math.maxInt(c_int) or tail_stride % 16 != 0) return error.Qwen4PleGeometry;
++            if (rows == 0 or rows > 4096 or rows * wide > std.math.maxInt(c_int) or tail_stride % 16 != 0) return error.Qwen4PleGeometry;
+             const tail = try std.math.mul(usize, tail_rows, wide * 2);
+-            const kept = try std.math.add(usize, try std.math.mul(usize, rows - 1, tail_stride), tail);
++            const kept = if (save_snapshots) try std.math.add(usize, try std.math.mul(usize, rows - 1, tail_stride), tail) else tail;
+             const needs = [_]usize{ rows * (wide + c.hidden) * 2, rows * wide * 2, wide * 4, wide * 4, wide * 4, rows * wide * 2, rows * wide * 2, rows * c.streams * 4, wide * c.ple_conv * 4, tail, tail + rows * wide * 2, kept };
+             if (b.stream.d != k.module.d) return error.Qwen4PleContext;
+             var pointers: [12]u64 = undefined;
+@@ -64,7 +70,7 @@ pub fn Kernels(comptime cuda: type) type {
+                 ranges[i] = .{ .address = address, .len = view.len };
+             }
+             for ([_]usize{ 5, 6, 7, 10, 11 }) |i| for (0..12) |j| {
+-                if (i == j) continue;
++                if (i == j or (!save_snapshots and i == 11 and j == 9)) continue;
+                 const x = ranges[i];
+                 const y = ranges[j];
+                 if (if (x.address <= y.address) y.address - x.address < x.len else x.address - y.address < y.len) return error.Qwen4PleAlias;
+@@ -84,7 +90,7 @@ pub fn Kernels(comptime cuda: type) type {
+             try cuda.launch.launch(functions[1], .{ .grid = .{ .x = @intCast(rows), .y = @intCast((wide + 511) / 512) }, .block = .{ .x = 512 } }, b.stream, &a);
+             try b.copy(v[10].buffer.*, v[10].offset, v[9].buffer.*, v[9].offset, tail);
+             try b.copy(v[10].buffer.*, v[10].offset + tail, v[6].buffer.*, v[6].offset, rows * wide * 2);
+-            for (0..rows) |r| try b.copy(v[11].buffer.*, v[11].offset + r * tail_stride, v[10].buffer.*, v[10].offset + (r + 1) * wide * 2, tail);
++            if (save_snapshots) { for (0..rows) |r| try b.copy(v[11].buffer.*, v[11].offset + r * tail_stride, v[10].buffer.*, v[10].offset + (r + 1) * wide * 2, tail); } else { try b.copy(v[11].buffer.*, v[11].offset, v[10].buffer.*, v[10].offset + rows * wide * 2, tail); }
+         }
+     };
+ }
+diff --git a/zig/src/families/qwen4/cuda_qmmf.zig b/zig/src/families/qwen4/cuda_qmmf.zig
+new file mode 100644
+index 000000000..0f90ab689
+--- /dev/null
++++ b/zig/src/families/qwen4/cuda_qmmf.zig
+@@ -0,0 +1,124 @@
++//! Tensor Core dense projections (qmmf.Lane + qmmf_group.Group) with FP8/FP8G hooks for Round 2.
++const std = @import("std");
++
++pub fn Qmmf(comptime C: type) type {
++    return struct {
++        const Self = @This();
++        lane: C.qmmf.Lane,
++        group: ?C.qmmf_group.Group = null,
++
++        pub fn load(d: *const C.Driver, use_group: bool) !Self {
++            const cap = try d.currentCapability();
++            var lane = try C.qmmf.Lane.load(d, cap / 10);
++            errdefer lane.unload();
++            if (cap / 10 == 12) try lane.loadPrompt(d);
++            const group = if (use_group and lane.clusters) try C.qmmf_group.Group.load(&lane) else null;
++            return .{ .lane = lane, .group = group };
++        }
++
++        pub fn unload(q: *Self) void {
++            q.lane.unload();
++            q.* = undefined;
++        }
++
++        pub fn weightOf(w: anytype) ?C.qmmf.Weight {
++            return switch (w.qmmf_mode) {
++                .none => null,
++                .bf16 => .{
++                    .mode = .bf16,
++                    .codes = w.weight.ptr,
++                    .scales = 0,
++                    .scale = 1,
++                    .n = @intCast(w.params.n),
++                    .k = @intCast(w.params.k),
++                    .npad = std.mem.alignForward(u32, @intCast(w.params.n), 128),
++                },
++                .fp8g => C.fp8.weight(w.weight.ptr, w.scales.ptr, @intCast(w.params.n), @intCast(w.params.k)),
++            };
++        }
++
++        pub fn project(q: *const Self, scratch: anytype, stream: C.Stream, w: anytype, x: anytype, y: anytype) !bool {
++            const qw = weightOf(w) orelse return false;
++            const part_bytes = q.lane.partBytes(x.rows, qw);
++            const mark = scratch.used;
++            defer scratch.rewind(mark) catch unreachable;
++            const part_addr: u64 = if (part_bytes > 0) blk: {
++                const pt = try scratch.take(1, (part_bytes + 3) / 4, .f32);
++                break :blk try pt.buffer.at(pt.offset);
++            } else 0;
++            try q.lane.matmul(stream, try x.buffer.at(x.offset), x.width, x.rows, qw, try y.buffer.at(y.offset), part_addr);
++            return true;
++        }
++
++        pub fn pack(q: *const Self, scratch: anytype, stream: C.Stream, x: anytype, out: anytype, matrices: anytype) !bool {
++            const g = q.group orelse return false;
++            if (x.rows == 0 or x.rows > C.qmmf_group.max_rows) return false;
++            if (matrices.len < 2 or matrices.len > 8) return false;
++            var ws: [8]C.qmmf.Weight = undefined;
++            var cols: [8]usize = undefined;
++            var col: usize = 0;
++            for (matrices, 0..) |m, i| {
++                ws[i] = weightOf(m) orelse return false;
++                if (ws[i].k != x.width or ws[i].n == 0) return false;
++                cols[i] = col;
++                col += ws[i].n;
++            }
++            const x_addr = try x.buffer.at(x.offset);
++            if (x.rows == 1) {
++                var aligned = true;
++                for (matrices, 0..) |_, i| {
++                    if (cols[i] % 2 != 0 or ws[i].n % 2 != 0) {
++                        aligned = false;
++                        break;
++                    }
++                }
++                if (aligned) {
++                    const out_addr = try out.buffer.at(out.offset);
++                    var outs: [8]u64 = undefined;
++                    for (0..matrices.len) |i| outs[i] = out_addr + cols[i] * 2;
++                    try q.launchRuns(g, stream, x_addr, x.width, 1, ws[0..matrices.len], outs[0..matrices.len]);
++                    return true;
++                }
++            }
++            const mark = scratch.used;
++            defer scratch.rewind(mark) catch unreachable;
++            var ys: [8]@TypeOf(out) = undefined;
++            var outs: [8]u64 = undefined;
++            for (matrices, 0..) |m, i| {
++                ys[i] = try scratch.take(x.rows, @intCast(m.params.n), .bf16);
++                outs[i] = try ys[i].buffer.at(ys[i].offset);
++            }
++            try q.launchRuns(g, stream, x_addr, x.width, x.rows, ws[0..matrices.len], outs[0..matrices.len]);
++            for (0..matrices.len) |i| {
++                const y = ys[i];
++                for (0..x.rows) |r| {
++                    try scratch.backend.copy(out.buffer, out.offset + (r * out.width + cols[i]) * 2, y.buffer, y.offset + r * y.width * 2, y.width * 2);
++                }
++            }
++            return true;
++        }
++
++        fn launchRuns(q: *const Self, g: C.qmmf_group.Group, stream: C.Stream, x_addr: u64, k: usize, m: usize, ws: []const C.qmmf.Weight, outs: []const u64) !void {
++            var idx: usize = 0;
++            while (idx < ws.len) {
++                var best_shape: ?C.qmmf_group.Shape = null;
++                var best_end: usize = idx + 1;
++                const limit = @min(ws.len, idx + C.qmmf_group.most);
++                var end: usize = limit;
++                while (end >= idx + 2) : (end -= 1) {
++                    if (C.qmmf_group.plan(q.lane, ws[idx..end], outs[idx..end], m)) |sh| {
++                        best_shape = sh;
++                        best_end = end;
++                        break;
++                    }
++                }
++                if (best_shape) |sh| {
++                    try g.launch(stream, x_addr, m, k, sh, q.lane.pdl);
++                } else {
++                    try q.lane.matmul(stream, x_addr, k, m, ws[idx], outs[idx], 0);
++                }
++                idx = best_end;
++            }
++        }
++    };
++}
+diff --git a/zig/src/families/qwen4/cuda_storage.zig b/zig/src/families/qwen4/cuda_storage.zig
+index 46192f347..64da21fab 100644
+--- a/zig/src/families/qwen4/cuda_storage.zig
++++ b/zig/src/families/qwen4/cuda_storage.zig
+@@ -1,4 +1,6 @@
+ //! Weight placement over one CUDA driver and the same stream that owns this engine's inference commands.
++const std = @import("std");
++const dense_fp8 = @import("dense_fp8.zig");
+ pub fn Backend(comptime cuda: type) type {
+     return struct {
+         const Self = @This();
+@@ -6,6 +8,52 @@ pub fn Backend(comptime cuda: type) type {
+         driver: *const cuda.Driver,
+         stream: cuda.Stream,
+         context: ?*const cuda.Context = null,
++        qmmf_bf16: bool = false,
++        pub fn qmmfFp8gSizes(opts: dense_fp8.Options, name: []const u8, n: usize, k: usize) ?struct { codes: usize, scales: usize } {
++            if (comptime !@hasDecl(cuda, "fp8")) return null;
++            if (!opts.bf16 or !dense_fp8.eligible(name, opts.dense_fp8, opts.lmhead_fp8, n, k)) return null;
++            const npad = cuda.fp8.padded(n);
++            const codes = std.math.mul(usize, npad, k) catch return null;
++            const scales = std.math.mul(usize, std.math.mul(usize, npad, k / cuda.fp8.group) catch return null, 4) catch return null;
++            return .{ .codes = codes, .scales = scales };
++        }
++        pub fn uploadQmmfFp8g(self: *Self, a: std.mem.Allocator, n: usize, k: usize, bytes: []const u8) !struct { weight: Buffer, scales: Buffer } {
++            if (comptime !@hasDecl(cuda, "fp8")) return error.Qwen4ProjectionShape;
++            const npad = cuda.fp8.padded(n);
++            const kg = k / cuda.fp8.group;
++            const codes_raw = try a.alloc(u8, n * k);
++            defer a.free(codes_raw);
++            const scale_inv = try a.alloc(f32, (n / cuda.fp8.block) * (k / cuda.fp8.block));
++            defer a.free(scale_inv);
++            dense_fp8.quantizeBlock128(codes_raw, scale_inv, bytes, n, k);
++            const codes_packed = try a.alloc(u8, npad * k);
++            defer a.free(codes_packed);
++            cuda.fp8.packCodes(codes_packed, codes_raw, n, k);
++            const scales_packed = try a.alloc(f32, npad * kg);
++            defer a.free(scales_packed);
++            cuda.fp8.packScales(scales_packed, scale_inv, n, k);
++            const w_buf = try self.upload(codes_packed);
++            errdefer self.release(w_buf);
++            const s_buf = try self.upload(std.mem.sliceAsBytes(scales_packed));
++            return .{ .weight = w_buf, .scales = s_buf };
++        }
++        pub fn qmmfBf16Bytes(qmmf_on: bool, hidden: usize, n: usize, k: usize) ?usize {
++            if (comptime !@hasDecl(cuda, "qmmf")) return null;
++            if (!qmmf_on or hidden < 512 or n == 0 or k == 0 or k % cuda.qmmf.group != 0) return null;
++            const npad = std.mem.alignForward(usize, n, 128);
++            return std.math.mul(usize, std.math.mul(usize, npad, k) catch return null, 2) catch null;
++        }
++        pub fn uploadQmmfBf16(self: *Self, a: std.mem.Allocator, n: usize, k: usize, bytes: []const u8) !Buffer {
++            if (comptime !@hasDecl(cuda, "qmmf")) return error.Qwen4ProjectionShape;
++            const npad = std.mem.alignForward(usize, n, 128);
++            const raw = try a.alloc(u16, n * k);
++            defer a.free(raw);
++            for (raw, 0..) |*v, i| v.* = std.mem.readInt(u16, bytes[2 * i ..][0..2], .little);
++            const packed_buf = try a.alloc(u16, npad * k);
++            defer a.free(packed_buf);
++            cuda.qmmf.packBf16(packed_buf, raw, n, k);
++            return self.upload(std.mem.sliceAsBytes(packed_buf));
++        }
+         /// Every entry can run on a different lane worker; copy-source custody uses this same current context.
+         pub fn enter(self: *Self) !void {
+             const context = self.context orelse return error.Qwen4ContextMissing;
+diff --git a/zig/src/families/qwen4/dense_fp8.zig b/zig/src/families/qwen4/dense_fp8.zig
+new file mode 100644
+index 000000000..dd2c1c9f8
+--- /dev/null
++++ b/zig/src/families/qwen4/dense_fp8.zig
+@@ -0,0 +1,141 @@
++//! EXP-054 4-tier asymmetric block-128 FP8 quantization for Qwen4 BF16 dense projections.
++const std = @import("std");
++const quant = @import("core").quant;
++
++pub const Mode = enum(u32) { off = 0, full = 1, no_hc = 2 };
++pub const QmmfMode = enum { none, bf16, fp8g };
++pub const Options = struct { bf16: bool = false, dense_fp8: Mode = .off, lmhead_fp8: bool = false };
++
++pub fn eligible(name: []const u8, mode: Mode, lmhead_fp8: bool, n: usize, k: usize) bool {
++    if (mode == .off or n < 256 or n % 128 != 0 or k < 256 or k % 128 != 0) return false;
++    if (std.mem.endsWith(u8, name, "lm_head")) return lmhead_fp8;
++    if (std.mem.endsWith(u8, name, ".mlp.gate") or std.mem.eql(u8, name, "mlp.gate")) return false;
++    if (std.mem.endsWith(u8, name, "shared_expert_gate")) return false;
++    if (std.mem.indexOf(u8, name, ".indexer.") != null) return false;
++    if (std.mem.endsWith(u8, name, ".in_proj_a") or std.mem.endsWith(u8, name, ".in_proj_b")) return false;
++    if (std.mem.indexOf(u8, name, ".ple.") != null) return false;
++    if (std.mem.endsWith(u8, name, "block_inject_weight")) return false;
++    if (mode == .no_hc and std.mem.indexOf(u8, name, "hyper_connection") != null) return false;
++    return true;
++}
++
++/// Encode f32 to OCP FP8 E4M3 (S1E4M3, bias 7, max 448, no Inf, ties-to-even).
++pub fn toE4m3Byte(x_in: f32) u8 {
++    if (std.math.isNan(x_in)) return 0x7f;
++    const sign: u8 = if (std.math.signbit(x_in)) 0x80 else 0;
++    const a: f32 = @min(@abs(x_in), 448.0);
++    const ub: u32 = @bitCast(a);
++    if (ub == 0) return sign;
++    const exp_bits: i32 = @intCast((ub >> 23) & 0xff);
++    const mant23: u32 = ub & 0x7fffff;
++    if (exp_bits >= 121) {
++        const e4: u32 = @intCast(exp_bits - 120);
++        const m3: u32 = mant23 >> 20;
++        const rem: u32 = mant23 & 0xfffff;
++        var q: u32 = (e4 << 3) | m3;
++        if (rem > 0x80000 or (rem == 0x80000 and (m3 & 1) == 1)) q += 1;
++        return sign | @as(u8, @intCast(@min(q, 0x7e)));
++    }
++    if (exp_bits < 117) return sign;
++    const full24: u32 = 0x800000 | mant23;
++    const shift: u5 = @intCast(141 - exp_bits);
++    const mask: u32 = (@as(u32, 1) << shift) - 1;
++    const half: u32 = @as(u32, 1) << (shift - 1);
++    const rem: u32 = full24 & mask;
++    var q: u32 = full24 >> shift;
++    if (rem > half or (rem == half and (q & 1) == 1)) q += 1;
++    return sign | @as(u8, @intCast(q));
++}
++
++/// Quantize a BF16 [n, k] row-major matrix into 128x128 block E4M3 codes and f32 scale_inv.
++pub fn quantizeBlock128(codes: []u8, scale_inv: []f32, bf16_bytes: []const u8, n: usize, k: usize) void {
++    std.debug.assert(n % 128 == 0 and k % 128 == 0);
++    std.debug.assert(codes.len == n * k and bf16_bytes.len == n * k * 2);
++    const nb = n / 128;
++    const kb = k / 128;
++    std.debug.assert(scale_inv.len == nb * kb);
++    for (0..nb) |bn| for (0..kb) |bk| {
++        var amax: f32 = 0;
++        for (0..128) |dr| {
++            const row = bn * 128 + dr;
++            for (0..128) |dc| {
++                const idx = row * k + bk * 128 + dc;
++                const v: f32 = @bitCast(@as(u32, std.mem.readInt(u16, bf16_bytes[2 * idx ..][0..2], .little)) << 16);
++                amax = @max(amax, @abs(v));
++            }
++        }
++        const s_inv: f32 = if (amax > 0) @max(amax / 448.0, 1e-12) else 1.0;
++        scale_inv[bn * kb + bk] = s_inv;
++        const inv_s: f32 = 1.0 / s_inv;
++        for (0..128) |dr| {
++            const row = bn * 128 + dr;
++            for (0..128) |dc| {
++                const idx = row * k + bk * 128 + dc;
++                const v: f32 = @bitCast(@as(u32, std.mem.readInt(u16, bf16_bytes[2 * idx ..][0..2], .little)) << 16);
++                codes[idx] = toE4m3Byte(v * inv_s);
++            }
++        }
++    };
++}
++
++test "E4M3 byte encoder round-trips all 254 finite OCP FP8 values and tie-to-even midpoints" {
++    const t = std.testing;
++    for (0..256) |i| {
++        const b: u8 = @intCast(i);
++        if (b & 0x7f == 0x7f) continue;
++        const val: f32 = @floatCast(quant.fp8.e4m3(b));
++        try t.expectEqual(b, toE4m3Byte(val));
++    }
++    try t.expectEqual(@as(u8, 0x7f), toE4m3Byte(std.math.nan(f32)));
++    try t.expectEqual(@as(u8, 0x7e), toE4m3Byte(1000.0));
++    try t.expectEqual(@as(u8, 0xfe), toE4m3Byte(-1000.0));
++    try t.expectEqual(@as(u8, 0x7e), toE4m3Byte(432.0));
++    try t.expectEqual(@as(u8, 0x7c), toE4m3Byte(400.0));
++    try t.expectEqual(@as(u8, 0x08), toE4m3Byte(7.5 / 512.0));
++    try t.expectEqual(@as(u8, 0x00), toE4m3Byte(0.5 / 512.0));
++    try t.expectEqual(@as(u8, 0x02), toE4m3Byte(1.5 / 512.0));
++}
++
++test "EXP-054 eligibility protects router, indexer, alpha/beta, PLE, and HC when no_hc" {
++    const t = std.testing;
++    try t.expect(!eligible("model.layers.0.linear_attn.in_proj_qkv", .off, false, 8192, 2048));
++    try t.expect(eligible("model.layers.0.linear_attn.in_proj_qkv", .full, false, 8192, 2048));
++    try t.expect(eligible("model.layers.0.mlp.shared_expert.gate_proj", .full, false, 512, 2048));
++    try t.expect(eligible("model.layers.0.attn_hyper_connection.input_mix_weight_up", .full, false, 8192, 256));
++    try t.expect(!eligible("model.layers.0.attn_hyper_connection.input_mix_weight_up", .no_hc, false, 8192, 256));
++    try t.expect(!eligible("lm_head", .full, false, 248320, 2048));
++    try t.expect(eligible("lm_head", .full, true, 248320, 2048));
++    try t.expect(!eligible("model.layers.0.mlp.gate", .full, true, 256, 2048));
++    try t.expect(!eligible("model.layers.0.mlp.shared_expert_gate", .full, true, 1, 2048));
++    try t.expect(!eligible("model.layers.3.self_attn.indexer.index_qk_proj", .full, true, 640, 2048));
++    try t.expect(!eligible("model.layers.0.linear_attn.in_proj_a", .full, true, 32, 2048));
++    try t.expect(!eligible("model.layers.2.ple.key_proj", .full, true, 8192, 2048));
++    try t.expect(!eligible("model.layers.0.attn_hyper_connection.block_inject_weight", .full, true, 4, 8192));
++}
++
++test "quantizeBlock128 produces accurate block scales and zero-block unit scale" {
++    const t = std.testing;
++    const a = t.allocator;
++    const n = 256;
++    const k = 256;
++    const bf16_bytes = try a.alloc(u8, n * k * 2);
++    defer a.free(bf16_bytes);
++    @memset(bf16_bytes, 0);
++    for (0..128) |r| for (0..128) |c| {
++        const val: f32 = @as(f32, @floatFromInt(c)) * 0.01 - 0.64;
++        const bits = quant.convert.bf16(val);
++        std.mem.writeInt(u16, bf16_bytes[2 * (r * k + c) ..][0..2], bits, .little);
++    };
++    const codes = try a.alloc(u8, n * k);
++    defer a.free(codes);
++    var scale_inv: [4]f32 = undefined;
++    quantizeBlock128(codes, &scale_inv, bf16_bytes, n, k);
++    try t.expectEqual(@as(f32, 1.0), scale_inv[1]);
++    try t.expect(scale_inv[0] > 0.001 and scale_inv[0] < 0.002);
++    for (0..128) |r| for (0..128) |c| {
++        const idx = r * k + c;
++        const orig: f32 = @bitCast(@as(u32, std.mem.readInt(u16, bf16_bytes[2 * idx ..][0..2], .little)) << 16);
++        const rec: f32 = @floatCast(quant.fp8.e4m3(codes[idx]) * @as(f64, scale_inv[0]));
++        try t.expect(@abs(orig - rec) <= 0.06);
++    };
++}
+diff --git a/zig/src/families/qwen4/device_weights.zig b/zig/src/families/qwen4/device_weights.zig
+index 4454cc544..514e36b19 100644
+--- a/zig/src/families/qwen4/device_weights.zig
++++ b/zig/src/families/qwen4/device_weights.zig
+@@ -6,6 +6,7 @@ const Reader = @import("reader.zig").Reader;
+ const wo = @import("core").weight_only;
+ const st = @import("core").safetensors;
+ const quant = @import("core").quant;
++const dense_fp8 = @import("dense_fp8.zig");
+ 
+ pub fn centeredNorm(name: []const u8) bool {
+     for ([_][]const u8{ ".hc_norm.weight", ".q_norm.weight", ".k_norm.weight", ".q_layernorm.weight", ".k_layernorm.weight", ".norm_key.weight", ".norm_query.weight", ".norm_conv.weight" }) |tail|
+@@ -22,6 +23,7 @@ pub fn Placed(comptime B: type) type {
+             scales: B.Buffer,
+             biases: B.Buffer,
+             params: wo.Params,
++            qmmf_mode: dense_fp8.QmmfMode = .none,
+         };
+         a: std.mem.Allocator,
+         storage: std.heap.ArenaAllocator,
+@@ -34,15 +36,22 @@ pub fn Placed(comptime B: type) type {
+         dummy: B.Buffer = undefined,
+         bytes: u64 = 0,
+         dry: bool = true,
++        qmmf: dense_fp8.Options = .{},
+         pub fn measure(a: std.mem.Allocator, reader: *Reader, c: *const cfg.Config, problem: *cfg.Problem) !u64 {
+-            var out: Self = .{ .a = a, .storage = .init(a), .backend = undefined, .reader = reader, .c = c };
++            return measureFor(a, reader, c, .{}, problem);
++        }
++        pub fn measureFor(a: std.mem.Allocator, reader: *Reader, c: *const cfg.Config, qmmf: dense_fp8.Options, problem: *cfg.Problem) !u64 {
++            var out: Self = .{ .a = a, .storage = .init(a), .backend = undefined, .reader = reader, .c = c, .qmmf = qmmf };
+             defer out.storage.deinit();
+             try out.addBytes(4);
+             try schema.walkLayout(c, reader.namespace, reader.stats.packed_ple, reader.stats.shared_expert, &out, problem);
+             return out.bytes;
+         }
+         pub fn open(a: std.mem.Allocator, backend: *B, reader: *Reader, c: *const cfg.Config, budget: u64, problem: *cfg.Problem) !Self {
+-            var out: Self = .{ .a = a, .storage = .init(a), .backend = backend, .reader = reader, .c = c };
++            return openWithQmmf(a, backend, reader, c, budget, .{}, problem);
++        }
++        pub fn openWithQmmf(a: std.mem.Allocator, backend: *B, reader: *Reader, c: *const cfg.Config, budget: u64, qmmf: dense_fp8.Options, problem: *cfg.Problem) !Self {
++            var out: Self = .{ .a = a, .storage = .init(a), .backend = backend, .reader = reader, .c = c, .qmmf = qmmf };
+             errdefer out.drop();
+             // The whole path is counted before the first device allocation, including widened scalar vectors.
+             try out.addBytes(4);
+@@ -102,14 +111,55 @@ pub fn Placed(comptime B: type) type {
+                 return;
+             }
+             const recipe = want.recipe;
+-            const scale = switch (recipe.format) {
++            var scale = switch (recipe.format) {
+                 .bf16 => self.dummy,
+                 .mlx4, .mlx8 => try self.raw(name, "scales"),
+                 .fp8 => self.dummy,
+                 .nvfp4 => try self.raw(name, "weight_scale"),
+             };
+             const biases = if (recipe.format == .mlx4 or recipe.format == .mlx8) try self.raw(name, "biases") else self.dummy;
+-            const weight = try self.raw(name, "weight");
++            var qmmf_mode: dense_fp8.QmmfMode = .none;
++            const weight = if (recipe.format == .bf16) blk: {
++                if (@hasDecl(B, "qmmfFp8gSizes") and self.c.quant.mode == .hf_fp8) {
++                    if (B.qmmfFp8gSizes(self.qmmf, name, want.shape.dims[0], want.shape.dims[1])) |sz| {
++                        if (self.dry) {
++                            try self.addBytes(sz.codes);
++                            try self.addBytes(sz.scales);
++                            return;
++                        }
++                        const t = try self.tensor(name, "weight");
++                        try self.addBytes(sz.codes);
++                        try self.addBytes(sz.scales);
++                        const up = try self.backend.uploadQmmfFp8g(self.a, want.shape.dims[0], want.shape.dims[1], t.bytes);
++                        self.allocations.ensureUnusedCapacity(self.a, 2) catch |err| {
++                            self.backend.release(up.weight);
++                            self.backend.release(up.scales);
++                            return err;
++                        };
++                        self.allocations.appendAssumeCapacity(up.weight);
++                        self.allocations.appendAssumeCapacity(up.scales);
++                        scale = up.scales;
++                        qmmf_mode = .fp8g;
++                        break :blk up.weight;
++                    }
++                }
++                if (@hasDecl(B, "qmmfBf16Bytes")) {
++                    if (B.qmmfBf16Bytes(self.qmmf.bf16, self.c.hidden, want.shape.dims[0], want.shape.dims[1])) |packed_bytes| {
++                        if (self.dry) {
++                            try self.addBytes(packed_bytes);
++                            return;
++                        }
++                        const t = try self.tensor(name, "weight");
++                        try self.addBytes(packed_bytes);
++                        const buf = try self.backend.uploadQmmfBf16(self.a, want.shape.dims[0], want.shape.dims[1], t.bytes);
++                        errdefer self.backend.release(buf);
++                        try self.allocations.append(self.a, buf);
++                        qmmf_mode = .bf16;
++                        break :blk buf;
++                    }
++                }
++                break :blk try self.raw(name, "weight");
++            } else try self.raw(name, "weight");
+             if (self.dry) return;
+             const kind: wo.Scale = if (recipe.format == .mlx4 or recipe.format == .mlx8) switch ((try self.tensor(name, "scales")).dtype) {
+                 .bf16 => .bf16,
+@@ -131,7 +181,7 @@ pub fn Placed(comptime B: type) type {
+                 .global_scale = global,
+             };
+             _ = try wo.validate(p);
+-            try self.matrices.put(mem, try mem.dupe(u8, name), .{ .weight = weight, .scales = scale, .biases = biases, .params = p });
++            try self.matrices.put(mem, try mem.dupe(u8, name), .{ .weight = weight, .scales = scale, .biases = biases, .params = p, .qmmf_mode = qmmf_mode });
+         }
+         /// The checkpoint's row is a lookup, not a projection: only the selected row is decoded and staged.
+         pub fn lookup(self: *Self, name: []const u8, id: usize, out: []u16, problem: *cfg.Problem) !void {
+diff --git a/zig/src/families/qwen4/engine.zig b/zig/src/families/qwen4/engine.zig
+index 0acf683a1..6b18ce55e 100644
+--- a/zig/src/families/qwen4/engine.zig
++++ b/zig/src/families/qwen4/engine.zig
+@@ -64,7 +64,7 @@ pub fn Engine(comptime G: type) type {
+             } else null;
+             e.reader = try @import("reader.zig").Reader.openLayout(a, io, dir, &e.c, if (use_tfp6) .tfp6 else .safetensors, p);
+             e.stage = .reader;
+-            const bytes = try Placed.measure(a, &e.reader, &e.c, p);
++            const bytes = try Placed.measureFor(a, &e.reader, &e.c, o.qmmf, p);
+             const fp8_expert_bytes: ?usize = if (use_fp8) blk: {
+                 if (!@hasDecl(G, "fp8Bytes")) return error.Qwen4RoutedLayer;
+                 break :blk try G.fp8Bytes(&e.c, try admission.maxBatchRows(o));
+@@ -75,7 +75,7 @@ pub fn Engine(comptime G: type) type {
+                 try G.planFor(b, &e.c, total, o, p)
+             else
+                 try admission.Plan.make(&e.c, G.kind, total, o, p);
+-            e.weights = try Placed.open(a, b, &e.reader, &e.c, e.plan.weights, p);
++            e.weights = try Placed.openWithQmmf(a, b, &e.reader, &e.c, e.plan.weights, o.qmmf, p);
+             e.stage = .weights;
+             e.model = try Model.init(a, &e.weights, p);
+             e.stage = .model;
+@@ -162,12 +162,16 @@ pub fn Engine(comptime G: type) type {
+         /// The callback queues draws of all verification rows before scratch can serve another shared round.
+         pub fn forward(e: *Self, items: []const Segment, after: anytype, p: *cfg.Problem) !void {
+             if (!e.healthy()) return error.Qwen4EngineFailed;
++            const prefill = items.len == 1 and @TypeOf(after) == NoDraw and e.trace == null;
+             var batch: Batch = .{ .items = items };
+-            const count = try batch.count();
++            const count = if (prefill) blk: {
++                if (items[0].tokens.len == 0 or items[0].tokens.len > admission.max_prefill_rows) return error.Qwen4BatchWindow;
++                break :blk items[0].tokens.len;
++            } else try batch.count();
+             if (count > e.plan.rows) return error.Qwen4BatchRows;
+             for (items) |item| {
+                 _ = try e.own(item.state);
+-                try item.state.canBegin(item.tokens.len);
++                if (prefill) try item.state.canBeginPrefill(item.tokens.len) else try item.state.canBegin(item.tokens.len);
+                 for (item.tokens) |token| if (token >= e.c.vocab) return error.TokenOutOfRange;
+             }
+             const tokens = try e.a.alloc(u32, count);
+@@ -192,14 +196,14 @@ pub fn Engine(comptime G: type) type {
+                 e.gpu.discard();
+             }
+             try e.scratch.rewind(0);
+-            try batch.begin();
+-            var ops: @import("gpu_ops.zig").Ops(G) = .{ .gpu = &e.gpu, .model = &e.model, .scratch = &e.scratch, .host = e.a, .problem = p, .trace = e.trace, .profile = profile };
+-            const logits = try graph.forward(&ops, geometry, &batch, tokens);
++            if (prefill) try items[0].state.beginPrefill(count) else try batch.begin();
++            var ops: @import("gpu_ops.zig").Ops(G) = .{ .gpu = &e.gpu, .model = &e.model, .scratch = &e.scratch, .host = e.a, .problem = p, .trace = e.trace, .profile = profile, .head_last_only = prefill };
++            const logits = if (prefill) try graph.forward(&ops, geometry, items[0].state, tokens) else try graph.forward(&ops, geometry, &batch, tokens);
+             try ops.at(.draw);
+             off = 0;
+             for (items) |item| {
+                 const slot = try e.own(item.state);
+-                const row = off + item.tokens.len - 1;
++                const row = if (ops.head_last_only) 0 else off + item.tokens.len - 1;
+                 try e.backend.copy(slot.last, 0, logits.buffer, logits.offset + row * e.c.vocab * 2, e.plan.last_logits);
+                 off += item.tokens.len;
+             }
+diff --git a/zig/src/families/qwen4/engine_test.zig b/zig/src/families/qwen4/engine_test.zig
+index 94f3b1bd7..be839534d 100644
+--- a/zig/src/families/qwen4/engine_test.zig
++++ b/zig/src/families/qwen4/engine_test.zig
+@@ -110,11 +110,13 @@ pub const G = struct {
+         g.op(8);
+         try zero(y);
+         const l = state.layout.layers[layer];
+-        for (0..y.rows) |r| for ([_]@import("state_layout.zig").Range{ l.conv, l.recurrent }) |range| {
+-            const src = try state.current(range);
+-            const dst = try state.row(r, range);
+-            try g.b.copy(dst.buffer, dst.offset, src.buffer, src.offset, src.len);
+-        };
++        if (!state.prefill_mode) {
++            for (0..y.rows) |r| for ([_]@import("state_layout.zig").Range{ l.conv, l.recurrent }) |range| {
++                const src = try state.current(range);
++                const dst = try state.row(r, range);
++                try g.b.copy(dst.buffer, dst.offset, src.buffer, src.offset, src.len);
++            };
++        }
+     }
+     pub fn indexed(g: *G, _: *Arena, _: Model.Indexed, _: anytype, _: usize, _: Tensor, y: Tensor) !void {
+         g.op(9);
+@@ -124,9 +126,11 @@ pub const G = struct {
+         g.op(10);
+         const range = state.layout.layers[layer].ple;
+         const src = try state.current(range);
+-        for (0..h.rows) |r| {
+-            const dst = try state.row(r, range);
+-            try g.b.copy(dst.buffer, dst.offset, src.buffer, src.offset, src.len);
++        if (!state.prefill_mode) {
++            for (0..h.rows) |r| {
++                const dst = try state.row(r, range);
++                try g.b.copy(dst.buffer, dst.offset, src.buffer, src.offset, src.len);
++            }
+         }
+     }
+ };
+diff --git a/zig/src/families/qwen4/gpu_ops.zig b/zig/src/families/qwen4/gpu_ops.zig
+index c4fe957bc..549157e08 100644
+--- a/zig/src/families/qwen4/gpu_ops.zig
++++ b/zig/src/families/qwen4/gpu_ops.zig
+@@ -24,6 +24,7 @@ pub fn Ops(comptime G: type) type {
+         trace_scope: []const u8 = "",
+         profile: ?*Profile = null,
+         part: Group = .hc_attention,
++        head_last_only: bool = false,
+         fn note(o: *Self, layer: ?usize, scope: []const u8, node: []const u8, x: Tensor) !void {
+             const sink = o.trace orelse return;
+             var buffer: [192]u8 = undefined;
+@@ -47,7 +48,9 @@ pub fn Ops(comptime G: type) type {
+         pub fn project(o: *Self, matrix: Model.Matrix, x: Tensor) !Tensor {
+             if (x.width != matrix.params.k or x.kind != .bf16) return error.Qwen4ProjectionShape;
+             const y = try o.take(x.rows, @intCast(matrix.params.n));
+-            try o.gpu.project(matrix, x, y);
++            if (comptime @hasDecl(G, "projectWithScratch")) {
++                try o.gpu.projectWithScratch(o.scratch, matrix, x, y);
++            } else try o.gpu.project(matrix, x, y);
+             return y;
+         }
+         pub fn embed(o: *Self, tokens: []const u32, hidden: usize, streams: usize) !Tensor {
+@@ -150,6 +153,7 @@ pub fn Ops(comptime G: type) type {
+             var width: usize = 0;
+             for (matrices) |m| width = try std.math.add(usize, width, @intCast(m.params.n));
+             const out = try o.take(x.rows, width);
++            if (comptime @hasDecl(G, "pack")) if (try o.gpu.pack(o.scratch, x, out, matrices)) return out;
+             const mark = o.scratch.used;
+             var col: usize = 0;
+             for (matrices) |m| {
+@@ -177,7 +181,7 @@ pub fn Ops(comptime G: type) type {
+                     try o.gpu.delta(w, seg.state, layer, try input.subRows(off, n), try out.subRows(off, n), try sums.subRows(off, n));
+                     off += n;
+                 }
+-            } else try o.gpu.delta(w, state, layer, input, out, sums);
++            } else if (comptime @hasDecl(G, "deltaWithScratch")) try o.gpu.deltaWithScratch(o.scratch, w, state, layer, input, out, sums) else try o.gpu.delta(w, state, layer, input, out, sums);
+             try state.captured(layer);
+             try o.note(layer, "linear_attn", "gated", out);
+             const y = try o.project(w.out, out);
+@@ -265,7 +269,8 @@ pub fn Ops(comptime G: type) type {
+         }
+         pub fn head(o: *Self, x: Tensor) !Tensor {
+             try o.at(.head);
+-            const y = try o.project(o.model.head, x);
++            const src = if (o.head_last_only and x.rows > 1) try x.subRows(x.rows - 1, 1) else x;
++            const y = try o.project(o.model.head, src);
+             try o.note(null, "", "head", y);
+             return y;
+         }
+diff --git a/zig/src/families/qwen4/hc_layout.zig b/zig/src/families/qwen4/hc_layout.zig
+index 26c99ef35..ba8074578 100644
+--- a/zig/src/families/qwen4/hc_layout.zig
++++ b/zig/src/families/qwen4/hc_layout.zig
+@@ -6,13 +6,13 @@ pub const Geometry = struct {
+     hidden: usize,
+     streams: usize,
+     pub fn validate(g: Geometry) !void {
+-        if (g.hidden == 0 or g.hidden % 256 != 0 or g.streams < 2 or g.streams > 8 or g.hidden > std.math.maxInt(i32) / (128 * g.streams)) return error.Qwen4HcGeometry;
++        if (g.hidden == 0 or g.hidden % 256 != 0 or g.streams < 2 or g.streams > 8 or g.hidden > std.math.maxInt(i32) / (4096 * g.streams)) return error.Qwen4HcGeometry;
+     }
+ };
+ pub const Call = struct { rows: usize, width: usize = 0, eps: f32 = 1e-6 };
+ pub fn sizes(g: Geometry, p: Call, op: Op) ![4]usize {
+     try g.validate();
+-    if (p.rows == 0 or p.rows > 128 or !std.math.isFinite(p.eps) or p.eps <= 0) return error.Qwen4HcShape;
++    if (p.rows == 0 or p.rows > 4096 or !std.math.isFinite(p.eps) or p.eps <= 0) return error.Qwen4HcShape;
+     const wide = try std.math.mul(usize, p.rows, try std.math.mul(usize, g.hidden, g.streams));
+     const x = try std.math.mul(usize, wide, 2);
+     const sums = try std.math.mul(usize, wide / 256, 4);
+diff --git a/zig/src/families/qwen4/lanes_adapter.zig b/zig/src/families/qwen4/lanes_adapter.zig
+index 355822a13..4088f3b12 100644
+--- a/zig/src/families/qwen4/lanes_adapter.zig
++++ b/zig/src/families/qwen4/lanes_adapter.zig
+@@ -28,7 +28,7 @@ pub fn Adapter(comptime E: type, comptime D: type, comptime L: type) type {
+             l.* = undefined;
+         }
+         pub fn facts(l: *const Self) L.Model {
+-            return .{ .exact_width = @intCast(l.e.o.window), .hidden_rows = true, .batch_rows = @intCast(l.e.plan.rows), .max_streams = @intCast(l.lanes.len), .streams_exact = true, .copy_drafts = true };
++            return .{ .exact_width = @intCast(l.e.o.window), .hidden_rows = true, .batch_rows = @intCast(@import("native_admission.zig").verifyRows(l.e.o) catch l.e.plan.rows), .max_streams = @intCast(l.lanes.len), .streams_exact = true, .copy_drafts = true };
+         }
+         pub fn backend(l: *Self) be.Backend {
+             return .{ .ptr = l, .vtable = &.{ .prefill = prefill, .prefill_step = step, .cancel_prefill = cancelPrefill, .first = first, .first_masked = firstMasked, .queue = queue, .read = read, .verify = verify, .keep = keep, .draft = draft, .release = release, .reports_fill = true } };
+@@ -96,7 +96,7 @@ pub fn Adapter(comptime E: type, comptime D: type, comptime L: type) type {
+                 return error.Cancelled;
+             }
+             if (lane.filled == s.prompt_len) return true;
+-            var end = @min(s.prompt_len, lane.filled + l.e.o.window);
++            var end = @min(s.prompt_len, lane.filled + @import("native_admission.zig").effectivePrefillRows(l.e.o));
+             for (s.chunks) |cut| if (cut > lane.filled) {
+                 end = @min(end, cut);
+                 break;
+diff --git a/zig/src/families/qwen4/native_admission.zig b/zig/src/families/qwen4/native_admission.zig
+index ecbc25647..af4cc4e44 100644
+--- a/zig/src/families/qwen4/native_admission.zig
++++ b/zig/src/families/qwen4/native_admission.zig
+@@ -27,10 +27,17 @@ pub fn check(c: *const cfg.Config, backend: Backend, p: *cfg.Problem) !qsa.Geome
+     }
+     return g;
+ }
+-pub const Options = struct { capacity: usize, window: usize = 16, streams: usize = 1, budget: u64, config_digest: ?[32]u8 = null };
+-pub fn maxBatchRows(o: Options) !usize {
++pub const max_prefill_rows: usize = 4096;
++pub const Options = struct { capacity: usize, window: usize = 16, prefill_rows: ?usize = null, streams: usize = 1, budget: u64, config_digest: ?[32]u8 = null, qmmf: @import("dense_fp8.zig").Options = .{} };
++pub fn effectivePrefillRows(o: Options) usize {
++    return o.prefill_rows orelse o.window;
++}
++pub fn verifyRows(o: Options) !usize {
+     return @min(@as(usize, 128), try std.math.mul(usize, o.window, o.streams));
+ }
++pub fn maxBatchRows(o: Options) !usize {
++    return @max(try verifyRows(o), effectivePrefillRows(o));
++}
+ pub const Plan = struct {
+     rows: usize,
+     scratch: usize,
+@@ -44,12 +51,16 @@ pub const Plan = struct {
+         if (o.capacity == 0 or o.capacity > c.context or o.capacity > std.math.maxInt(i32)) return p.reject("--context");
+         if (o.window == 0 or o.window > 16) return p.reject("--window");
+         if (o.streams == 0 or o.streams > 128) return p.reject("--parallel");
++        const prefill = effectivePrefillRows(o);
++        if (prefill == 0 or prefill > max_prefill_rows) return p.reject("TF_QWEN4_PREFILL_ROWS");
++        const verify_rows = try verifyRows(o);
+         const rows = try maxBatchRows(o);
+         // Temporary tensors are bounded for one layer; finishLayer reuses them only after its residual write.
+         var columns = try std.math.mul(usize, c.wide(), 64);
+         for ([_]usize{ c.intermediate, c.lowrank, c.ple_dim, c.valueWidth(), c.convWidth(), g.projectionWidth() }) |n| columns = try std.math.add(usize, columns, try std.math.mul(usize, n, 8));
+-        columns = try std.math.add(usize, columns, c.vocab);
+         var scratch = try std.math.mul(usize, try std.math.mul(usize, rows, columns), 2);
++        const head_rows = if (prefill > verify_rows) verify_rows else rows;
++        scratch = try std.math.add(usize, scratch, try std.math.mul(usize, try std.math.mul(usize, head_rows, c.vocab), 2));
+         if (c.experts > 0) {
+             const slots = try std.math.mul(usize, rows, c.top_k);
+             const expert_width = try std.math.add(usize, c.hidden, c.intermediate);
+@@ -66,7 +77,7 @@ pub const Plan = struct {
+             const count = try std.math.mul(usize, try std.math.mul(usize, @min(o.streams, rows), tail), c.wide());
+             scratch = try std.math.add(usize, scratch, try std.math.mul(usize, count, 2));
+         }
+-        const call: qsa.Call = .{ .rows = @min(o.window, o.capacity), .start = 0, .capacity = o.capacity, .eps = c.eps };
++        const call: qsa.Call = .{ .rows = @min(rows, o.capacity), .start = 0, .capacity = o.capacity, .eps = c.eps };
+         if (backend != .cuda) {
+             const z = try @import("metal_attention.zig").sizes(g, call);
+             for ([_]usize{ 6, 7, 10, 13, 14, 15, 16, 17 }) |i| scratch = try std.math.add(usize, scratch, try std.math.add(usize, z.bytes[i], 15));
+@@ -141,6 +152,10 @@ test "Qwen4 native admission: named geometry refusals and the complete device pa
+     short.window = 17;
+     try t.expectError(error.UnsupportedQwen4, Plan.make(&c, .metal, 0, short, &p));
+     try t.expectEqualStrings("--window", p.name());
++    var over_prefill = options;
++    over_prefill.prefill_rows = 8192;
++    try t.expectError(error.UnsupportedQwen4, Plan.make(&c, .cuda, 0, over_prefill, &p));
++    try t.expectEqualStrings("TF_QWEN4_PREFILL_ROWS", p.name());
+     c.lowrank = 1 << 20;
+     const large = try Plan.make(&c, .metal, 0, options, &p);
+     try t.expect(large.scratch > large.rows * c.lowrank * 8);
+diff --git a/zig/src/families/qwen4/native_host.zig b/zig/src/families/qwen4/native_host.zig
+index b5e904adf..170535c87 100644
+--- a/zig/src/families/qwen4/native_host.zig
++++ b/zig/src/families/qwen4/native_host.zig
+@@ -105,7 +105,9 @@ pub fn Host(comptime P: type, comptime Api: type, comptime L: type) type {
+                     if (o.lanes_fixed) return error.Qwen4PathDoesNotFit;
+                     continue;
+                 }
+-                const options: @import("native_admission.zig").Options = .{ .capacity = cap, .window = 16, .streams = streams, .budget = room - cache - draw, .config_digest = digest };
++                const prefill_rows = if (@hasDecl(P, "prefillRows")) platform.prefillRows(cap) else 16;
++                const qmmf = if (@hasDecl(P, "qmmfOptions")) platform.qmmfOptions() else @import("dense_fp8.zig").Options{ .bf16 = if (@hasDecl(P, "qmmfBf16")) platform.qmmfBf16() else false };
++                const options: @import("native_admission.zig").Options = .{ .capacity = cap, .window = 16, .prefill_rows = prefill_rows, .streams = streams, .budget = room - cache - draw, .config_digest = digest, .qmmf = qmmf };
+                 h.e = E.open(a, io, o.dir, &platform.storage, options, p, platform.loader()) catch |err| {
+                     if (err == error.Qwen4PathDoesNotFit and !o.lanes_fixed) continue;
+                     return err;
+@@ -113,7 +115,7 @@ pub fn Host(comptime P: type, comptime Api: type, comptime L: type) type {
+                 break;
+             }
+             const e = h.e orelse return error.Qwen4PathDoesNotFit;
+-            h.d = try platform.drawer(a, e.c.vocab, e.plan.rows, e.o.streams);
++            h.d = try platform.drawer(a, e.c.vocab, try @import("native_admission.zig").verifyRows(e.o), e.o.streams);
+             h.drawer_ready = true;
+             h.adapter = try A.init(a, e, &h.d);
+             h.adapter_ready = true;
+@@ -130,7 +132,7 @@ pub fn Host(comptime P: type, comptime Api: type, comptime L: type) type {
+             h.core_ready = true;
+             var state = e.slots[0].state;
+             state.pos = 1;
+-            h.host = Api.LaneHost.init(a, io, &h.core, .{ .name = "qwen4", .lanes = @intCast(e.o.streams), .context_window = @intCast(cap), .structures = true, .prefill_step = 16, .prompt_cache = cache > 0, .warm_turns = cache > 0, .plain_only = !o.drafts, .prompt_cache_capacity = .{ .budget_bytes = cache, .minimum_state_bytes = try A.Snap.charge(&state) }, .policy = if (e.reader.stats.shared_expert == .tfp6) "Qwen4 MoE, TFP6 routed and shared experts with checkpoint-flagged A8" else if (c.experts > 0) "Qwen4 MoE, TFQ5 routed weights with bf16 activations" else "Qwen4 dense, stored weights with bf16 activations" });
++            h.host = Api.LaneHost.init(a, io, &h.core, .{ .name = "qwen4", .lanes = @intCast(e.o.streams), .context_window = @intCast(cap), .structures = true, .prefill_step = @intCast(@import("native_admission.zig").effectivePrefillRows(e.o)), .prompt_cache = cache > 0, .warm_turns = cache > 0, .plain_only = !o.drafts, .prompt_cache_capacity = .{ .budget_bytes = cache, .minimum_state_bytes = try A.Snap.charge(&state) }, .policy = if (e.reader.stats.shared_expert == .tfp6) "Qwen4 MoE, TFP6 routed and shared experts with checkpoint-flagged A8" else if (c.quant.mode == .hf_fp8) "Qwen4 MoE, HF block-FP8 routed weights with bf16 activations" else if (c.experts > 0) "Qwen4 MoE, TFQ5 routed weights with bf16 activations" else "Qwen4 dense, stored weights with bf16 activations" });
+             h.host.health = .{ .ctx = h, .read = healthy };
+             h.host.explain = .{ .ctx = h, .text = explain };
+             h.host.cache = if (cache > 0) &h.store else null;
+diff --git a/zig/src/families/qwen4/qwen4.zig b/zig/src/families/qwen4/qwen4.zig
+index ed3c3e3d5..0ce7f21e9 100644
+--- a/zig/src/families/qwen4/qwen4.zig
++++ b/zig/src/families/qwen4/qwen4.zig
+@@ -42,6 +42,9 @@ pub const cuda_attention = @import("cuda_attention.zig");
+ pub const attention_plan = @import("attention_plan.zig");
+ pub const metal_attention = @import("metal_attention.zig");
+ pub const cuda_gdn = @import("cuda_gdn.zig");
++pub const cuda_qmmf = @import("cuda_qmmf.zig");
++pub const cuda_gdn_wy = @import("cuda_gdn_wy.zig");
++pub const dense_fp8 = @import("dense_fp8.zig");
+ pub const gdn_reference = @import("gdn_reference.zig");
+ pub const gdn_contract = @import("gdn_contract.zig");
+ pub const moe_contract = @import("moe_contract.zig");
+@@ -72,6 +75,7 @@ test {
+     _ = @import("weights_test.zig");
+     _ = @import("graph_test.zig");
+     _ = @import("reader_test.zig");
++    _ = dense_fp8;
+     _ = @import("device_weights_test.zig");
+     _ = @import("state_layout_test.zig");
+     _ = @import("state_test.zig");
+diff --git a/zig/src/families/qwen4/state.zig b/zig/src/families/qwen4/state.zig
+index 13f7d60b8..8707ad10e 100644
+--- a/zig/src/families/qwen4/state.zig
++++ b/zig/src/families/qwen4/state.zig
+@@ -19,6 +19,7 @@ pub fn State(comptime B: type) type {
+         base_pos: usize = 0,
+         rows: usize = 0,
+         phase: Phase = .empty,
++        prefill_mode: bool = false,
+         base_valid: bool = false,
+         recorded: [cfg.max_layers]bool = @splat(false),
+         /// Allocation alone queues no writes; reset initializes the frame after ownership has transferred.
+@@ -88,6 +89,10 @@ pub fn State(comptime B: type) type {
+             if (s.phase != .ready) return error.Qwen4StatePhase;
+             if (rows == 0 or rows > s.window or rows > s.layout.capacity - s.pos) return error.Qwen4StateCapacity;
+         }
++        pub fn canBeginPrefill(s: *const Self, rows: usize) !void {
++            if (s.phase != .ready) return error.Qwen4StatePhase;
++            if (rows == 0 or rows > 4096 or rows > s.layout.capacity - s.pos) return error.Qwen4StateCapacity;
++        }
+         pub fn begin(s: *Self, rows: usize) !void {
+             try s.canBegin(rows);
+             s.base_valid = false;
+@@ -96,6 +101,19 @@ pub fn State(comptime B: type) type {
+             s.base_pos = s.pos;
+             s.rows = rows;
+             s.base_valid = true;
++            s.prefill_mode = false;
++            s.recorded = @splat(false);
++            s.phase = .working;
++        }
++        pub fn beginPrefill(s: *Self, rows: usize) !void {
++            try s.canBeginPrefill(rows);
++            s.base_valid = false;
++            s.poison();
++            try s.backend.copy(s.buffer, s.layout.kv_bytes + s.layout.state_bytes, s.buffer, s.layout.kv_bytes, s.layout.state_bytes);
++            s.base_pos = s.pos;
++            s.rows = rows;
++            s.base_valid = true;
++            s.prefill_mode = true;
+             s.recorded = @splat(false);
+             s.phase = .working;
+         }
+@@ -120,12 +138,21 @@ pub fn State(comptime B: type) type {
+         /// The shared lane verifier passes a prefix count; no discarded row's recurrent state is replayed or reused.
+         pub fn keep(s: *Self, count: usize) !void {
+             if (s.phase != .verified or count > s.rows) return error.Qwen4StatePhase;
+-            const source = if (count == 0) @as(usize, 1) else count + 1;
+-            s.poison();
+-            try s.backend.copy(s.buffer, s.layout.kv_bytes, s.buffer, s.layout.kv_bytes + source * s.layout.state_bytes, s.layout.state_bytes);
++            if (s.prefill_mode) {
++                if (count != s.rows) {
++                    if (count != 0) return error.Qwen4StatePhase;
++                    s.poison();
++                    try s.backend.copy(s.buffer, s.layout.kv_bytes, s.buffer, s.layout.kv_bytes + s.layout.state_bytes, s.layout.state_bytes);
++                }
++            } else {
++                const source = if (count == 0) @as(usize, 1) else count + 1;
++                s.poison();
++                try s.backend.copy(s.buffer, s.layout.kv_bytes, s.buffer, s.layout.kv_bytes + source * s.layout.state_bytes, s.layout.state_bytes);
++            }
+             s.pos = s.base_pos + count;
+             s.rows = 0;
+             s.base_valid = false;
++            s.prefill_mode = false;
+             s.phase = .ready;
+         }
+         /// An interrupted forward rolls back to its untouched base; a failed base copy requires reset instead.
+@@ -136,6 +163,7 @@ pub fn State(comptime B: type) type {
+             s.pos = s.base_pos;
+             s.rows = 0;
+             s.base_valid = false;
++            s.prefill_mode = false;
+             s.phase = .ready;
+         }
+     };
+diff --git a/zig/src/native/qwen4_cuda.zig b/zig/src/native/qwen4_cuda.zig
+index c31d67019..b0e042371 100644
+--- a/zig/src/native/qwen4_cuda.zig
++++ b/zig/src/native/qwen4_cuda.zig
+@@ -14,6 +14,13 @@ const P = struct {
+     driver: C.Driver,
+     context: C.Context,
+     storage: B,
++    qmmf_on: bool = true,
++    dense_fp8: F.dense_fp8.Mode = .full,
++    lmhead_fp8: bool = false,
++    group_proj_on: bool = true,
++    gdn_wy_on: bool = true,
++    gdn_wy_tile: u32 = 0,
++    prefill_rows: usize = 2048,
+     pub fn open(a: std.mem.Allocator, _: std.Io, o: Api.Open) !*Self {
+         const p = try a.create(Self);
+         errdefer a.destroy(p);
+@@ -26,7 +33,18 @@ const P = struct {
+         p.context = try C.Context.init(&p.driver, ordinal);
+         errdefer p.context.deinit();
+         const stream = try C.Stream.init(&p.driver, true);
+-        p.storage = .{ .driver = &p.driver, .context = &p.context, .stream = stream };
++        const env = @import("sys").environment;
++        p.qmmf_on = try env.read(bool, "TF_QWEN4_QMMF", true);
++        const dfp8 = try env.read(u32, "TF_QWEN4_DENSE_FP8", 1);
++        p.dense_fp8 = if (dfp8 == 0) .off else if (dfp8 == 1) .full else if (dfp8 == 2) .no_hc else return error.InvalidEnvironment;
++        p.lmhead_fp8 = try env.read(bool, "TF_QWEN4_LMHEAD_FP8", false);
++        p.group_proj_on = try env.read(bool, "TF_QWEN4_GROUP_PROJ", true);
++        p.gdn_wy_on = try env.read(bool, "TF_QWEN4_GDN_WY", true);
++        const wy_tile = try env.read(u32, "TF_QWEN4_GDN_WY_TILE", 0);
++        if (wy_tile != 0 and wy_tile != 32 and wy_tile != 64) return error.InvalidEnvironment;
++        p.gdn_wy_tile = wy_tile;
++        p.prefill_rows = try env.read(usize, "TF_QWEN4_PREFILL_ROWS", 2048);
++        p.storage = .{ .driver = &p.driver, .context = &p.context, .stream = stream, .qmmf_bf16 = p.qmmf_on };
+         return p;
+     }
+     pub fn defaultContext(a: std.mem.Allocator, io: std.Io, dir: []const u8, c: *const F.Config) usize {
+@@ -43,13 +61,23 @@ const P = struct {
+         const pool = try @import("cuda_family_memory.zig").pool(arena.allocator(), io, &p.context, &why) orelse return error.Qwen4MemoryBudget;
+         return pool.room(C.usage(false).device);
+     }
++    pub fn prefillRows(p: *const Self, cap: usize) usize {
++        return @min(cap, p.prefill_rows);
++    }
++    pub fn qmmfOptions(p: *const Self) F.dense_fp8.Options {
++        return .{ .bf16 = p.qmmf_on, .dense_fp8 = p.dense_fp8, .lmhead_fp8 = p.lmhead_fp8 };
++    }
+     const Loader = struct {
+-        pub fn load(_: @This(), a: std.mem.Allocator, b: *B, c: *const F.Config, problem: *F.Problem) !G {
+-            return G.load(a, b, c, problem, .{ .projection = C.kernels.qwen4_projection, .hc_scalar = C.kernels.qwen4_hc, .hc = C.kernels.flashnext_hc, .gdn = C.kernels.qwen4_gdn, .attention = C.kernels.flashnext_attn, .batch = C.kernels.flashnext_batch, .ple = C.kernels.qwen4_ple }, .hf);
++        qmmf_on: bool,
++        group_proj_on: bool,
++        gdn_wy_on: bool,
++        gdn_wy_tile: u32,
++        pub fn load(l: @This(), a: std.mem.Allocator, b: *B, c: *const F.Config, problem: *F.Problem) !G {
++            return G.loadWithOptions(a, b, c, problem, .{ .projection = C.kernels.qwen4_projection, .hc_scalar = C.kernels.qwen4_hc, .hc = C.kernels.flashnext_hc, .gdn = C.kernels.qwen4_gdn, .attention = C.kernels.flashnext_attn, .batch = C.kernels.flashnext_batch, .ple = C.kernels.qwen4_ple }, .hf, l.qmmf_on, l.group_proj_on, l.gdn_wy_on, l.gdn_wy_tile);
+         }
+     };
+-    pub fn loader(_: *Self) Loader {
+-        return .{};
++    pub fn loader(p: *Self) Loader {
++        return .{ .qmmf_on = p.qmmf_on, .group_proj_on = p.group_proj_on, .gdn_wy_on = p.gdn_wy_on, .gdn_wy_tile = p.gdn_wy_tile };
+     }
+     pub fn drawer(p: *Self, _: std.mem.Allocator, vocab: usize, rows: usize, streams: usize) !Drawer {
+         return Drawer.load(&p.storage, vocab, rows, streams, C.kernels.sample, C.kernels.torch_argmax);
+diff --git a/zig/src/platform/environment.zig b/zig/src/platform/environment.zig
+index 504012ed6..287ab04bd 100644
+--- a/zig/src/platform/environment.zig
++++ b/zig/src/platform/environment.zig
+@@ -154,6 +154,13 @@ const stock_rules = [_]Rule{
+     .{ .name = "TF_DRAMA_PREFILL_ROWS", .scope = .drama3, .kind = .u32, .trim = " ", .forms = "whole prompt rows a chunk, 1 through 1024 (checked when a Drama 3 checkpoint opens)" },
+     .{ .name = "TF_DRAMA_REFERENCE_CACHE", .scope = .drama3, .kind = .u32, .trim = " ", .forms = "kept reference states, 0 (off) through 16 (checked when a Drama 3 checkpoint opens)" },
+     .{ .name = "TF_QWEN4_PROFILE", .scope = .metal, .kind = .u64, .forms = "a whole decode-token count (default 0, off; 1 reports every 64 tokens)" },
++    .{ .name = "TF_QWEN4_QMMF", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (default 1; 1 packs BF16 dense projections into qmmf Tensor Core tiles)" },
++    .{ .name = "TF_QWEN4_DENSE_FP8", .scope = .cuda, .kind = .u32, .max = 2, .forms = "0, 1, or 2 (default 1; 0 keeps BF16 dense, 1 quantizes eligible dense to .fp8g, 2 keeps HC BF16)" },
++    .{ .name = "TF_QWEN4_LMHEAD_FP8", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (default 0; 1 also quantizes lm_head to .fp8g when TF_QWEN4_DENSE_FP8 is active)" },
++    .{ .name = "TF_QWEN4_GROUP_PROJ", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (default 1; 1 groups same-input decode projections via qmmf_group)" },
++    .{ .name = "TF_QWEN4_PREFILL_ROWS", .scope = .cuda, .kind = .u32, .min = 16, .max = 4096, .forms = "prompt prefill chunk rows, 16 through 4096 (default 2048)" },
++    .{ .name = "TF_QWEN4_GDN_WY", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (default 1; 1 dispatches Chunk-WY GDN prefill kernel on prompt chunks)" },
++    .{ .name = "TF_QWEN4_GDN_WY_TILE", .scope = .cuda, .kind = .u32, .only = &.{ 0, 32, 64 }, .forms = "0, 32, or 64 (default 0: auto BT=64 for sms >= 96 and BT=32 for sms < 96)" },
+     .{ .name = "TF_Q27_COPY_ROWS", .scope = .metal, .kind = .u32, .forms = "a whole number from 0 to 4294967295 (0 disables copied rows)" },
+     .{ .name = "TF_Q27_KV_GROW", .scope = .metal, .kind = .u32, .multiple = 16, .blank_default = false, .forms = "0 (off, the default) or a row count that is a multiple of 16, at most 4294967280" },
+     .{ .name = "TF_Q27_DRAFT_SLOTS", .scope = .metal, .kind = .u32, .forms = "a whole number from 0 to 4294967295 (clamped to the current stream bounds)" },
+diff --git a/zig/src/platform/environment_valid_cases.zig b/zig/src/platform/environment_valid_cases.zig
+index 408801fb0..c61e599ee 100644
+--- a/zig/src/platform/environment_valid_cases.zig
++++ b/zig/src/platform/environment_valid_cases.zig
+@@ -489,6 +489,23 @@ pub const valid = [_]Case{
+     .{ .name = "TENSORFOLD_ROWS_SECOND_SIGHT", .raw = "0", .n = 0 },
+     .{ .name = "TENSORFOLD_ROWS_SECOND_SIGHT", .raw = "1", .n = 1 },
+     .{ .name = "TENSORFOLD_ROWS_RAM_CACHE_FLOOR_MIB", .raw = "1024", .n = 1024 },
++    .{ .name = "TF_QWEN4_QMMF", .raw = "0", .n = 0 },
++    .{ .name = "TF_QWEN4_QMMF", .raw = "1", .n = 1 },
++    .{ .name = "TF_QWEN4_DENSE_FP8", .raw = "0", .n = 0 },
++    .{ .name = "TF_QWEN4_DENSE_FP8", .raw = "1", .n = 1 },
++    .{ .name = "TF_QWEN4_DENSE_FP8", .raw = "2", .n = 2 },
++    .{ .name = "TF_QWEN4_LMHEAD_FP8", .raw = "0", .n = 0 },
++    .{ .name = "TF_QWEN4_LMHEAD_FP8", .raw = "1", .n = 1 },
++    .{ .name = "TF_QWEN4_GROUP_PROJ", .raw = "0", .n = 0 },
++    .{ .name = "TF_QWEN4_GROUP_PROJ", .raw = "1", .n = 1 },
++    .{ .name = "TF_QWEN4_PREFILL_ROWS", .raw = "16", .n = 16 },
++    .{ .name = "TF_QWEN4_PREFILL_ROWS", .raw = "2048", .n = 2048 },
++    .{ .name = "TF_QWEN4_PREFILL_ROWS", .raw = "4096", .n = 4096 },
++    .{ .name = "TF_QWEN4_GDN_WY", .raw = "0", .n = 0 },
++    .{ .name = "TF_QWEN4_GDN_WY", .raw = "1", .n = 1 },
++    .{ .name = "TF_QWEN4_GDN_WY_TILE", .raw = "0", .n = 0 },
++    .{ .name = "TF_QWEN4_GDN_WY_TILE", .raw = "32", .n = 32 },
++    .{ .name = "TF_QWEN4_GDN_WY_TILE", .raw = "64", .n = 64 },
+ } ++ @import("environment_inkling2_valid.zig").cases(Case);
+ 
+ /// Flash Next defaults by backend and applegpu_gN generation; registered 0/1 values override every case.
+diff --git a/zig/tests/cuda/contract_qwen4_moe.zig b/zig/tests/cuda/contract_qwen4_moe.zig
+index 547b2c0be..05c0e8a45 100644
+--- a/zig/tests/cuda/contract_qwen4_moe.zig
++++ b/zig/tests/cuda/contract_qwen4_moe.zig
+@@ -41,7 +41,7 @@ const Backend = struct {
+         if (control != .production) args.add(repeat);
+         if (kind == .mix) {
+             try cuda.launch.launch(b.function, .{ .grid = .{ .x = @intCast((shape.n + 127) / 128), .y = @intCast(shape.rows) }, .block = .{ .x = 128 } }, r.s, &args);
+-        } else try cuda.launch.launch(b.function, .{ .grid = .{ .x = @intCast(shape.rows) }, .block = .{ .x = 1 } }, r.s, &args);
++        } else try cuda.launch.launch(b.function, .{ .grid = .{ .x = @intCast(shape.rows) }, .block = .{ .x = 32 } }, r.s, &args);
+         try r.s.synchronize();
+     }
+ };
+diff --git a/zig/tests/cuda/main.zig b/zig/tests/cuda/main.zig
+index cad92a66a..b75f09dea 100644
+--- a/zig/tests/cuda/main.zig
++++ b/zig/tests/cuda/main.zig
+@@ -193,6 +193,9 @@ fn run(gpu: check.Gpu, cmd: []const u8, rest: []const [:0]const u8) !void {
+         if (rest.len != 0) return error.Qwen4DeviceArguments;
+         return @import("qwen4_tests.zig").run(gpu);
+     }
++    if (std.mem.eql(u8, cmd, "qwen4-gdn-wy")) {
++        return @import("qwen4_gdn_wy_test.zig").run(gpu);
++    }
+     if (std.mem.eql(u8, cmd, "sample-adversarial")) return sample_nucleus_tests.adversarial(gpu);
+     if (std.mem.eql(u8, cmd, "sample-bench")) return sample_nucleus_tests.bench(gpu);
+     if (std.mem.eql(u8, cmd, "compile-contract-glue")) return compileContractGlue();
+diff --git a/zig/tests/cuda/qwen4_gdn_wy_test.zig b/zig/tests/cuda/qwen4_gdn_wy_test.zig
+new file mode 100644
+index 000000000..8f568ed9d
+--- /dev/null
++++ b/zig/tests/cuda/qwen4_gdn_wy_test.zig
+@@ -0,0 +1,180 @@
++//! Numerical parity gate: EXP-061a Chunk-WY (BT=64 and BT=32) vs qwen4_gdn_chain (rel_L2 <= 1e-3).
++const std = @import("std");
++const C = @import("cuda");
++const F = @import("qwen4").family;
++const check = @import("check.zig");
++
++fn f32ToBf16(x: f32) u16 {
++    const u: u32 = @bitCast(x);
++    const lsb = (u >> 16) & 1;
++    return @truncate((u + 0x7fff + lsb) >> 16);
++}
++
++fn bf16ToF32(b: u16) f32 {
++    return @bitCast(@as(u32, b) << 16);
++}
++
++fn relL2(want: []const f32, got: []const f32) f64 {
++    var num: f64 = 0;
++    var den: f64 = 0;
++    for (want, got) |w, g| {
++        const d = @as(f64, w) - @as(f64, g);
++        num += d * d;
++        den += @as(f64, w) * @as(f64, w);
++    }
++    return if (den == 0) @sqrt(num) else @sqrt(num / den);
++}
++
++pub fn run(gpu: check.Gpu) !void {
++    if (!C.kernels.available) return error.BuiltWithoutKernels;
++    var stream = try C.Stream.init(gpu.d, true);
++    defer stream.deinit();
++    const a = gpu.gpa;
++    var gdn = try F.cuda_gdn.Kernels(C).load(gpu.d, C.kernels.qwen4_gdn);
++    defer gdn.module.unload();
++    var wy = try F.cuda_gdn_wy.Kernels(C).load(gpu.d, 188);
++    defer wy.module.unload();
++
++    const nk: usize = 16;
++    const nv: usize = 32;
++    const dk: usize = 128;
++    const dv: usize = 128;
++    const c_ch = 2 * nk * dk + nv * dv;
++    const pw = c_ch + nv * dv + 2 * nv;
++
++    var prng = std.Random.DefaultPrng.init(0x61a061a);
++    const rng = prng.random();
++
++    var any_fail = false;
++    for ([_]usize{ 64, 97, 256 }) |rows| {
++        const p_host = try a.alloc(u16, rows * pw);
++        defer a.free(p_host);
++        for (p_host) |*v| v.* = f32ToBf16((rng.float(f32) * 2.0 - 1.0) * 0.25);
++
++        const cs_host = try a.alloc(u16, 3 * c_ch);
++        defer a.free(cs_host);
++        for (cs_host) |*v| v.* = f32ToBf16((rng.float(f32) * 2.0 - 1.0) * 0.25);
++
++        const cw_host = try a.alloc(f32, c_ch * 4);
++        defer a.free(cw_host);
++        for (cw_host) |*v| v.* = (rng.float(f32) * 2.0 - 1.0) * 0.5;
++
++        const st_in_host = try a.alloc(f32, nv * dv * dk);
++        defer a.free(st_in_host);
++        for (st_in_host) |*v| v.* = (rng.float(f32) * 2.0 - 1.0) * 0.05;
++
++        const alog_host = try a.alloc(f32, nv);
++        defer a.free(alog_host);
++        for (alog_host) |*v| v.* = -0.5 - rng.float(f32) * 1.5;
++
++        const dt_host = try a.alloc(f32, nv);
++        defer a.free(dt_host);
++        for (dt_host) |*v| v.* = (rng.float(f32) * 2.0 - 1.0) * 0.3;
++
++        const nw_host = try a.alloc(f32, dv);
++        defer a.free(nw_host);
++        for (nw_host) |*v| v.* = 0.8 + rng.float(f32) * 0.4;
++
++        var d_p = try C.DeviceBuffer.fromHost(gpu.d, std.mem.sliceAsBytes(p_host));
++        defer d_p.free();
++        var d_cs = try C.DeviceBuffer.fromHost(gpu.d, std.mem.sliceAsBytes(cs_host));
++        defer d_cs.free();
++        var d_cw = try C.DeviceBuffer.fromHost(gpu.d, std.mem.sliceAsBytes(cw_host));
++        defer d_cw.free();
++        var d_st = try C.DeviceBuffer.fromHost(gpu.d, std.mem.sliceAsBytes(st_in_host));
++        defer d_st.free();
++        var d_alog = try C.DeviceBuffer.fromHost(gpu.d, std.mem.sliceAsBytes(alog_host));
++        defer d_alog.free();
++        var d_dt = try C.DeviceBuffer.fromHost(gpu.d, std.mem.sliceAsBytes(dt_host));
++        defer d_dt.free();
++        var d_nw = try C.DeviceBuffer.fromHost(gpu.d, std.mem.sliceAsBytes(nw_host));
++        defer d_nw.free();
++
++        const out_n = rows * nv * dv;
++        const xs_n = rows * nv * 4;
++        const st_n = nv * dv * dk;
++
++        var d_out_ref = try C.DeviceBuffer.alloc(gpu.d, out_n * 2);
++        defer d_out_ref.free();
++        var d_xs_ref = try C.DeviceBuffer.alloc(gpu.d, xs_n * 4);
++        defer d_xs_ref.free();
++        var d_st_ref = try C.DeviceBuffer.alloc(gpu.d, st_n * 4);
++        defer d_st_ref.free();
++
++        const params: F.cuda_gdn.Params = .{
++            .rows = rows,
++            .keys = nk,
++            .values = nv,
++            .eps = 1e-6,
++            .gate = .silu,
++            .weight_flags = 3,
++            .save_snapshots = false,
++        };
++        const ranges_ref = [10]@import("core").weight_only.Range{
++            .{ .address = d_p.ptr, .len = d_p.len },
++            .{ .address = d_cs.ptr, .len = d_cs.len },
++            .{ .address = d_cw.ptr, .len = d_cw.len },
++            .{ .address = d_st.ptr, .len = d_st.len },
++            .{ .address = d_alog.ptr, .len = d_alog.len },
++            .{ .address = d_dt.ptr, .len = d_dt.len },
++            .{ .address = d_nw.ptr, .len = d_nw.len },
++            .{ .address = d_out_ref.ptr, .len = d_out_ref.len },
++            .{ .address = d_xs_ref.ptr, .len = d_xs_ref.len },
++            .{ .address = d_st_ref.ptr, .len = d_st_ref.len },
++        };
++        try gdn.testEncode(stream, params, ranges_ref, .production, 0);
++        try stream.synchronize();
++
++        const ref_out_u16 = try a.alloc(u16, out_n);
++        defer a.free(ref_out_u16);
++        try d_out_ref.download(0, std.mem.sliceAsBytes(ref_out_u16));
++        const ref_out = try a.alloc(f32, out_n);
++        defer a.free(ref_out);
++        for (ref_out_u16, ref_out) |b, *f| f.* = bf16ToF32(b);
++        const ref_st = try a.alloc(f32, st_n);
++        defer a.free(ref_st);
++        try d_st_ref.download(0, std.mem.sliceAsBytes(ref_st));
++
++        const work_bytes = try F.cuda_gdn_wy.Kernels(C).scratchBytes(rows, nk, nv);
++        var d_work = try C.DeviceBuffer.alloc(gpu.d, work_bytes + 256);
++        defer d_work.free();
++        const work_addr = std.mem.alignForward(u64, d_work.ptr, 256);
++
++        for ([_]bool{ true, false }) |use_bt64| {
++            var d_out_wy = try C.DeviceBuffer.alloc(gpu.d, out_n * 2);
++            defer d_out_wy.free();
++            var d_xs_wy = try C.DeviceBuffer.alloc(gpu.d, xs_n * 4);
++            defer d_xs_wy.free();
++            var d_st_wy = try C.DeviceBuffer.alloc(gpu.d, st_n * 4);
++            defer d_st_wy.free();
++            const ranges_wy = [10]@import("core").weight_only.Range{
++                ranges_ref[0], ranges_ref[1], ranges_ref[2], ranges_ref[3],
++                ranges_ref[4], ranges_ref[5], ranges_ref[6],
++                .{ .address = d_out_wy.ptr, .len = d_out_wy.len },
++                .{ .address = d_xs_wy.ptr, .len = d_xs_wy.len },
++                .{ .address = d_st_wy.ptr, .len = d_st_wy.len },
++            };
++            try wy.encodeTile(stream, params, ranges_wy, work_addr, work_bytes, use_bt64);
++            try stream.synchronize();
++
++            const wy_out_u16 = try a.alloc(u16, out_n);
++            defer a.free(wy_out_u16);
++            try d_out_wy.download(0, std.mem.sliceAsBytes(wy_out_u16));
++            const wy_out = try a.alloc(f32, out_n);
++            defer a.free(wy_out);
++            for (wy_out_u16, wy_out) |b, *f| f.* = bf16ToF32(b);
++            const wy_st = try a.alloc(f32, st_n);
++            defer a.free(wy_st);
++            try d_st_wy.download(0, std.mem.sliceAsBytes(wy_st));
++
++            const e_out = relL2(ref_out, wy_out);
++            const e_st = relL2(ref_st, wy_st);
++            std.debug.print("GDN_WY rows={d} bt={d}: out_rel_L2={d:.6} state_rel_L2={d:.6}\n", .{
++                rows, @as(u32, if (use_bt64) 64 else 32), e_out, e_st,
++            });
++            if (e_out > 1e-3 or e_st > 1e-3) any_fail = true;
++        }
++    }
++    if (any_fail) return error.GdnWyParityFailed;
++    std.debug.print("QWEN4_GDN_WY_PARITY PASS\n", .{});
++}
+diff --git a/zig/tests/qwen4/hc_ops_launch_test.zig b/zig/tests/qwen4/hc_ops_launch_test.zig
+index 48646b713..736b02561 100644
+--- a/zig/tests/qwen4/hc_ops_launch_test.zig
++++ b/zig/tests/qwen4/hc_ops_launch_test.zig
+@@ -102,7 +102,7 @@ test "Qwen4 HC ops: real CUDA ABI for sums norm mix and dense activation" {
+         }
+         const before = Trace.calls;
+         var wrong = p;
+-        wrong.rows = 129;
++        wrong.rows = 4097;
+         try T.expectError(error.Qwen4HcShape, k.encode(s, op, wrong, views[0..count]));
+         const output: usize = if (op == .sum) 1 else if (op == .norm) 3 else 2;
+         const saved = views[output];
+-- 
+2.43.0
+

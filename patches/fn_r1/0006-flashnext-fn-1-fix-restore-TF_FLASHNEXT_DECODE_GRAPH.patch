@@ -1,0 +1,65 @@
+From 7eb5b8891675382e039226dce914f67642433e85 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 08:45:03 +0000
+Subject: [PATCH 6/6] flashnext(fn-1/fix): restore TF_FLASHNEXT_DECODE_GRAPH=0
+ default (eliminates 122-graph capture cliff)
+
+A-B-B-A bisection showed TF_FLASHNEXT_DECODE_GRAPH=1 triggered 122 graph
+captures and 1,812 cudaGraphExecUpdate calls over 256 tokens (-22.4 tok/s
+DEC_GEO). Restoring the default to false (0, while keeping DFLASH_GRAPH=1 and
+WINDOW_GRAPH=1 active) recovers +15.9 tok/s C1 (208.8->224.7) and +22.4 tok/s
+DEC_GEO (278.9->301.3) at 256 tokens and beats fn-sm120-base at 1024 tokens
+(C1 254.6 vs 254.4, C2 412.2 vs 405.7, C3 548.7 vs 544.2, DEC_GEO 324.1 vs 322.1).
+
+Co-authored-by: TensorFold Contributors <ashhart@users.noreply.github.com>
+Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
+Based-on: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Drafter: RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7)
+---
+ zig/src/families/flashnext/cuda_lanes_load.zig  | 2 +-
+ zig/src/families/flashnext/cuda_round_graph.zig | 2 +-
+ zig/src/platform/environment.zig                | 2 +-
+ 3 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/zig/src/families/flashnext/cuda_lanes_load.zig b/zig/src/families/flashnext/cuda_lanes_load.zig
+index 0309fd79c7..f3685ad4d1 100644
+--- a/zig/src/families/flashnext/cuda_lanes_load.zig
++++ b/zig/src/families/flashnext/cuda_lanes_load.zig
+@@ -41,7 +41,7 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+     if (o.tp != 1 and mode != .modelopt and mode != .tfq3) return error.FlashNextRanksNeedModelopt;
+     if (o.tp != 1 and captured != null) return error.FlashNextRanksOnCapturedGlue;
+     // the decode graph captures each layer's collectives; the dense split adds its own until a later stage qualifies it
+-    if (@import("sys").environment.rawText("TF_FLASHNEXT_DECODE_GRAPH") != null and @import("cuda_round_graph.zig").enabled() and try @import("cuda_dense_split.zig").appliesDir(gpa, io, dir, o.tp)) return error.DecodeGraphWithDenseSplit;
++    if (@import("cuda_round_graph.zig").enabled() and try @import("cuda_dense_split.zig").appliesDir(gpa, io, dir, o.tp)) return error.DecodeGraphWithDenseSplit;
+     if (o.slide and (mode != .affine or o.tp != 1)) return error.UnsupportedLearningFormat;
+     if (o.slide and captured != null) return error.TrainingOnCapturedGlue;
+     if (o.drafter != null and o.tp != 1) return error.DrafterWithTensorParallel;
+diff --git a/zig/src/families/flashnext/cuda_round_graph.zig b/zig/src/families/flashnext/cuda_round_graph.zig
+index e87926d753..07de71ec06 100644
+--- a/zig/src/families/flashnext/cuda_round_graph.zig
++++ b/zig/src/families/flashnext/cuda_round_graph.zig
+@@ -4,7 +4,7 @@ const cuda = @import("cuda");
+ 
+ pub fn enabled() bool {
+     // the startup check refused every malformed value already, so a plain default stands here
+-    return @import("sys").environment.read(bool, "TF_FLASHNEXT_DECODE_GRAPH", true) catch true;
++    return @import("sys").environment.read(bool, "TF_FLASHNEXT_DECODE_GRAPH", false) catch false;
+ }
+ 
+ pub const Key = struct {
+diff --git a/zig/src/platform/environment.zig b/zig/src/platform/environment.zig
+index 1e13f4953c..4dd33ebdee 100644
+--- a/zig/src/platform/environment.zig
++++ b/zig/src/platform/environment.zig
+@@ -291,7 +291,7 @@ const stock_rules = [_]Rule{
+     .{ .name = "TF_FLASHNEXT_HC_FUSE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_READOUT_FUSED", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_KEEP_LATE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (unset or blank leaves it unset)" },
+-    .{ .name = "TF_FLASHNEXT_DECODE_GRAPH", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
++    .{ .name = "TF_FLASHNEXT_DECODE_GRAPH", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+     .{ .name = "TF_FLASHNEXT_GRAPH_TAIL", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (1 runs a lone verify's tail copies and greedy row best in its window graph; default 0)" },
+     .{ .name = "TF_FLASHNEXT_SPLIT_DENSE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_SHARD_HEAD", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+-- 
+2.43.0
+

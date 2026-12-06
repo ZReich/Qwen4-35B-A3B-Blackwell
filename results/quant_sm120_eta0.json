@@ -1,0 +1,105 @@
+{
+  "milestone": "MQ3A",
+  "chip": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition (sm_120)",
+  "engine": "TensorFold (qwen4-blackwell-quant + M3-R1)",
+  "checkpoint_id": "Qwen/Qwen4-35B-A3B-FP8",
+  "logit_source": "native_full_vocab_248320",
+  "prompt_count": 468,
+  "arms": {
+    "det_b1": {
+      "deterministic_splitk": 1,
+      "parallel": 1
+    },
+    "prod_b1_vs_det": {
+      "deterministic_splitk": 0,
+      "parallel": 1,
+      "count": 468,
+      "kld_mean": 0.0,
+      "kld_max": 0.0,
+      "same_top_token_pct": 100.0,
+      "thin_margin_count": 87,
+      "thin_margin_stt_pct": 100.0,
+      "mcnemar": {
+        "n_10_degraded": 0,
+        "n_01_improved": 0,
+        "n_cc": 297,
+        "n_ww": 171,
+        "exact_p": 1.0
+      }
+    },
+    "prod_b4_vs_prod_b1": {
+      "deterministic_splitk": 0,
+      "parallel": 4,
+      "count": 468,
+      "kld_mean": 0.0,
+      "kld_max": 0.0,
+      "same_top_token_pct": 100.0,
+      "thin_margin_count": 87,
+      "thin_margin_stt_pct": 100.0,
+      "mcnemar": {
+        "n_10_degraded": 0,
+        "n_01_improved": 0,
+        "n_cc": 297,
+        "n_ww": 171,
+        "exact_p": 1.0
+      }
+    },
+    "prod_b8_vs_prod_b1": {
+      "deterministic_splitk": 0,
+      "parallel": 8,
+      "count": 468,
+      "kld_mean": 0.0,
+      "kld_max": 0.0,
+      "same_top_token_pct": 100.0,
+      "thin_margin_count": 87,
+      "thin_margin_stt_pct": 100.0,
+      "mcnemar": {
+        "n_10_degraded": 0,
+        "n_01_improved": 0,
+        "n_cc": 297,
+        "n_ww": 171,
+        "exact_p": 1.0
+      }
+    },
+    "prod_b8_vs_det_b1": {
+      "deterministic_splitk": 0,
+      "parallel": 8,
+      "count": 468,
+      "kld_mean": 0.0,
+      "kld_max": 0.0,
+      "same_top_token_pct": 100.0,
+      "thin_margin_count": 87,
+      "thin_margin_stt_pct": 100.0,
+      "mcnemar": {
+        "n_10_degraded": 0,
+        "n_01_improved": 0,
+        "n_cc": 297,
+        "n_ww": 171,
+        "exact_p": 1.0
+      }
+    }
+  },
+  "eta_0_selected": 0.0,
+  "same_top_token_noise_pct": 100.0,
+  "graph_toggle_pending_mq3b": true,
+  "http_logprobs_parity": {
+    "prompt_tag": "EVAL_ITEMS[0]",
+    "qmmf": 0,
+    "http_token": "\n",
+    "probe_top1_id": 198,
+    "probe_top1_logprob": -0.506178,
+    "http_top1_logprob": -0.506178,
+    "top20_sorted_logprob_max_abs_diff": 0.0,
+    "top20_count": 20
+  },
+  "iter2_sanity_check": {
+    "commit": "d628cebd2",
+    "qmmf": 0,
+    "prompt_count": 4,
+    "det_b1_sha256": "0dac3a59ef8c682db791722746472dc2d47e97e241e789d62a1afd1294b7733d",
+    "prod_b1_sha256": "0dac3a59ef8c682db791722746472dc2d47e97e241e789d62a1afd1294b7733d",
+    "bit_identical": true,
+    "http_top1_logprob": -0.506178,
+    "reused_eta_0": 0.0
+  }
+}

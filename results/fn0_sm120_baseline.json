@@ -1,0 +1,244 @@
+{
+  "milestone": "FN-0",
+  "track": "Track A (flashnext + DFlash2 on sm_120)",
+  "timestamp_utc": "2026-12-06T04:36:00Z",
+  "hardware": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition (sm_120, 188 SMs, 95.59 GiB GDDR7, 300.00 W power cap, TP=1 GPU 0)",
+  "branch": "qwen4-flashnext-m3",
+  "git_head": "fffd1b7f4a85c6bd2778b5ba02f8ee3f3718283d",
+  "base_commit": "3d0b1b5043a04b595c9ec5241af0f731054613df",
+  "docker_image": "tensorfold-qwen4:fn-sm120-base",
+  "docker_image_id": "sha256:a57182bfa2526d388672681bed409e8d4e134ce974e67fec9083edbb5f3b7803",
+  "build_flags": "-Dsm=120 -Dnative-fp-decode=true -Doptimize=fast",
+  "launch_config_general": "--context 262144 --parallel 4 --max-tokens 32768 --kv-cache fp8 --drafter /models/draft --prompt-cache-gib 8 -e TENSORFOLD_MEMORY_RESERVE_GIB=4 -e TF_FLASHNEXT_PLE_IO=pread -e TF_FLASHNEXT_WARM_AHEAD=1",
+  "launch_config_1m": "--context 1048576 --parallel 2 --max-tokens 32768 --kv-cache fp8 --drafter /models/draft --prompt-cache-gib 8 -e TENSORFOLD_MEMORY_RESERVE_GIB=4 -e TF_FLASHNEXT_PLE_IO=pread -e TF_FLASHNEXT_WARM_AHEAD=1",
+  "attribution": {
+    "tensorfold": "ashhart/TensorFold (Apache-2.0; pre-0.6.0 code MIT), pinned commit 3d0b1b5043a04b595c9ec5241af0f731054613df",
+    "flashnext_qwen4_recipe": "devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (Apache-2.0, adapted from MiaAI-Lab DGX Spark TensorFold recipes and z-lab/dflash MIT), patches/0001..0011",
+    "dflash2_drafter": "RadixArk/Qwen4-35B-A3B-Dflash2 unmodified 5-layer causal block-diffusion drafter weights at pinned revision cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7 (model.safetensors sha256: 50dd263ecee4e8e8ec26c1a7c3d3b9630450305483c35cad2f4b60cb7ad3dc9d)"
+  },
+  "dflash2_default": {
+    "label": "FN0_DFLASH2",
+    "C1": 226.11,
+    "C2": 382.89,
+    "C3": 516.31,
+    "S1": 209.85,
+    "S2": 274.79,
+    "DEC_GEO": 303.56,
+    "C1_SHA": "efed6c0bdc46",
+    "C1_ALL_SHAS": [
+      "efed6c0bdc46",
+      "efed6c0bdc46",
+      "efed6c0bdc46"
+    ],
+    "PREFILL": {
+      "16384": {
+        "tok_s": 12571.04,
+        "prompt_tokens": 16447,
+        "runs_tok_s": [
+          12571.31,
+          12571.04,
+          12566.66
+        ]
+      },
+      "32768": {
+        "tok_s": 12588.39,
+        "prompt_tokens": 32827,
+        "runs_tok_s": [
+          12613.39,
+          12588.39,
+          12550.3
+        ]
+      },
+      "65536": {
+        "tok_s": 12137.06,
+        "prompt_tokens": 65601,
+        "runs_tok_s": [
+          12199.64,
+          12137.06,
+          12069.83
+        ]
+      },
+      "131072": {
+        "tok_s": 11368.52,
+        "prompt_tokens": 131136,
+        "runs_tok_s": [
+          11437.94,
+          11368.52,
+          11273.12
+        ]
+      }
+    }
+  },
+  "plain_nodraft": {
+    "label": "FN0_PLAIN",
+    "C1": 121.83,
+    "C2": 231.24,
+    "C3": 329.0,
+    "S1": 121.34,
+    "S2": 228.14,
+    "DEC_GEO": 191.36,
+    "C1_SHA": "efed6c0bdc46",
+    "PF32k": 12154.66
+  },
+  "dflash2_speedup_vs_plain": {
+    "C1": 1.86,
+    "C2": 1.66,
+    "C3": 1.57,
+    "S1": 1.73,
+    "S2": 1.2,
+    "DEC_GEO": 1.59
+  },
+  "agentic_copy": {
+    "label": "FN0_DFLASH2",
+    "geo_all": 317.0,
+    "geo_raw": 391.7,
+    "geo_json": 256.5,
+    "agg_tps": 291.8,
+    "total_ct": 2410,
+    "total_dt": 8.26,
+    "cats": {
+      "code_refactor": 714.5,
+      "edit_file_json": 323.7,
+      "write_file_json": 203.3,
+      "diff_patch": 214.8
+    },
+    "tasks": {
+      "code_refactor_py": {
+        "cat": "code_refactor",
+        "pt": 612,
+        "ct": 260,
+        "cached": 15,
+        "dt": 0.335,
+        "tps": 780.3,
+        "sha": "93850308dd0f",
+        "clen": 917,
+        "esc_nl": 0,
+        "esc_qt": 0
+      },
+      "code_refactor_zig": {
+        "cat": "code_refactor",
+        "pt": 629,
+        "ct": 304,
+        "cached": 15,
+        "dt": 0.465,
+        "tps": 654.2,
+        "sha": "cc66e280dd63",
+        "clen": 909,
+        "esc_nl": 0,
+        "esc_qt": 0
+      },
+      "edit_file_json_py": {
+        "cat": "edit_file_json",
+        "pt": 644,
+        "ct": 522,
+        "cached": 15,
+        "dt": 1.689,
+        "tps": 309.2,
+        "sha": "05b203e99e10",
+        "clen": 1764,
+        "esc_nl": 38,
+        "esc_qt": 76
+      },
+      "edit_file_json_zig": {
+        "cat": "edit_file_json",
+        "pt": 649,
+        "ct": 333,
+        "cached": 15,
+        "dt": 0.984,
+        "tps": 338.8,
+        "sha": "6090ba901c1d",
+        "clen": 929,
+        "esc_nl": 19,
+        "esc_qt": 0
+      },
+      "write_file_json_py": {
+        "cat": "write_file_json",
+        "pt": 630,
+        "ct": 303,
+        "cached": 15,
+        "dt": 1.577,
+        "tps": 192.1,
+        "sha": "9d84c74a6683",
+        "clen": 1067,
+        "esc_nl": 27,
+        "esc_qt": 46
+      },
+      "write_file_json_zig": {
+        "cat": "write_file_json",
+        "pt": 636,
+        "ct": 303,
+        "cached": 15,
+        "dt": 1.41,
+        "tps": 215.2,
+        "sha": "2ad7b12ad469",
+        "clen": 913,
+        "esc_nl": 28,
+        "esc_qt": 2
+      },
+      "diff_patch_py": {
+        "cat": "diff_patch",
+        "pt": 619,
+        "ct": 188,
+        "cached": 15,
+        "dt": 0.934,
+        "tps": 202.7,
+        "sha": "d045addbba73",
+        "clen": 640,
+        "esc_nl": 0,
+        "esc_qt": 0
+      },
+      "diff_patch_zig": {
+        "cat": "diff_patch",
+        "pt": 618,
+        "ct": 197,
+        "cached": 15,
+        "dt": 0.866,
+        "tps": 227.6,
+        "sha": "bffa1244a080",
+        "clen": 537,
+        "esc_nl": 0,
+        "esc_qt": 0
+      }
+    }
+  },
+  "vram_and_power": {
+    "health_256k_p4_active_bytes": 40300011400,
+    "health_1m_p2_active_bytes": 40501321608,
+    "health_1m_p2_post_peak_bytes": 51955170504,
+    "nvml_climb_and_quality": {
+      "samples": 233,
+      "power_avg_w": 243.84,
+      "power_max_w": 303.33,
+      "power_limit_w": 300.0,
+      "vram_max_mib": 48258,
+      "vram_max_gib": 47.13,
+      "temp_max_c": 88
+    },
+    "nvml_exact_and_1m_needle": {
+      "samples": 135,
+      "power_avg_w": 161.57,
+      "power_max_w": 302.09,
+      "power_limit_w": 300.0,
+      "vram_max_mib": 46794,
+      "vram_max_gib": 45.7,
+      "temp_max_c": 81
+    }
+  },
+  "comparison_vs_legacy_m3_r2": {
+    "m3_r2_C1": 82.45,
+    "fn0_C1": 226.11,
+    "C1_ratio": 2.74,
+    "m3_r2_C3": 181.52,
+    "fn0_C3": 516.31,
+    "C3_ratio": 2.84,
+    "m3_r2_DEC_GEO": 120.34,
+    "fn0_DEC_GEO": 303.56,
+    "DEC_GEO_ratio": 2.52,
+    "m3_r2_PF32k": 2443.41,
+    "fn0_PF32k": 12588.39,
+    "PF32k_ratio": 5.15,
+    "m3_r2_Agentic_GEO": 135.55,
+    "fn0_Agentic_GEO": 317.0,
+    "Agentic_ratio": 2.34
+  }
+}

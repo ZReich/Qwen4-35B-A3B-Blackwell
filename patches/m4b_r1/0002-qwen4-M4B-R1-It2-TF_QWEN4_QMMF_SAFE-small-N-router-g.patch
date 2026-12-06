@@ -1,0 +1,332 @@
+From a801362be381c217475eee767bf5d37878547e5a Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 23:01:38 +0000
+Subject: [PATCH 2/2] qwen4: M4B-R1-It2 TF_QWEN4_QMMF_SAFE small-N/router
+ guard, PIN_SK1 toggle & pre-Hopper part fix
+
+---
+ docs/environment-names.md                    |  2 +
+ docs/environment.md                          |  2 +
+ zig/src/families/qwen4/cuda_gpu.zig          |  6 +--
+ zig/src/families/qwen4/cuda_qmmf.zig         | 39 +++++++++++++-------
+ zig/src/families/qwen4/cuda_storage.zig      |  5 ++-
+ zig/src/families/qwen4/dense_fp8.zig         | 22 ++++++++++-
+ zig/src/families/qwen4/device_weights.zig    |  4 +-
+ zig/src/native/qwen4_cuda.zig                | 11 ++++--
+ zig/src/platform/environment.zig             |  2 +
+ zig/src/platform/environment_valid_cases.zig |  4 ++
+ 10 files changed, 74 insertions(+), 23 deletions(-)
+
+diff --git a/docs/environment-names.md b/docs/environment-names.md
+index 1dc3f0d49..f8294b41f 100644
+--- a/docs/environment-names.md
++++ b/docs/environment-names.md
+@@ -778,6 +778,8 @@ reports the setting's own value, does not count as logging.
+ | `TF_QWEN4_PREFILL_ROWS` | release, tool, test | other |
+ | `TF_QWEN4_PROFILE` | release, tool | logs |
+ | `TF_QWEN4_QMMF` | release, tool, test | other |
++| `TF_QWEN4_QMMF_PIN_SK1` | release, tool, test | other |
++| `TF_QWEN4_QMMF_SAFE` | release, tool, test | other |
+ | `TF_QWEN_BYTEHINGE_EMBED` | release, tool, test | other |
+ | `TF_QWEN_DECODE_W2` | release, tool, test | other |
+ | `TF_QWEN_DRAFT_FULL_HEAD` | release, tool, test | other |
+diff --git a/docs/environment.md b/docs/environment.md
+index f76858fb8..44fcb1994 100644
+--- a/docs/environment.md
++++ b/docs/environment.md
+@@ -45,6 +45,8 @@ Diagnostics quote and escape the supplied text so it cannot create another termi
+ | `TF_DRM_CARD` | A device path without control characters to a DRM card, or empty for `/dev/dri/card0`; read only while the carveout is on and its source is `drm` |
+ | `TF_QWEN4_PROFILE` | Whole u64 decode-token count; default `0` (off). Native Metal Qwen4 logs each layer part's GPU and host-encode time per decode token every N tokens; `1` means every 64. Diagnostic: it waits at each part, so tokens run slower, but the same kernels run in the same order |
+ | `TF_QWEN4_QMMF` | Qwen4 on CUDA: `0` or `1`; default `1`. Packs BF16 dense projections into `qmmf` Tensor Core tiles |
++| `TF_QWEN4_QMMF_SAFE` | Qwen4 on CUDA: `0` or `1`; default `1`. Keeps small-N (`n < 64`) and `.mlp.gate` weights on exact FP32-accumulated `weight_only` instead of BF16 `qmmf` |
++| `TF_QWEN4_QMMF_PIN_SK1` | Qwen4 on CUDA: `0` or `1`; default `0`. Pins `splitK = 1` on `qmmf` projections with `n <= 256` |
+ | `TF_QWEN4_DENSE_FP8` | Qwen4 on CUDA: `0`, `1`, or `2`; default `1`. Online block-128 `.fp8g` dense quant (`0` off, `1` all eligible, `2` keeps HC BF16) |
+ | `TF_QWEN4_LMHEAD_FP8` | Qwen4 on CUDA: `0` or `1`; default `0`. Quantizes `lm_head` to `.fp8g` when `TF_QWEN4_DENSE_FP8` is active |
+ | `TF_QWEN4_GROUP_PROJ` | Qwen4 on CUDA: `0` or `1`; default `1`. Groups compatible same-input decode projections via `qmmf_group` |
+diff --git a/zig/src/families/qwen4/cuda_gpu.zig b/zig/src/families/qwen4/cuda_gpu.zig
+index 88b4dd212..d3c72fc5e 100644
+--- a/zig/src/families/qwen4/cuda_gpu.zig
++++ b/zig/src/families/qwen4/cuda_gpu.zig
+@@ -43,16 +43,16 @@ pub fn Gpu(comptime C: type) type {
+         rope: ?C.DeviceBuffer = null,
+         trace: ?@import("node_trace.zig").Sink(B) = null,
+         pub fn load(a: std.mem.Allocator, b: *B, c: *const cfg.Config, p: *cfg.Problem, images: Images, rounding: core.hc_pointwise.Rounding) !Self {
+-            return loadWithOptions(a, b, c, p, images, rounding, true, true, true, 0);
++            return loadWithOptions(a, b, c, p, images, rounding, true, false, true, true, 0);
+         }
+-        pub fn loadWithOptions(a: std.mem.Allocator, b: *B, c: *const cfg.Config, p: *cfg.Problem, images: Images, rounding: core.hc_pointwise.Rounding, qmmf_on: bool, group_proj_on: bool, gdn_wy_on: bool, gdn_wy_tile: u32) !Self {
++        pub fn loadWithOptions(a: std.mem.Allocator, b: *B, c: *const cfg.Config, p: *cfg.Problem, images: Images, rounding: core.hc_pointwise.Rounding, qmmf_on: bool, qmmf_pin_sk1: bool, group_proj_on: bool, gdn_wy_on: bool, gdn_wy_tile: u32) !Self {
+             try b.enter();
+             if (b.stream.d != b.driver) return error.Qwen4DeviceContext;
+             _ = try @import("native_admission.zig").check(c, .cuda, p);
+             var out: Self = .{ .backend = b, .c = c, .rounding = rounding, .use_gdn_wy = gdn_wy_on };
+             errdefer out.drop();
+             out.projection = try Projection.Kernels.load(b.driver, images.projection, false);
+-            if (Qmmf != void and qmmf_on and c.hidden >= 512) out.qmmf = try Qmmf.load(b.driver, group_proj_on);
++            if (Qmmf != void and qmmf_on and c.hidden >= 512) out.qmmf = try Qmmf.loadWithOptions(b.driver, group_proj_on, qmmf_pin_sk1);
+             out.activation = try Activation.Kernels.load(b.driver, images.hc_scalar, false);
+             out.pointwise = try Pointwise.Kernels.load(b.driver, images.hc_scalar, false);
+             out.hc = try Hc.load(b.driver, images.hc, .{ .hidden = c.hidden, .streams = c.streams });
+diff --git a/zig/src/families/qwen4/cuda_qmmf.zig b/zig/src/families/qwen4/cuda_qmmf.zig
+index 0f90ab689..35cd217b8 100644
+--- a/zig/src/families/qwen4/cuda_qmmf.zig
++++ b/zig/src/families/qwen4/cuda_qmmf.zig
+@@ -6,14 +6,19 @@ pub fn Qmmf(comptime C: type) type {
+         const Self = @This();
+         lane: C.qmmf.Lane,
+         group: ?C.qmmf_group.Group = null,
++        pin_sk1: bool = false,
+ 
+         pub fn load(d: *const C.Driver, use_group: bool) !Self {
++            return loadWithOptions(d, use_group, false);
++        }
++
++        pub fn loadWithOptions(d: *const C.Driver, use_group: bool, pin_sk1: bool) !Self {
+             const cap = try d.currentCapability();
+             var lane = try C.qmmf.Lane.load(d, cap / 10);
+             errdefer lane.unload();
+             if (cap / 10 == 12) try lane.loadPrompt(d);
+             const group = if (use_group and lane.clusters) try C.qmmf_group.Group.load(&lane) else null;
+-            return .{ .lane = lane, .group = group };
++            return .{ .lane = lane, .group = group, .pin_sk1 = pin_sk1 };
+         }
+ 
+         pub fn unload(q: *Self) void {
+@@ -21,9 +26,9 @@ pub fn Qmmf(comptime C: type) type {
+             q.* = undefined;
+         }
+ 
+-        pub fn weightOf(w: anytype) ?C.qmmf.Weight {
+-            return switch (w.qmmf_mode) {
+-                .none => null,
++        pub fn weightOf(q: *const Self, w: anytype) ?C.qmmf.Weight {
++            const qw: C.qmmf.Weight = switch (w.qmmf_mode) {
++                .none => return null,
+                 .bf16 => .{
+                     .mode = .bf16,
+                     .codes = w.weight.ptr,
+@@ -35,18 +40,26 @@ pub fn Qmmf(comptime C: type) type {
+                 },
+                 .fp8g => C.fp8.weight(w.weight.ptr, w.scales.ptr, @intCast(w.params.n), @intCast(w.params.k)),
+             };
++            if (q.pin_sk1 and w.params.n <= 256) return C.qmmf.pinned(qw, 1) catch qw;
++            return qw;
+         }
+ 
+-        pub fn project(q: *const Self, scratch: anytype, stream: C.Stream, w: anytype, x: anytype, y: anytype) !bool {
+-            const qw = weightOf(w) orelse return false;
+-            const part_bytes = q.lane.partBytes(x.rows, qw);
++        fn matmulWeight(q: *const Self, scratch: anytype, stream: C.Stream, x_addr: u64, k: usize, m: usize, qw: C.qmmf.Weight, y_addr: u64) !void {
++            const part_bytes = q.lane.partBytes(m, qw);
+             const mark = scratch.used;
+             defer scratch.rewind(mark) catch unreachable;
+             const part_addr: u64 = if (part_bytes > 0) blk: {
+                 const pt = try scratch.take(1, (part_bytes + 3) / 4, .f32);
+                 break :blk try pt.buffer.at(pt.offset);
+             } else 0;
+-            try q.lane.matmul(stream, try x.buffer.at(x.offset), x.width, x.rows, qw, try y.buffer.at(y.offset), part_addr);
++            try q.lane.matmul(stream, x_addr, k, m, qw, y_addr, part_addr);
++        }
++
++        pub fn project(q: *const Self, scratch: anytype, stream: C.Stream, w: anytype, x: anytype, y: anytype) !bool {
++            const qw = q.weightOf(w) orelse return false;
++            const x_addr = try x.buffer.at(x.offset);
++            const y_addr = try y.buffer.at(y.offset);
++            try q.matmulWeight(scratch, stream, x_addr, x.width, x.rows, qw, y_addr);
+             return true;
+         }
+ 
+@@ -58,7 +71,7 @@ pub fn Qmmf(comptime C: type) type {
+             var cols: [8]usize = undefined;
+             var col: usize = 0;
+             for (matrices, 0..) |m, i| {
+-                ws[i] = weightOf(m) orelse return false;
++                ws[i] = q.weightOf(m) orelse return false;
+                 if (ws[i].k != x.width or ws[i].n == 0) return false;
+                 cols[i] = col;
+                 col += ws[i].n;
+@@ -76,7 +89,7 @@ pub fn Qmmf(comptime C: type) type {
+                     const out_addr = try out.buffer.at(out.offset);
+                     var outs: [8]u64 = undefined;
+                     for (0..matrices.len) |i| outs[i] = out_addr + cols[i] * 2;
+-                    try q.launchRuns(g, stream, x_addr, x.width, 1, ws[0..matrices.len], outs[0..matrices.len]);
++                    try q.launchRuns(scratch, g, stream, x_addr, x.width, 1, ws[0..matrices.len], outs[0..matrices.len]);
+                     return true;
+                 }
+             }
+@@ -88,7 +101,7 @@ pub fn Qmmf(comptime C: type) type {
+                 ys[i] = try scratch.take(x.rows, @intCast(m.params.n), .bf16);
+                 outs[i] = try ys[i].buffer.at(ys[i].offset);
+             }
+-            try q.launchRuns(g, stream, x_addr, x.width, x.rows, ws[0..matrices.len], outs[0..matrices.len]);
++            try q.launchRuns(scratch, g, stream, x_addr, x.width, x.rows, ws[0..matrices.len], outs[0..matrices.len]);
+             for (0..matrices.len) |i| {
+                 const y = ys[i];
+                 for (0..x.rows) |r| {
+@@ -98,7 +111,7 @@ pub fn Qmmf(comptime C: type) type {
+             return true;
+         }
+ 
+-        fn launchRuns(q: *const Self, g: C.qmmf_group.Group, stream: C.Stream, x_addr: u64, k: usize, m: usize, ws: []const C.qmmf.Weight, outs: []const u64) !void {
++        fn launchRuns(q: *const Self, scratch: anytype, g: C.qmmf_group.Group, stream: C.Stream, x_addr: u64, k: usize, m: usize, ws: []const C.qmmf.Weight, outs: []const u64) !void {
+             var idx: usize = 0;
+             while (idx < ws.len) {
+                 var best_shape: ?C.qmmf_group.Shape = null;
+@@ -115,7 +128,7 @@ pub fn Qmmf(comptime C: type) type {
+                 if (best_shape) |sh| {
+                     try g.launch(stream, x_addr, m, k, sh, q.lane.pdl);
+                 } else {
+-                    try q.lane.matmul(stream, x_addr, k, m, ws[idx], outs[idx], 0);
++                    try q.matmulWeight(scratch, stream, x_addr, k, m, ws[idx], outs[idx]);
+                 }
+                 idx = best_end;
+             }
+diff --git a/zig/src/families/qwen4/cuda_storage.zig b/zig/src/families/qwen4/cuda_storage.zig
+index 64da21fab..7aa9d956e 100644
+--- a/zig/src/families/qwen4/cuda_storage.zig
++++ b/zig/src/families/qwen4/cuda_storage.zig
+@@ -37,9 +37,10 @@ pub fn Backend(comptime cuda: type) type {
+             const s_buf = try self.upload(std.mem.sliceAsBytes(scales_packed));
+             return .{ .weight = w_buf, .scales = s_buf };
+         }
+-        pub fn qmmfBf16Bytes(qmmf_on: bool, hidden: usize, n: usize, k: usize) ?usize {
++        pub fn qmmfBf16Bytes(opts: dense_fp8.Options, name: []const u8, hidden: usize, n: usize, k: usize) ?usize {
+             if (comptime !@hasDecl(cuda, "qmmf")) return null;
+-            if (!qmmf_on or hidden < 512 or n == 0 or k == 0 or k % cuda.qmmf.group != 0) return null;
++            if (!opts.bf16 or hidden < 512 or n == 0 or k == 0 or k % cuda.qmmf.group != 0) return null;
++            if (opts.qmmf_safe and dense_fp8.qmmfSafeExcluded(name, n)) return null;
+             const npad = std.mem.alignForward(usize, n, 128);
+             return std.math.mul(usize, std.math.mul(usize, npad, k) catch return null, 2) catch null;
+         }
+diff --git a/zig/src/families/qwen4/dense_fp8.zig b/zig/src/families/qwen4/dense_fp8.zig
+index dd2c1c9f8..ced65e64e 100644
+--- a/zig/src/families/qwen4/dense_fp8.zig
++++ b/zig/src/families/qwen4/dense_fp8.zig
+@@ -4,7 +4,11 @@ const quant = @import("core").quant;
+ 
+ pub const Mode = enum(u32) { off = 0, full = 1, no_hc = 2 };
+ pub const QmmfMode = enum { none, bf16, fp8g };
+-pub const Options = struct { bf16: bool = false, dense_fp8: Mode = .off, lmhead_fp8: bool = false };
++pub const Options = struct { bf16: bool = false, dense_fp8: Mode = .off, lmhead_fp8: bool = false, qmmf_safe: bool = true };
++
++pub fn qmmfSafeExcluded(name: []const u8, n: usize) bool {
++    return n < 64 or std.mem.endsWith(u8, name, ".mlp.gate") or std.mem.eql(u8, name, "mlp.gate");
++}
+ 
+ pub fn eligible(name: []const u8, mode: Mode, lmhead_fp8: bool, n: usize, k: usize) bool {
+     if (mode == .off or n < 256 or n % 128 != 0 or k < 256 or k % 128 != 0) return false;
+@@ -113,6 +117,22 @@ test "EXP-054 eligibility protects router, indexer, alpha/beta, PLE, and HC when
+     try t.expect(!eligible("model.layers.0.attn_hyper_connection.block_inject_weight", .full, true, 4, 8192));
+ }
+ 
++test "qmmf_safe excludes small control tensors and mlp.gate while keeping dense matrices eligible" {
++    const t = std.testing;
++    try t.expect(qmmfSafeExcluded("model.layers.0.mlp.shared_expert_gate", 1));
++    try t.expect(qmmfSafeExcluded("model.layers.0.attn_hyper_connection.block_inject_weight", 4));
++    try t.expect(qmmfSafeExcluded("model.layers.0.linear_attn.in_proj_a", 32));
++    try t.expect(qmmfSafeExcluded("model.layers.0.linear_attn.in_proj_b", 32));
++    try t.expect(qmmfSafeExcluded("model.layers.0.mlp.gate", 256));
++    try t.expect(qmmfSafeExcluded("mlp.gate", 256));
++    try t.expect(!qmmfSafeExcluded("model.layers.0.attn_hyper_connection.input_mix_weight_down", 256));
++    try t.expect(!qmmfSafeExcluded("model.layers.0.attn_hyper_connection.input_mix_weight_up", 8192));
++    try t.expect(!qmmfSafeExcluded("model.layers.3.self_attn.q_proj", 4096));
++    try t.expect(!qmmfSafeExcluded("model.layers.3.self_attn.o_proj", 2048));
++    try t.expect(!qmmfSafeExcluded("model.layers.0.linear_attn.in_proj_qkv", 8192));
++    try t.expect(!qmmfSafeExcluded("lm_head", 248320));
++}
++
+ test "quantizeBlock128 produces accurate block scales and zero-block unit scale" {
+     const t = std.testing;
+     const a = t.allocator;
+diff --git a/zig/src/families/qwen4/device_weights.zig b/zig/src/families/qwen4/device_weights.zig
+index 514e36b19..586e41bf3 100644
+--- a/zig/src/families/qwen4/device_weights.zig
++++ b/zig/src/families/qwen4/device_weights.zig
+@@ -144,7 +144,9 @@ pub fn Placed(comptime B: type) type {
+                     }
+                 }
+                 if (@hasDecl(B, "qmmfBf16Bytes")) {
+-                    if (B.qmmfBf16Bytes(self.qmmf.bf16, self.c.hidden, want.shape.dims[0], want.shape.dims[1])) |packed_bytes| {
++                    const wn = want.shape.dims[0];
++                    const wk = want.shape.dims[1];
++                    if (B.qmmfBf16Bytes(self.qmmf, name, self.c.hidden, wn, wk)) |packed_bytes| {
+                         if (self.dry) {
+                             try self.addBytes(packed_bytes);
+                             return;
+diff --git a/zig/src/native/qwen4_cuda.zig b/zig/src/native/qwen4_cuda.zig
+index b0e042371..0f9af09d3 100644
+--- a/zig/src/native/qwen4_cuda.zig
++++ b/zig/src/native/qwen4_cuda.zig
+@@ -15,6 +15,8 @@ const P = struct {
+     context: C.Context,
+     storage: B,
+     qmmf_on: bool = true,
++    qmmf_safe: bool = true,
++    qmmf_pin_sk1: bool = false,
+     dense_fp8: F.dense_fp8.Mode = .full,
+     lmhead_fp8: bool = false,
+     group_proj_on: bool = true,
+@@ -35,6 +37,8 @@ const P = struct {
+         const stream = try C.Stream.init(&p.driver, true);
+         const env = @import("sys").environment;
+         p.qmmf_on = try env.read(bool, "TF_QWEN4_QMMF", true);
++        p.qmmf_safe = try env.read(bool, "TF_QWEN4_QMMF_SAFE", true);
++        p.qmmf_pin_sk1 = try env.read(bool, "TF_QWEN4_QMMF_PIN_SK1", false);
+         const dfp8 = try env.read(u32, "TF_QWEN4_DENSE_FP8", 1);
+         p.dense_fp8 = if (dfp8 == 0) .off else if (dfp8 == 1) .full else if (dfp8 == 2) .no_hc else return error.InvalidEnvironment;
+         p.lmhead_fp8 = try env.read(bool, "TF_QWEN4_LMHEAD_FP8", false);
+@@ -65,19 +69,20 @@ const P = struct {
+         return @min(cap, p.prefill_rows);
+     }
+     pub fn qmmfOptions(p: *const Self) F.dense_fp8.Options {
+-        return .{ .bf16 = p.qmmf_on, .dense_fp8 = p.dense_fp8, .lmhead_fp8 = p.lmhead_fp8 };
++        return .{ .bf16 = p.qmmf_on, .dense_fp8 = p.dense_fp8, .lmhead_fp8 = p.lmhead_fp8, .qmmf_safe = p.qmmf_safe };
+     }
+     const Loader = struct {
+         qmmf_on: bool,
++        qmmf_pin_sk1: bool,
+         group_proj_on: bool,
+         gdn_wy_on: bool,
+         gdn_wy_tile: u32,
+         pub fn load(l: @This(), a: std.mem.Allocator, b: *B, c: *const F.Config, problem: *F.Problem) !G {
+-            return G.loadWithOptions(a, b, c, problem, .{ .projection = C.kernels.qwen4_projection, .hc_scalar = C.kernels.qwen4_hc, .hc = C.kernels.flashnext_hc, .gdn = C.kernels.qwen4_gdn, .attention = C.kernels.flashnext_attn, .batch = C.kernels.flashnext_batch, .ple = C.kernels.qwen4_ple }, .hf, l.qmmf_on, l.group_proj_on, l.gdn_wy_on, l.gdn_wy_tile);
++            return G.loadWithOptions(a, b, c, problem, .{ .projection = C.kernels.qwen4_projection, .hc_scalar = C.kernels.qwen4_hc, .hc = C.kernels.flashnext_hc, .gdn = C.kernels.qwen4_gdn, .attention = C.kernels.flashnext_attn, .batch = C.kernels.flashnext_batch, .ple = C.kernels.qwen4_ple }, .hf, l.qmmf_on, l.qmmf_pin_sk1, l.group_proj_on, l.gdn_wy_on, l.gdn_wy_tile);
+         }
+     };
+     pub fn loader(p: *Self) Loader {
+-        return .{ .qmmf_on = p.qmmf_on, .group_proj_on = p.group_proj_on, .gdn_wy_on = p.gdn_wy_on, .gdn_wy_tile = p.gdn_wy_tile };
++        return .{ .qmmf_on = p.qmmf_on, .qmmf_pin_sk1 = p.qmmf_pin_sk1, .group_proj_on = p.group_proj_on, .gdn_wy_on = p.gdn_wy_on, .gdn_wy_tile = p.gdn_wy_tile };
+     }
+     pub fn drawer(p: *Self, _: std.mem.Allocator, vocab: usize, rows: usize, streams: usize) !Drawer {
+         return Drawer.load(&p.storage, vocab, rows, streams, C.kernels.sample, C.kernels.torch_argmax);
+diff --git a/zig/src/platform/environment.zig b/zig/src/platform/environment.zig
+index 287ab04bd..b8089bd54 100644
+--- a/zig/src/platform/environment.zig
++++ b/zig/src/platform/environment.zig
+@@ -155,6 +155,8 @@ const stock_rules = [_]Rule{
+     .{ .name = "TF_DRAMA_REFERENCE_CACHE", .scope = .drama3, .kind = .u32, .trim = " ", .forms = "kept reference states, 0 (off) through 16 (checked when a Drama 3 checkpoint opens)" },
+     .{ .name = "TF_QWEN4_PROFILE", .scope = .metal, .kind = .u64, .forms = "a whole decode-token count (default 0, off; 1 reports every 64 tokens)" },
+     .{ .name = "TF_QWEN4_QMMF", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (default 1; 1 packs BF16 dense projections into qmmf Tensor Core tiles)" },
++    .{ .name = "TF_QWEN4_QMMF_SAFE", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (default 1; 1 keeps small-N n<64 and .mlp.gate on exact weight_only)" },
++    .{ .name = "TF_QWEN4_QMMF_PIN_SK1", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (default 0; 1 pins splitK=1 on qmmf matrices with n <= 256)" },
+     .{ .name = "TF_QWEN4_DENSE_FP8", .scope = .cuda, .kind = .u32, .max = 2, .forms = "0, 1, or 2 (default 1; 0 keeps BF16 dense, 1 quantizes eligible dense to .fp8g, 2 keeps HC BF16)" },
+     .{ .name = "TF_QWEN4_LMHEAD_FP8", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (default 0; 1 also quantizes lm_head to .fp8g when TF_QWEN4_DENSE_FP8 is active)" },
+     .{ .name = "TF_QWEN4_GROUP_PROJ", .scope = .cuda, .kind = .flag, .forms = "0 or 1 (default 1; 1 groups same-input decode projections via qmmf_group)" },
+diff --git a/zig/src/platform/environment_valid_cases.zig b/zig/src/platform/environment_valid_cases.zig
+index c61e599ee..18ce7f984 100644
+--- a/zig/src/platform/environment_valid_cases.zig
++++ b/zig/src/platform/environment_valid_cases.zig
+@@ -491,6 +491,10 @@ pub const valid = [_]Case{
+     .{ .name = "TENSORFOLD_ROWS_RAM_CACHE_FLOOR_MIB", .raw = "1024", .n = 1024 },
+     .{ .name = "TF_QWEN4_QMMF", .raw = "0", .n = 0 },
+     .{ .name = "TF_QWEN4_QMMF", .raw = "1", .n = 1 },
++    .{ .name = "TF_QWEN4_QMMF_SAFE", .raw = "0", .n = 0 },
++    .{ .name = "TF_QWEN4_QMMF_SAFE", .raw = "1", .n = 1 },
++    .{ .name = "TF_QWEN4_QMMF_PIN_SK1", .raw = "0", .n = 0 },
++    .{ .name = "TF_QWEN4_QMMF_PIN_SK1", .raw = "1", .n = 1 },
+     .{ .name = "TF_QWEN4_DENSE_FP8", .raw = "0", .n = 0 },
+     .{ .name = "TF_QWEN4_DENSE_FP8", .raw = "1", .n = 1 },
+     .{ .name = "TF_QWEN4_DENSE_FP8", .raw = "2", .n = 2 },
+-- 
+2.43.0
+

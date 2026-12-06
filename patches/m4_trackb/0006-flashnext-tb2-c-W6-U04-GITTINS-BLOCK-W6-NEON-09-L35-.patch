@@ -1,0 +1,466 @@
+From a0c0856f0dbfe7e9de1513f73f0008615c0543a7 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 09:01:34 +0000
+Subject: [PATCH 6/7] flashnext(tb2-c): W6-U04 GITTINS-BLOCK + W6-NEON-09
+ L35-ASYNC-DFLASH
+
+Credits: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab), RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, Astra 6.2, Gemini 4 Neon, Opus 5.5, Grok 4.7.
+---
+ docs/environment-names.md                     |  2 +
+ zig/src/families/flashnext/cuda_batch.zig     |  1 +
+ zig/src/families/flashnext/cuda_dflash.zig    | 27 +++++-
+ .../families/flashnext/cuda_dflash_async.zig  | 94 +++++++++++++++++++
+ .../families/flashnext/cuda_dflash_block.zig  |  5 +
+ .../families/flashnext/cuda_dflash_draw.zig   | 28 ++++++
+ .../families/flashnext/cuda_dflash_load.zig   | 16 ++++
+ .../families/flashnext/cuda_lanes_dflash.zig  |  2 +-
+ zig/src/families/flashnext/cuda_taps.zig      | 21 ++++-
+ .../families/flashnext/cuda_window_graph.zig  |  4 +-
+ .../platform/environment_flashnext_test.zig   |  4 +-
+ zig/src/platform/environment_safe_rules.zig   |  2 +
+ zig/src/platform/environment_valid_cases.zig  |  2 +
+ 13 files changed, 200 insertions(+), 8 deletions(-)
+ create mode 100644 zig/src/families/flashnext/cuda_dflash_async.zig
+
+diff --git a/docs/environment-names.md b/docs/environment-names.md
+index ef56afc85..ef7910837 100644
+--- a/docs/environment-names.md
++++ b/docs/environment-names.md
+@@ -551,6 +551,8 @@ reports the setting's own value, does not count as logging.
+ | `TF_FLASHNEXT_GDN_FUSED_MIN_ROWS` | release, tool, test | other |
+ | `TF_FLASHNEXT_PLE_GPU` | release, tool, test | other |
+ | `TF_FLASHNEXT_FP8_LB1` | release, tool, test | other |
++| `TF_FLASHNEXT_GITTINS` | release, tool, test | other |
++| `TF_FLASHNEXT_L35_ASYNC` | release, tool, test | other |
+ | `TF_FLASHNEXT_GDN_SPLIT_V` | release, tool, test | other |
+ | `TF_FLASHNEXT_GDN_LANES` | release, tool, test | other |
+ | `TF_FLASHNEXT_GPU_TOPK` | release, tool, test | other |
+diff --git a/zig/src/families/flashnext/cuda_batch.zig b/zig/src/families/flashnext/cuda_batch.zig
+index 58ffa2d64..f4408093a 100644
+--- a/zig/src/families/flashnext/cuda_batch.zig
++++ b/zig/src/families/flashnext/cuda_batch.zig
+@@ -563,6 +563,7 @@ pub fn Pass(comptime Tri: type) type {
+                 self.pending = layer;
+             }
+             try self.head(logits_host);
++            if (self.hooks.taps) |t| try t.finish(self.stream);
+         }
+ 
+         /// A non-final prompt chunk on one rank that nothing taps: its last layer's MLP stream and experts go unread.
+diff --git a/zig/src/families/flashnext/cuda_dflash.zig b/zig/src/families/flashnext/cuda_dflash.zig
+index 6feefbe4a..37fbf8fd1 100644
+--- a/zig/src/families/flashnext/cuda_dflash.zig
++++ b/zig/src/families/flashnext/cuda_dflash.zig
+@@ -7,6 +7,7 @@ const taps_mod = @import("cuda_taps.zig");
+ const draw = @import("cuda_dflash_draw.zig");
+ const select = @import("cuda_dflash_select.zig");
+ const block = @import("cuda_dflash_block.zig");
++const dflash_async = @import("cuda_dflash_async.zig");
+ pub const load = @import("cuda_dflash_load.zig").load;
+ 
+ pub const BLOCK: usize = 8;
+@@ -166,6 +167,8 @@ pub const Drafter = struct {
+     ckv: u64 = 0,
+     taps_step: u64 = 0,
+     taps_prefill: u64 = 0,
++    taps_ctx: u64 = 0,
++    async_state: ?dflash_async.AsyncState = null,
+     ids: u64 = 0,
+     bpos: u64 = 0,
+     rings: u64 = 0,
+@@ -197,6 +200,7 @@ pub const Drafter = struct {
+     graph_off: bool = false,
+ 
+     pub fn deinit(dr: *Drafter) void {
++        if (dr.async_state) |*as| as.deinit();
+         for (&dr.block_graphs) |*bg| if (bg.*) |*ex| {
+             ex.deinit();
+             bg.* = null;
+@@ -238,13 +242,15 @@ pub const Drafter = struct {
+         };
+     }
+ 
+-    pub fn tapsAt(dr: *const Drafter, row0: usize) taps_mod.Taps {
++    pub fn tapsAt(dr: *Drafter, row0: usize) taps_mod.Taps {
+         std.debug.assert(row0 <= STEP_ROWS);
+         return .{
+             .f = dr.k.tap,
+             .out = dr.taps_step + row0 * TAP_ROW,
+             .cap = STEP_ROWS - row0,
+             .mode = @intFromEnum(dr.tap_mode),
++            .row0 = row0,
++            .async_hook = if (dr.async_state) |*as| as.hook() else null,
+         };
+     }
+ 
+@@ -274,9 +280,24 @@ pub const Drafter = struct {
+         for (runs) |r| N += r.n;
+         if (N == 0) return;
+         if (N > MAX_CTX) return error.DrafterContextTooWide;
++        const async_ok = blk: {
++            const as = dr.async_state orelse break :blk false;
++            if (!as.on or dr.taps_ctx == 0) break :blk false;
++            for (runs) |r| {
++                if (r.taps < dr.taps_step) break :blk false;
++                const d = r.taps - dr.taps_step;
++                if (d % TAP_ROW != 0 or (d / TAP_ROW) + r.n > STEP_ROWS) break :blk false;
++            }
++            break :blk true;
++        };
+         var row: usize = 0;
+         for (runs) |r| {
+-            try block.copy(e, dr.cin + row * TAP_ROW, r.taps, r.n * TAP_ROW);
++            if (async_ok) {
++                const r0 = (r.taps - dr.taps_step) / TAP_ROW;
++                try block.copy(e, dr.ctx + row * D * 2, dr.taps_ctx + r0 * D * 2, r.n * D * 2);
++            } else {
++                try block.copy(e, dr.cin + row * TAP_ROW, r.taps, r.n * TAP_ROW);
++            }
+             for (0..r.n) |j| {
+                 dr.h_cpos[row + j] = r.pos0 + @as(i64, @intCast(j));
+                 dr.h_crings[row + j] = r.ring;
+@@ -285,7 +306,7 @@ pub const Drafter = struct {
+         }
+         try block.upload(e, dr.cpos, std.mem.sliceAsBytes(dr.h_cpos[0..N]));
+         try block.upload(e, dr.crings, std.mem.sliceAsBytes(dr.h_crings[0..N]));
+-        try block.ingestPass(dr, e, N);
++        if (async_ok) try block.ingestLayersOnly(dr, e, N) else try block.ingestPass(dr, e, N);
+     }
+ 
+     pub fn draft(dr: *Drafter, e: anytype, glue: anytype, reqs: []const Req) !void {
+diff --git a/zig/src/families/flashnext/cuda_dflash_async.zig b/zig/src/families/flashnext/cuda_dflash_async.zig
+new file mode 100644
+index 000000000..b85bb769c
+--- /dev/null
++++ b/zig/src/families/flashnext/cuda_dflash_async.zig
+@@ -0,0 +1,94 @@
++//! W6-NEON-09 L35-ASYNC-DFLASH: overlap DFlash2 fc + hidden_norm on a side stream with teacher L36..39 + head.
++const std = @import("std");
++const cuda = @import("cuda");
++const batch_k_mod = @import("cuda_batch_kernels.zig");
++const taps_mod = @import("cuda_taps.zig");
++
++pub fn enabled() bool {
++    return @import("sys").environment.read(bool, "TF_FLASHNEXT_L35_ASYNC", true) catch true;
++}
++
++pub const AsyncState = struct {
++    stream: cuda.Stream,
++    ev_fork: cuda.Event,
++    ev_join: cuda.Event,
++    batch_k: *const batch_k_mod.Kernels,
++    norm_fn: cuda.Function,
++    fc: cuda.qmmf.Weight,
++    hnorm: u64,
++    c1: u64,
++    taps_ctx: u64,
++    native_part: u64,
++    d_dims: usize,
++    eps: f32,
++    step_rows: usize,
++    on: bool,
++
++    pub fn init(
++        d: *const cuda.Driver,
++        batch_k: *const batch_k_mod.Kernels,
++        norm_fn: cuda.Function,
++        fc: cuda.qmmf.Weight,
++        hnorm: u64,
++        c1: u64,
++        taps_ctx: u64,
++        native_part: u64,
++        d_dims: usize,
++        eps: f32,
++        step_rows: usize,
++    ) !AsyncState {
++        var st = try cuda.Stream.init(d, true);
++        errdefer st.deinit();
++        var fk = try cuda.Event.init(d, false);
++        errdefer fk.deinit();
++        return .{
++            .stream = st,
++            .ev_fork = fk,
++            .ev_join = try cuda.Event.init(d, false),
++            .batch_k = batch_k,
++            .norm_fn = norm_fn,
++            .fc = fc,
++            .hnorm = hnorm,
++            .c1 = c1,
++            .taps_ctx = taps_ctx,
++            .native_part = native_part,
++            .d_dims = d_dims,
++            .eps = eps,
++            .step_rows = step_rows,
++            .on = enabled(),
++        };
++    }
++
++    pub fn deinit(a: *AsyncState) void {
++        a.ev_join.deinit();
++        a.ev_fork.deinit();
++        a.stream.deinit();
++    }
++
++    pub fn hook(a: *AsyncState) ?taps_mod.AsyncHook {
++        if (!a.on) return null;
++        return .{ .ctx = a, .fork = forkCb, .join = joinCb };
++    }
++
++    fn forkCb(ptr: *anyopaque, main: cuda.Stream, taps_out: u64, row0: usize, n: usize) anyerror!void {
++        const a: *AsyncState = @ptrCast(@alignCast(ptr));
++        if (!a.on or n == 0 or row0 + n > a.step_rows) return;
++        const off = row0 * a.d_dims * 2;
++        try a.ev_fork.record(main);
++        try a.stream.wait(a.ev_fork);
++        try a.batch_k.nativeMatmul(a.stream, taps_out, a.fc.k, n, a.fc, a.c1 + off, a.native_part, .bf16);
++        var args: cuda.Args = .{};
++        args.add(a.c1 + off);
++        args.add(a.hnorm);
++        args.add(a.taps_ctx + off);
++        args.add(a.eps);
++        try cuda.launch.launch(a.norm_fn, .{ .grid = .{ .x = @intCast(n) }, .block = .{ .x = 256 } }, a.stream, &args);
++        try a.ev_join.record(a.stream);
++    }
++
++    fn joinCb(ptr: *anyopaque, main: cuda.Stream) anyerror!void {
++        const a: *AsyncState = @ptrCast(@alignCast(ptr));
++        if (!a.on) return;
++        try main.wait(a.ev_join);
++    }
++};
+diff --git a/zig/src/families/flashnext/cuda_dflash_block.zig b/zig/src/families/flashnext/cuda_dflash_block.zig
+index fc39c665a..89ff002fd 100644
+--- a/zig/src/families/flashnext/cuda_dflash_block.zig
++++ b/zig/src/families/flashnext/cuda_dflash_block.zig
+@@ -58,6 +58,11 @@ pub fn downloadAsync(e: anytype, dst: []u8, src: u64) !void {
+ pub fn ingestPass(dr: *Drafter, e: anytype, N: usize) !void {
+     try lin(dr, e, dr.cin, dr.fc, dr.c1, N, .bf16);
+     try norm(dr, e, dr.c1, dr.hnorm, dr.ctx, N);
++    try ingestLayersOnly(dr, e, N);
++}
++
++/// Run only drafter context KV projections + rope/ring write when fc + norm already completed via L35-ASYNC.
++pub fn ingestLayersOnly(dr: *Drafter, e: anytype, N: usize) !void {
+     for (dr.layers, 0..) |l, li| {
+         try lin(dr, e, dr.ctx, l.kv, dr.ckv, N, .bf16);
+         var a: cuda.Args = .{};
+diff --git a/zig/src/families/flashnext/cuda_dflash_draw.zig b/zig/src/families/flashnext/cuda_dflash_draw.zig
+index b38dddddf..fab1f62da 100644
+--- a/zig/src/families/flashnext/cuda_dflash_draw.zig
++++ b/zig/src/families/flashnext/cuda_dflash_draw.zig
+@@ -110,6 +110,34 @@ pub fn holdChain(chances: []f64, cut: f64) void {
+     }
+ }
+ 
++pub fn gittinsEnabled() bool {
++    return environment.read(bool, "TF_FLASHNEXT_GITTINS", true) catch true;
++}
++
++/// W6-U04 GITTINS-BLOCK: choose k in 1..len maximizing expected tokens / round_cost(k+1).
++pub fn gittinsChain(chances: []f64, cut: f64, streams: usize, sms: usize) void {
++    if (!gittinsEnabled() or chances.len <= 1) return holdChain(chances, cut);
++    const base_alpha: f64 = if (sms >= 96) 0.035 else 0.045;
++    const stream_scale: f64 = 1.0 + 0.35 * @as(f64, @floatFromInt(streams -| 1));
++    const alpha = base_alpha * stream_scale;
++    var best_k: usize = 1;
++    var best_score: f64 = -1;
++    var expected: f64 = 1.0;
++    var prod: f64 = 1.0;
++    for (chances, 0..) |c, j| {
++        prod *= c;
++        expected += prod;
++        const k = j + 1;
++        const cost = 1.0 + alpha * @as(f64, @floatFromInt(k + 1));
++        const score = expected / cost;
++        if (score > best_score) {
++            best_score = score;
++            best_k = k;
++        }
++    }
++    for (chances[best_k..]) |*c| c.* = 0;
++}
++
+ test "flashnext dflash: knobs parse defaults and reject invalid values" {
+     const t = std.testing;
+     try t.expectError(error.InvalidEnvironment, Knobs.parse(null, null, null, "0:0.5"));
+diff --git a/zig/src/families/flashnext/cuda_dflash_load.zig b/zig/src/families/flashnext/cuda_dflash_load.zig
+index c2027f290..7cf2e7282 100644
+--- a/zig/src/families/flashnext/cuda_dflash_load.zig
++++ b/zig/src/families/flashnext/cuda_dflash_load.zig
+@@ -5,6 +5,7 @@ const core = @import("core");
+ const wt = @import("cuda_prompt_wt.zig");
+ const taps_mod = @import("cuda_taps.zig");
+ const df = @import("cuda_dflash.zig");
++const dflash_async = @import("cuda_dflash_async.zig");
+ const D = df.D;
+ const KVW = df.KVW;
+ const FF = df.FF;
+@@ -345,6 +346,7 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     const off_ckv = S.add(&sb, df.MAX_CTX * 2 * KVW * 2);
+     const off_tstep = S.add(&sb, df.STEP_ROWS * df.TAP_ROW);
+     const off_tpre = S.add(&sb, dr.tap_rows * df.TAP_ROW);
++    const off_tctx = S.add(&sb, df.STEP_ROWS * D * 2);
+     const off_ids = S.add(&sb, df.MAX_M * 4);
+     const off_bpos = S.add(&sb, df.MAX_M * @sizeOf(i64));
+     const off_rings = S.add(&sb, df.MAX_S * 8);
+@@ -385,6 +387,7 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     dr.ckv = p + off_ckv;
+     dr.taps_step = p + off_tstep;
+     dr.taps_prefill = p + off_tpre;
++    dr.taps_ctx = p + off_tctx;
+     dr.ids = p + off_ids;
+     dr.bpos = p + off_bpos;
+     dr.rings = p + off_rings;
+@@ -432,6 +435,19 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+ 
+     try e.stream.synchronize();
+     std.log.info("flashnext: DFlash2 drafter loaded (BF16, tap={s}, 5 layers, mask={d}, context=1M)", .{ @tagName(dr.tap_mode), df.MASK });
++    dr.async_state = try dflash_async.AsyncState.init(
++        d,
++        &e.batch_k,
++        dr.k.norm,
++        dr.fc,
++        dr.hnorm,
++        dr.c1,
++        dr.taps_ctx,
++        dr.native_part,
++        D,
++        df.EPS,
++        df.STEP_ROWS,
++    );
+     return dr;
+ }
+ 
+diff --git a/zig/src/families/flashnext/cuda_lanes_dflash.zig b/zig/src/families/flashnext/cuda_lanes_dflash.zig
+index cef0058df..102300271 100644
+--- a/zig/src/families/flashnext/cuda_lanes_dflash.zig
++++ b/zig/src/families/flashnext/cuda_lanes_dflash.zig
+@@ -159,7 +159,7 @@ pub fn draft(comptime Lane: type, self: anytype, dr: *dflash.Drafter, requests:
+     const cut = dr.knobs.cutFor(drafting, try dflash.confidence());
+     for (held_lanes[0..requests.len]) |l| {
+         if (l.chain.n == 0) continue;
+-        dflash_draw.holdChain(l.chain.probs[0..l.chain.n], cut);
++        dflash_draw.gittinsChain(l.chain.probs[0..l.chain.n], cut, drafting, @intCast(self.glue.sms));
+         var keep: usize = 1;
+         while (keep < l.chain.n and l.chain.probs[keep] > 0) : (keep += 1) {}
+         l.chain.n = keep;
+diff --git a/zig/src/families/flashnext/cuda_taps.zig b/zig/src/families/flashnext/cuda_taps.zig
+index d788cc169..31fe67eff 100644
+--- a/zig/src/families/flashnext/cuda_taps.zig
++++ b/zig/src/families/flashnext/cuda_taps.zig
+@@ -21,16 +21,30 @@ pub fn tapMode() !Mode {
+     return @enumFromInt(raw);
+ }
+ 
++pub const AsyncHook = struct {
++    ctx: *anyopaque,
++    fork: *const fn (*anyopaque, cuda.Stream, u64, usize, usize) anyerror!void,
++    join: *const fn (*anyopaque, cuda.Stream) anyerror!void,
++
++    pub fn eql(a: ?AsyncHook, b: ?AsyncHook) bool {
++        if (a == null and b == null) return true;
++        if (a == null or b == null) return false;
++        return a.?.ctx == b.?.ctx and a.?.fork == b.?.fork and a.?.join == b.?.join;
++    }
++};
++
+ pub const Taps = struct {
+     f: cuda.Function,
+     out: u64,
+     cap: usize,
+     mode: i32 = 0,
++    row0: usize = 0,
++    async_hook: ?AsyncHook = null,
+ 
+     pub fn eql(a: ?Taps, b: ?Taps) bool {
+         if (a == null and b == null) return true;
+         if (a == null or b == null) return false;
+-        return a.?.out == b.?.out and a.?.cap == b.?.cap and a.?.mode == b.?.mode and a.?.f.handle == b.?.f.handle;
++        return a.?.out == b.?.out and a.?.cap == b.?.cap and a.?.mode == b.?.mode and a.?.f.handle == b.?.f.handle and a.?.row0 == b.?.row0 and AsyncHook.eql(a.?.async_hook, b.?.async_hook);
+     }
+ 
+     pub fn at(t: Taps, s: cuda.Stream, layer: usize, h: u64, n: usize) !void {
+@@ -43,7 +57,12 @@ pub const Taps = struct {
+             a.add(@as(i32, @intCast(i)));
+             a.add(t.mode);
+             try cuda.launch.launch(t.f, .{ .grid = .{ .x = @intCast(n), .y = hidden / 1024 }, .block = .{ .x = 256 } }, s, &a);
++            if (i == layers.len - 1) if (t.async_hook) |ah| try ah.fork(ah.ctx, s, t.out, t.row0, n);
+             return;
+         };
+     }
++
++    pub fn finish(t: Taps, s: cuda.Stream) !void {
++        if (t.async_hook) |ah| try ah.join(ah.ctx, s);
++    }
+ };
+diff --git a/zig/src/families/flashnext/cuda_window_graph.zig b/zig/src/families/flashnext/cuda_window_graph.zig
+index ab7f84b45..70452d6c3 100644
+--- a/zig/src/families/flashnext/cuda_window_graph.zig
++++ b/zig/src/families/flashnext/cuda_window_graph.zig
+@@ -137,7 +137,7 @@ pub const Key = struct {
+         }
+         if (hooks.taps) |t| {
+             h.fixed(1);
+-            h.values(&[_]u64{ t.out, @intCast(t.cap), @intCast(@as(u32, @bitCast(t.mode))) });
++            h.values(&[_]u64{ t.out, @intCast(t.cap), @intCast(@as(u32, @bitCast(t.mode))), @intCast(t.row0), if (t.async_hook) |ah| @intFromPtr(ah.ctx) else 0 });
+         }
+         return .{ .rows = @intCast(rows), .shape = h.shape.final(), .moving = h.moving.final() };
+     }
+@@ -186,7 +186,7 @@ pub const SharedKey = struct {
+         h.values(&[_]u64{ s.h, s.cap, scores, model, out });
+         if (taps) |t| {
+             h.fixed(1);
+-            h.values(&[_]u64{ t.out, @intCast(t.cap), @intCast(@as(u32, @bitCast(t.mode))) });
++            h.values(&[_]u64{ t.out, @intCast(t.cap), @intCast(@as(u32, @bitCast(t.mode))), @intCast(t.row0), if (t.async_hook) |ah| @intFromPtr(ah.ctx) else 0 });
+         }
+         return .{ .lanes = @intCast(lanes.len), .rows = @intCast(rows), .attn = attn, .shape = h.shape.final(), .moving = h.moving.final() };
+     }
+diff --git a/zig/src/platform/environment_flashnext_test.zig b/zig/src/platform/environment_flashnext_test.zig
+index 73cbdbac3..abc46f048 100644
+--- a/zig/src/platform/environment_flashnext_test.zig
++++ b/zig/src/platform/environment_flashnext_test.zig
+@@ -39,7 +39,7 @@ test "Flash Next strict env: the table holds all 74 settings: 41 switches, 18 in
+         try t.expect(std.mem.startsWith(u8, r.name, "TF_FLASHNEXT_") or std.mem.startsWith(u8, r.name, "FZ_") or std.mem.eql(u8, r.name, "TENSORFOLD_CHECKPOINT_SHA256"));
+         counts[@backingInt(group(r))] += 1;
+     };
+-    try t.expectEqual([4]usize{ 42, 18, 7, 9 }, counts);
++    try t.expectEqual([4]usize{ 44, 18, 7, 9 }, counts);
+ }
+ 
+ test "Flash Next strict env: unset reads the caller default and every row keeps its blank contract" {
+@@ -218,6 +218,8 @@ const moved = [_]Moved{
+     .{ .name = "TF_FLASHNEXT_GDN_SPLIT_V", .good = "2", .bad = "3" },
+     .{ .name = "TF_FLASHNEXT_PLE_GPU", .good = "auto", .bad = "2" },
+     .{ .name = "TF_FLASHNEXT_FP8_LB1", .good = "0", .bad = "2" },
++    .{ .name = "TF_FLASHNEXT_GITTINS", .good = "1", .bad = "2" },
++    .{ .name = "TF_FLASHNEXT_L35_ASYNC", .good = "1", .bad = "2" },
+     .{ .name = "TF_FLASHNEXT_PLE_IO", .good = "pread", .bad = "direct" },
+     .{ .name = "TENSORFOLD_CHECKPOINT_SHA256", .good = "abababababababababababababababababababababababababababababababab", .bad = "ab\nab" },
+     .{ .name = "TENSORFOLD_PREFILL_SHARE", .good = "0.5", .bad = "1.5" },
+diff --git a/zig/src/platform/environment_safe_rules.zig b/zig/src/platform/environment_safe_rules.zig
+index 37cfc086c..fbd234765 100644
+--- a/zig/src/platform/environment_safe_rules.zig
++++ b/zig/src/platform/environment_safe_rules.zig
+@@ -49,4 +49,6 @@ pub const rules = [_]Rule{
+     .{ .name = "TF_FLASHNEXT_GDN_SPLIT_V", .scope = .flashnext, .kind = .u32, .only = &.{ 1, 2, 4, 8 }, .forms = "1, 2, 4 or 8 Split-V CTAs per value head (default unset: 4 on >=96 SMs, 2 otherwise)" },
+     .{ .name = "TF_FLASHNEXT_PLE_GPU", .scope = .flashnext, .kind = .word, .words = &.{ "auto", "0", "1" }, .blank_default = false, .forms = "auto, 0, or 1 (GPU-direct FP8 PLE gather + mmap release; unset: auto)" },
+     .{ .name = "TF_FLASHNEXT_FP8_LB1", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1 on <96 SMs, 0 otherwise; launch_bounds(..., 1) for FP8 decode experts)" },
++    .{ .name = "TF_FLASHNEXT_GITTINS", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; Gittins optimal block-depth cutoff for DFlash2)" },
++    .{ .name = "TF_FLASHNEXT_L35_ASYNC", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; overlap DFlash2 fc+norm after L35 tap with L36..39+head)" },
+ };
+diff --git a/zig/src/platform/environment_valid_cases.zig b/zig/src/platform/environment_valid_cases.zig
+index 45d5bd366..457cf6696 100644
+--- a/zig/src/platform/environment_valid_cases.zig
++++ b/zig/src/platform/environment_valid_cases.zig
+@@ -494,6 +494,8 @@ pub const valid = [_]Case{
+     .{ .name = "TF_FLASHNEXT_PLE_GPU", .raw = "auto", .n = 0 },
+     .{ .name = "TF_FLASHNEXT_PLE_GPU", .raw = "1", .n = 2 },
+     .{ .name = "TF_FLASHNEXT_FP8_LB1", .raw = "1", .n = 1 },
++    .{ .name = "TF_FLASHNEXT_GITTINS", .raw = "0", .n = 0 },
++    .{ .name = "TF_FLASHNEXT_L35_ASYNC", .raw = "0", .n = 0 },
+     .{ .name = "TENSORFOLD_CUDA_KERNELS", .raw = "native", .n = 0 },
+     .{ .name = "TF_GLM_WORLD", .raw = "0", .n = 0 },
+     .{ .name = "TF_GLM_WORLD", .raw = "1", .n = 1 },
+-- 
+2.43.0
+

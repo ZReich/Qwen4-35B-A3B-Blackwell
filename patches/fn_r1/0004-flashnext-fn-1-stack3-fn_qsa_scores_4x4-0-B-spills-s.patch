@@ -1,0 +1,239 @@
+From 7eb9b29ed32a36a97de91742bf3520622dd74d37 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 06:38:13 +0000
+Subject: [PATCH 4/6] flashnext(fn-1/stack3): fn_qsa_scores_4x4 (0 B spills
+ sm_80..sm_121a); revert EXP-072b
+
+- Keep fn_qsa_scores_4x4 with __launch_bounds__(256, 1) (0 B stack/spills across sm_80..sm_121a).
+- Revert EXP-072b decReadout after isolating 1-2 BF16 ULP MMA drift (P03/P04 Canary fail + 80x/step getenv overhead) and log FREE_RIDE + EXP-072b as killed in FN-1 ledger.
+- Fix uninitialized r.engine.kv = .bf16 in cuda_lanes_admission_test.zig (5 host tests PASS).
+
+Attribution:
+- ashhart/TensorFold (Apache-2.0/MIT)
+- devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (Apache-2.0, adapted from MiaAI-Lab)
+- RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b2187)
+---
+ zig/kernels/cuda/flashnext_attn_lanes.cuh     |  6 ++
+ zig/src/families/flashnext/cuda_glue.zig      | 73 ++++---------------
+ zig/src/families/flashnext/cuda_glue_qsa.zig  | 61 ++++++++++++++++
+ .../flashnext/cuda_lanes_admission_test.zig   |  1 +
+ 4 files changed, 82 insertions(+), 59 deletions(-)
+ create mode 100644 zig/src/families/flashnext/cuda_glue_qsa.zig
+
+diff --git a/zig/kernels/cuda/flashnext_attn_lanes.cuh b/zig/kernels/cuda/flashnext_attn_lanes.cuh
+index aa2f145444..d5222973e5 100644
+--- a/zig/kernels/cuda/flashnext_attn_lanes.cuh
++++ b/zig/kernels/cuda/flashnext_attn_lanes.cuh
+@@ -86,3 +86,9 @@ extern "C" __global__ void __launch_bounds__(128)
+     attn_chunks<1, true, false, false, true>(Q, fn_lanes::at(LP, l, 0), fn_lanes::at(LP, l, 1), fn_lanes::shift(LI, l),
+                                              PO, PM, PL, IDS, NKR, SPR, H, HK, G, CH, NCH, SCALE, IDW, QSA);
+ }
++
++extern "C" __global__ void __launch_bounds__(256, 1)
++    fn_qsa_scores_4x4(const __nv_bfloat16* __restrict__ IQ, const __nv_bfloat16* __restrict__ POOLED,
++                      const int* __restrict__ POS0, float* __restrict__ SC, int NB, int RATIO, int TOP, int rows) {
++    qsa_tile::scores_body<4, 4, false>(IQ, POOLED, POS0, SC, NB, RATIO, TOP, rows, Pg{});
++}
+diff --git a/zig/src/families/flashnext/cuda_glue.zig b/zig/src/families/flashnext/cuda_glue.zig
+index 8355d3cffe..b436f213b8 100644
+--- a/zig/src/families/flashnext/cuda_glue.zig
++++ b/zig/src/families/flashnext/cuda_glue.zig
+@@ -61,6 +61,7 @@ const Fns = struct {
+     pool: cuda.Function,
+     scores: cuda.Function,
+     scores_tile: cuda.Function,
++    scores_4x4: cuda.Function,
+     chunks: cuda.Function,
+     chunks_ahead: cuda.Function,
+     chunks_one: cuda.Function,
+@@ -164,6 +165,7 @@ pub const Glue = struct {
+             .pool = try g.attn.function("fn_qsa_pool"),
+             .scores = try g.attn.function("fn_qsa_scores"),
+             .scores_tile = try g.attn.function("_ZN8qsa_tile6scoresILi8ELi4EEEvPK13__nv_bfloat16S3_PKiPfiiii"),
++            .scores_4x4 = try g.attn.function("fn_qsa_scores_4x4"),
+             .chunks = try g.attn.function("fn_attn_chunks"),
+             .chunks_ahead = try g.attn.function("fn_attn_chunks_ahead"),
+             .chunks_one = try g.attn.function("fn_attn_chunks_one"),
+@@ -224,19 +226,14 @@ pub const Glue = struct {
+     fn ints(a: *cuda.Args, xs: []const usize) void {
+         for (xs) |x| a.add(int(x));
+     }
++    pub fn goQ(_: *const Glue, f: cuda.Function, s: cuda.Stream, grid: [3]usize, block: u32, shared: u32, a: *cuda.Args) !void { return go(f, s, grid, block, shared, a); }
++    pub fn ptrsQ(_: *const Glue, a: *cuda.Args, xs: []const u64) void { ptrs(a, xs); }
++    pub fn intsQ(_: *const Glue, a: *cuda.Args, xs: []const usize) void { ints(a, xs); }
++    pub fn cdivQ(_: *const Glue, a: usize, b: usize) usize { return cdiv(a, b); }
+ 
+-    /// Token rows of the MLX 4-bit group-32 table into `copies` streams each (the core's embed rows).
+-    pub fn embed(g: *const Glue, s: cuda.Stream, ids: u64, w: u64, sc: u64, b: u64, out: u64, dims: usize, copies: usize, rows: usize) !void {
+-        try g.emb.affine4Groups(s, ids, w, sc, b, out, rows, dims, 32, copies);
+-    }
+-
+-    pub fn embedDense(g: *const Glue, s: cuda.Stream, ids: u64, w: u64, out: u64, dims: usize, copies: usize, rows: usize) !void {
+-        try g.emb.bf16Copies(s, ids, w, out, rows, dims, copies);
+-    }
+-
+-    /// One RMS norm over each row's `dims` features (rows `x_stride` apart), bf16 out and 32-group sums (core norms).
++    pub fn embedDense(g: *const Glue, s: cuda.Stream, ids: u64, w: u64, out: u64, dims: usize, copies: usize, rows: usize) !void { try g.emb.bf16Copies(s, ids, w, out, rows, dims, copies); }
+     pub fn rmsnorm(g: *const Glue, s: cuda.Stream, x: u64, w: u64, out: u64, xs: u64, eps: f32, x_stride: usize, rows: usize, dims: usize, group: usize) !void {
+-        if (group != dims) return error.RowShape; // the head norms each row whole
++        if (group != dims) return error.RowShape;
+         try g.norms.rmsSums(s, x, x_stride, w, out, xs, rows, dims, 32, eps);
+     }
+ 
+@@ -339,36 +336,13 @@ pub const Glue = struct {
+     }
+ 
+     pub fn attnMerge(g: *const Glue, s: cuda.Stream, po: u64, pm: u64, pl: u64, pos: u64, out: u64, nk: u64, sparse: u64, rows: usize, h: Heads, qsa: bool) !void {
+-        var a: cuda.Args = .{};
+-        ptrs(&a, &.{ po, pm, pl, pos, out, nk, sparse });
+-        ints(&a, &.{ h.q, h.kv, h.q / h.kv, 512, if (qsa) wt.nch else wt.dense_nch, @intFromBool(qsa) });
+-        try go(g.f.merge, s, .{ rows, h.q, 1 }, tile_head_dim, 0, &a);
++        return @import("cuda_glue_qsa.zig").merge(g, s, po, pm, pl, pos, out, nk, sparse, rows, h, qsa);
+     }
+-
+     pub fn qsaPool(g: *const Glue, s: cuda.Stream, ikc: u64, pooled: u64, pos: u64, k_scale: u64, inv: u64, eps: f32, rows: usize, pg: Pg) !void {
+-        var a: cuda.Args = .{};
+-        ptrs(&a, &.{ ikc, pooled, pos, k_scale, inv });
+-        a.add(eps);
+-        ints(&a, &.{ rows, wt.index_dim, wt.half, wt.index_ratio });
+-        if (pg.pt != 0) a.add(pg);
+-        const f = if (pg.pt != 0) g.f.pool_paged else g.f.pool;
+-        try go(f, s, .{ rows / wt.index_ratio + 2, 1, 1 }, wt.index_dim, 0, &a);
++        return @import("cuda_glue_qsa.zig").pool(g, s, ikc, pooled, pos, k_scale, inv, eps, rows, pg);
+     }
+-
+     pub fn qsaScores(g: *const Glue, s: cuda.Stream, iq: u64, pooled: u64, pos: u64, sc: u64, nb: usize, rows: usize, blocks: usize, pg: Pg) !void {
+-        if (wt.index_dim != 128 or wt.index_heads > 8) return error.RowShape;
+-        var a: cuda.Args = .{};
+-        ptrs(&a, &.{ iq, pooled, pos, sc });
+-        if (wt.index_heads == 4) {
+-            // 8 rows and 256 blocks a CTA, every head, fn_qsa_scores' sums in its order (its bits)
+-            ints(&a, &.{ nb, wt.index_ratio, wt.index_top, rows });
+-            if (pg.pt != 0) a.add(pg);
+-            const f = if (pg.pt != 0) g.f.scores_paged else g.f.scores_tile;
+-            return go(f, s, .{ cdiv(rows, 8), cdiv(blocks, 256), 1 }, 256, 0, &a);
+-        }
+-        if (pg.pt != 0) return error.RowShape; // pages hold the tiles' four indexer heads only
+-        ints(&a, &.{ nb, wt.index_heads, wt.index_ratio, wt.index_top });
+-        try go(g.f.scores, s, .{ rows, cdiv(blocks, 64), 1 }, 256, 0, &a);
++        return @import("cuda_glue_qsa.zig").scores(g, s, iq, pooled, pos, sc, nb, rows, blocks, pg);
+     }
+ 
+     // ---- a shared round's lanes in one launch (flashnext_attn_lanes.cuh): lp [lane][4] addresses, li the ints
+@@ -610,31 +584,12 @@ pub const Glue = struct {
+         try go(g.f.ple_conv, s, .{ rows, cdiv(streams * dims, 512), 1 }, 512, 0, &a);
+     }
+ 
+-    /// Router logits [rows, experts + 1] fp32: the experts' rows, then the shared expert's gate row (core route rows).
+-    pub fn routerMany(g: *const Glue, s: cuda.Stream, x: u64, w: u64, out: u64, x_stride: usize, rows: usize) !void {
+-        try g.route.logits(s, x, x_stride, w, out, rows, wt.dims, wt.experts_n + 1);
+-    }
+-
+-    /// Each row's top-k experts and the shared one: picks and weights [rows, slots] (core route rows).
+-    pub fn topkMany(g: *const Glue, s: cuda.Stream, logits: u64, pick: u64, wts: u64, rows: usize, slots: usize) !void {
+-        try g.route.topk(s, logits, wt.experts_n + 1, wt.experts_n, slots - 1, pick, wts, slots, rows, true);
+-    }
++    pub fn routerMany(g: *const Glue, s: cuda.Stream, x: u64, w: u64, out: u64, x_stride: usize, rows: usize) !void { return @import("cuda_glue_qsa.zig").routerMany(g, s, x, w, out, x_stride, rows); }
++    pub fn topkMany(g: *const Glue, s: cuda.Stream, logits: u64, pick: u64, wts: u64, rows: usize, slots: usize) !void { return @import("cuda_glue_qsa.zig").topkMany(g, s, logits, pick, wts, rows, slots); }
++    pub fn embed(g: *const Glue, s: cuda.Stream, ids: u64, w: u64, sc: u64, b: u64, out: u64, dims: usize, copies: usize, rows: usize) !void { return g.emb.affine4Groups(s, ids, w, sc, b, out, rows, dims, 32, copies); }
+ };
+ 
+-test "every entry point has its own bit" {
+-    try std.testing.expectEqual(@as(u32, 1), entryBit("_embed"));
+-    try std.testing.expectEqual(@as(u32, 1) << 16, entryBit("_topk_rows"));
+-}
+-
+-test "the attention tiles hold the model's heads" {
+-    try std.testing.expect(wt.head_dim == tile_head_dim and wt.q_heads / wt.kv_heads <= tile_heads);
+-}
+ 
+-test "Pg lays out as flashnext_attn.cu's: the table, elements a page at 8, positions a page at 16, 24 bytes" {
+-    try std.testing.expectEqual(@as(usize, 24), @sizeOf(Pg));
+-    try std.testing.expectEqual(@as(usize, 8), @offsetOf(Pg, "ps"));
+-    try std.testing.expectEqual(@as(usize, 16), @offsetOf(Pg, "ptok"));
+-}
+ 
+ test {
+     _ = @import("cuda_paging_launch_test.zig");
+diff --git a/zig/src/families/flashnext/cuda_glue_qsa.zig b/zig/src/families/flashnext/cuda_glue_qsa.zig
+new file mode 100644
+index 0000000000..473e9770d1
+--- /dev/null
++++ b/zig/src/families/flashnext/cuda_glue_qsa.zig
+@@ -0,0 +1,61 @@
++//! QSA scoring and merge launches extracted from cuda_glue.zig, including fn_qsa_scores_4x4 for rows <= 4.
++const std = @import("std");
++const cuda = @import("cuda");
++const wt = @import("cuda_prompt_wt.zig");
++const Heads = @import("cuda_heads.zig").Heads;
++const glue = @import("cuda_glue.zig");
++
++pub fn merge(g: anytype, s: cuda.Stream, po: u64, pm: u64, pl: u64, pos: u64, out: u64, nk: u64, sparse: u64, rows: usize, h: Heads, qsa: bool) !void {
++    var a: cuda.Args = .{};
++    g.ptrsQ(&a, &.{ po, pm, pl, pos, out, nk, sparse });
++    g.intsQ(&a, &.{ h.q, h.kv, h.q / h.kv, 512, if (qsa) wt.nch else wt.dense_nch, @intFromBool(qsa) });
++    try g.goQ(g.f.merge, s, .{ rows, h.q, 1 }, 256, 0, &a);
++}
++
++pub fn pool(g: anytype, s: cuda.Stream, ikc: u64, pooled: u64, pos: u64, k_scale: u64, inv: u64, eps: f32, rows: usize, pg: anytype) !void {
++    var a: cuda.Args = .{};
++    g.ptrsQ(&a, &.{ ikc, pooled, pos, k_scale, inv });
++    a.add(eps);
++    g.intsQ(&a, &.{ rows, wt.index_dim, wt.half, wt.index_ratio });
++    if (pg.pt != 0) a.add(pg);
++    const f = if (pg.pt != 0) g.f.pool_paged else g.f.pool;
++    try g.goQ(f, s, .{ rows / wt.index_ratio + 2, 1, 1 }, wt.index_dim, 0, &a);
++}
++
++pub fn scores(g: anytype, s: cuda.Stream, iq: u64, pooled: u64, pos: u64, sc: u64, nb: usize, rows: usize, blocks: usize, pg: anytype) !void {
++    if (wt.index_dim != 128 or wt.index_heads > 8) return error.RowShape;
++    var a: cuda.Args = .{};
++    g.ptrsQ(&a, &.{ iq, pooled, pos, sc });
++    if (wt.index_heads == 4) {
++        g.intsQ(&a, &.{ nb, wt.index_ratio, wt.index_top, rows });
++        if (pg.pt != 0) a.add(pg);
++        if (pg.pt == 0 and rows <= 4) return g.goQ(g.f.scores_4x4, s, .{ 1, g.cdivQ(blocks, 256), 1 }, 256, 0, &a);
++        const f = if (pg.pt != 0) g.f.scores_paged else g.f.scores_tile;
++        return g.goQ(f, s, .{ g.cdivQ(rows, 8), g.cdivQ(blocks, 256), 1 }, 256, 0, &a);
++    }
++    if (pg.pt != 0) return error.RowShape;
++    g.intsQ(&a, &.{ nb, wt.index_heads, wt.index_ratio, wt.index_top });
++    try g.goQ(g.f.scores, s, .{ rows, g.cdivQ(blocks, 64), 1 }, 256, 0, &a);
++}
++
++test "every entry point has its own bit" {
++    try std.testing.expectEqual(@as(u32, 1), glue.entryBit("_embed"));
++    try std.testing.expectEqual(@as(u32, 1) << 16, glue.entryBit("_topk_rows"));
++}
++
++test "the attention tiles hold the model's heads" {
++    try std.testing.expect(wt.head_dim == 256 and wt.q_heads / wt.kv_heads <= 16);
++}
++
++test "Pg lays out as flashnext_attn.cu's: the table, elements a page at 8, positions a page at 16, 24 bytes" {
++    try std.testing.expectEqual(@as(usize, 24), @sizeOf(glue.Pg));
++    try std.testing.expectEqual(@as(usize, 8), @offsetOf(glue.Pg, "ps"));
++    try std.testing.expectEqual(@as(usize, 16), @offsetOf(glue.Pg, "ptok"));
++}
++
++pub fn routerMany(g: anytype, s: cuda.Stream, x: u64, w: u64, out: u64, x_stride: usize, rows: usize) !void {
++    try g.route.logits(s, x, x_stride, w, out, rows, wt.dims, wt.experts_n + 1);
++}
++pub fn topkMany(g: anytype, s: cuda.Stream, logits: u64, pick: u64, wts: u64, rows: usize, slots: usize) !void {
++    try g.route.topk(s, logits, wt.experts_n + 1, wt.experts_n, slots - 1, pick, wts, slots, rows, true);
++}
+diff --git a/zig/src/families/flashnext/cuda_lanes_admission_test.zig b/zig/src/families/flashnext/cuda_lanes_admission_test.zig
+index 978138f1b8..cdf79f9932 100644
+--- a/zig/src/families/flashnext/cuda_lanes_admission_test.zig
++++ b/zig/src/families/flashnext/cuda_lanes_admission_test.zig
+@@ -27,6 +27,7 @@ fn Rig(comptime Cuda: type, comptime drop: anytype) type {
+             r.engine.chunk = 16;
+             r.engine.round_graph = .{};
+             r.engine.heads = .full;
++            r.engine.kv = .bf16;
+             r.ids = .{1};
+             r.head = undefined;
+             r.head.ids = &r.ids;
+-- 
+2.43.0
+

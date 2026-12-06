@@ -1,0 +1,573 @@
+{
+  "milestone": "TB-PROMOTE",
+  "id": "M4-TRACKB-FINAL-SM121",
+  "timestamp": "2026-12-06T11:30:00Z",
+  "model": "Qwen/Qwen4-35B-A3B-FP8",
+  "checkpoint_rev": "4d35041fcd017a5608bd83bb65388757919d029c",
+  "drafter": "RadixArk/Qwen4-35B-A3B-Dflash2@cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7",
+  "hardware": {
+    "hosts": [
+      "spark-1",
+      "spark-2"
+    ],
+    "gpu": "NVIDIA GB10",
+    "arch": "sm_121",
+    "sms": 48,
+    "unified_memory_gib": 121.6,
+    "l2_mib": 24.0,
+    "bandwidth_gb_s": 273
+  },
+  "software": {
+    "engine": "ashhart/TensorFold (flashnext)",
+    "base_commit": "3d0b1b5043a04b595c9ec5241af0f731054613df",
+    "patch_stack": "devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold patches/0001..0011 (b3fca3c08..871a4719fed12d47c45fe43ed95b95bf140eba14)",
+    "cherry_picks_up_to": "831997cab98d8d9ea4afd7c4b6981c13b8b46785",
+    "credits_commit": "1a3913458",
+    "trackb_branch": "trackb-climb",
+    "trackb_head_commit": "2989cc40d3c30bd4f527e3ee8e569076b9d928e8",
+    "trackb_patch_range": "1a3913458..2989cc40d (ef409d3bc..2989cc40d, 7 commits)",
+    "control_a_image": "tensorfold-qwen4:trackb-base-sm121",
+    "control_a_sha256": "sha256:f11e7f8d6ae05f8ea51ab2c6f85ed48ac34f9f43ba60077487c1ac6110b31b9e",
+    "candidate_b_image": "tensorfold-qwen4:trackb-tb2-sm121",
+    "candidate_b_sha256": "sha256:882ef9378ecf",
+    "build_flags": "-Dsm=121 -Doptimize=fast -Dnative-fp-decode=true + xgrammar v0.2.8",
+    "c11_gdn_state": "F32",
+    "c15_qsa_indexer": "exact 512-block BF16 (ikc + pooled)",
+    "attribution": [
+      "ashhart/TensorFold (Apache-2.0 / pre-0.6.0 MIT; LICENSE, LICENSES/MIT.txt, NOTICE, THIRD_PARTY_NOTICES.md preserved)",
+      "devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (Apache-2.0, adapted from MiaAI-Lab)",
+      "RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7)",
+      "z-lab/dflash (MIT)",
+      "Qwen/Qwen4-35B-A3B-FP8 (Apache-2.0)",
+      "Frontier contributors (Astra 6.2, Gemini 4 Neon, Opus 5.5, Grok 4.7)"
+    ]
+  },
+  "headline_1x_c1_first": {
+    "decode_1x_c1_climb_bench_tps": {
+      "control_a_geomean": 55.8,
+      "candidate_b_geomean": 65.85,
+      "delta_pct": 18.01
+    },
+    "decode_1x_c1_code_tps": {
+      "control_a_geomean": 49.4,
+      "candidate_b_geomean": 55.0,
+      "delta_pct": 11.33
+    },
+    "decode_1x_c1_code_per_stream_tps": {
+      "control_a_geomean": 49.65,
+      "candidate_b_geomean": 55.3,
+      "delta_pct": 11.38
+    },
+    "decode_1x_c1_prose_tps": {
+      "control_a_geomean": 47.9,
+      "candidate_b_geomean": 52.6,
+      "delta_pct": 9.81
+    },
+    "decode_1x_c1_prose_per_stream_tps": {
+      "control_a_geomean": 48.1,
+      "candidate_b_geomean": 52.9,
+      "delta_pct": 9.98
+    },
+    "cold_16k_decode_1x_tps": {
+      "control_a_geomean": 46.08,
+      "candidate_b_geomean": 53.19,
+      "delta_pct": 15.43
+    },
+    "decode_c2_code_tps": {
+      "control_a_geomean": 93.05,
+      "candidate_b_geomean": 104.74,
+      "delta_pct": 12.57
+    },
+    "decode_c3_climb_bench_tps": {
+      "control_a_geomean": 113.59,
+      "candidate_b_geomean": 120.84,
+      "delta_pct": 6.38
+    },
+    "decode_c4_code_tps": {
+      "control_a_geomean": 172.05,
+      "candidate_b_geomean": 194.14,
+      "delta_pct": 12.84
+    },
+    "decode_c4_prose_tps": {
+      "control_a_geomean": 169.79,
+      "candidate_b_geomean": 187.49,
+      "delta_pct": 10.42
+    },
+    "dec_geo_climb_bench_tps": {
+      "control_a_geomean": 71.36,
+      "candidate_b_geomean": 76.82,
+      "delta_pct": 7.66
+    },
+    "agentic_geo_all_tps": 143.1,
+    "agentic_geo_json_tps": 164.1
+  },
+  "swapped_host_4leg_abba": {
+    "schedule": "A1 (spark-1) -> B1 (spark-2) -> B2 (spark-1) -> A2 (spark-2), fresh container per leg, --context 524288 --parallel 4 --kv-cache fp8 --drafter /models/draft, PROMPT_CACHE_GIB=4, TENSORFOLD_MEMORY_RESERVE_GIB=2",
+    "legs": {
+      "A1": {
+        "host": "spark-1",
+        "climb_bench": {
+          "C1": 56.33,
+          "C2": 88.35,
+          "C3": 114.06,
+          "S1": 52.67,
+          "S2": 64.39,
+          "DEC_GEO": 71.93,
+          "PF16k": 4536.69,
+          "PF32k": 4537.45,
+          "C1_SHA": "efed6c0bdc46"
+        },
+        "bench_streams_decode": {
+          "prose_C1": 48.4,
+          "prose_C1_per": 48.6,
+          "prose_C2": 92.2,
+          "prose_C4": 171.4,
+          "code_C1": 49.8,
+          "code_C1_per": 50.1,
+          "code_C2": 93.9,
+          "code_C4": 172.7
+        },
+        "bench_streams_prefill": {
+          "4k": 4384,
+          "8k": 4468,
+          "16k": 4392,
+          "32k": 4364,
+          "64k": 4122,
+          "128k": 3856,
+          "256k": 3484
+        },
+        "bench_py": {
+          "6k": 4202,
+          "12k": 4225,
+          "25k": 4209,
+          "50k": 4079,
+          "100k": 3941,
+          "code_greedy": 48.2,
+          "chat_sampled": 47.3,
+          "cold_16k_decode": 45.01
+        }
+      },
+      "B1": {
+        "host": "spark-2",
+        "climb_bench": {
+          "C1": 65.2,
+          "C2": 94.93,
+          "C3": 119.83,
+          "S1": 53.82,
+          "S2": 65.39,
+          "DEC_GEO": 76.44,
+          "PF16k": 4504.11,
+          "PF32k": 4502.11,
+          "C1_SHA": "efed6c0bdc46"
+        },
+        "bench_streams_decode": {
+          "prose_C1": 52.0,
+          "prose_C1_per": 52.3,
+          "prose_C2": 101.8,
+          "prose_C4": 185.7,
+          "code_C1": 54.3,
+          "code_C1_per": 54.6,
+          "code_C2": 103.4,
+          "code_C4": 191.9
+        },
+        "bench_streams_prefill": {
+          "4k": 4339,
+          "8k": 4432,
+          "16k": 4418,
+          "32k": 4389,
+          "64k": 4292,
+          "128k": 4058,
+          "256k": 3636
+        },
+        "bench_py": {
+          "6k": 4306,
+          "12k": 4389,
+          "25k": 4397,
+          "50k": 4323,
+          "100k": 4148,
+          "code_greedy": 54.5,
+          "chat_sampled": 49.1,
+          "cold_16k_decode": 52.96
+        }
+      },
+      "B2": {
+        "host": "spark-1",
+        "climb_bench": {
+          "C1": 66.51,
+          "C2": 95.04,
+          "C3": 121.85,
+          "S1": 53.97,
+          "S2": 66.02,
+          "DEC_GEO": 77.21,
+          "PF16k": 4003.5,
+          "PF32k": 4323.88,
+          "C1_SHA": "efed6c0bdc46"
+        },
+        "bench_streams_decode": {
+          "prose_C1": 53.2,
+          "prose_C1_per": 53.5,
+          "prose_C2": 103.6,
+          "prose_C4": 189.3,
+          "code_C1": 55.7,
+          "code_C1_per": 56.0,
+          "code_C2": 106.1,
+          "code_C4": 196.4
+        },
+        "bench_streams_prefill": {
+          "4k": 4403,
+          "8k": 4495,
+          "16k": 4256,
+          "32k": 4441,
+          "64k": 4340,
+          "128k": 4011,
+          "256k": 3598
+        },
+        "bench_py": {
+          "6k": 3660,
+          "12k": 4332,
+          "25k": 4366,
+          "50k": 4289,
+          "100k": 4122,
+          "code_greedy": 54.2,
+          "chat_sampled": 54.1,
+          "cold_16k_decode": 53.43
+        }
+      },
+      "A2": {
+        "host": "spark-2",
+        "climb_bench": {
+          "C1": 55.28,
+          "C2": 85.98,
+          "C3": 113.12,
+          "S1": 51.74,
+          "S2": 63.89,
+          "DEC_GEO": 70.79,
+          "PF16k": 4517.39,
+          "PF32k": 4530.31,
+          "C1_SHA": "efed6c0bdc46"
+        },
+        "bench_streams_decode": {
+          "prose_C1": 47.4,
+          "prose_C1_per": 47.6,
+          "prose_C2": 90.5,
+          "prose_C4": 168.2,
+          "code_C1": 49.0,
+          "code_C1_per": 49.2,
+          "code_C2": 92.2,
+          "code_C4": 171.4
+        },
+        "bench_streams_prefill": {
+          "4k": 4384,
+          "8k": 4426,
+          "16k": 4397,
+          "32k": 4354,
+          "64k": 4253,
+          "128k": 4010,
+          "256k": 3572
+        },
+        "bench_py": {
+          "6k": 4322,
+          "12k": 4381,
+          "25k": 4372,
+          "50k": 4287,
+          "100k": 4119,
+          "code_greedy": 49.2,
+          "chat_sampled": 47.4,
+          "cold_16k_decode": 47.18
+        }
+      }
+    },
+    "geomean_summary": {
+      "climb_bench": {
+        "C1": {
+          "control_a_geomean": 55.8,
+          "candidate_b_geomean": 65.85,
+          "delta_pct": 18.01
+        },
+        "C2": {
+          "control_a_geomean": 87.16,
+          "candidate_b_geomean": 94.98,
+          "delta_pct": 8.98
+        },
+        "C3": {
+          "control_a_geomean": 113.59,
+          "candidate_b_geomean": 120.84,
+          "delta_pct": 6.38
+        },
+        "S1": {
+          "control_a_geomean": 52.2,
+          "candidate_b_geomean": 53.89,
+          "delta_pct": 3.24
+        },
+        "S2": {
+          "control_a_geomean": 64.14,
+          "candidate_b_geomean": 65.7,
+          "delta_pct": 2.44
+        },
+        "DEC_GEO": {
+          "control_a_geomean": 71.36,
+          "candidate_b_geomean": 76.82,
+          "delta_pct": 7.66
+        },
+        "PF16k": {
+          "control_a_geomean": 4527.03,
+          "candidate_b_geomean": 4246.43,
+          "delta_pct": -6.2
+        },
+        "PF32k": {
+          "control_a_geomean": 4533.88,
+          "candidate_b_geomean": 4412.1,
+          "delta_pct": -2.69
+        }
+      },
+      "bench_streams_decode": {
+        "code_C1": {
+          "control_a_geomean": 49.4,
+          "candidate_b_geomean": 55.0,
+          "delta_pct": 11.33
+        },
+        "code_C1_per": {
+          "control_a_geomean": 49.65,
+          "candidate_b_geomean": 55.3,
+          "delta_pct": 11.38
+        },
+        "prose_C1": {
+          "control_a_geomean": 47.9,
+          "candidate_b_geomean": 52.6,
+          "delta_pct": 9.81
+        },
+        "prose_C1_per": {
+          "control_a_geomean": 48.1,
+          "candidate_b_geomean": 52.9,
+          "delta_pct": 9.98
+        },
+        "code_C2": {
+          "control_a_geomean": 93.05,
+          "candidate_b_geomean": 104.74,
+          "delta_pct": 12.57
+        },
+        "prose_C2": {
+          "control_a_geomean": 91.35,
+          "candidate_b_geomean": 102.7,
+          "delta_pct": 12.43
+        },
+        "code_C4": {
+          "control_a_geomean": 172.05,
+          "candidate_b_geomean": 194.14,
+          "delta_pct": 12.84
+        },
+        "prose_C4": {
+          "control_a_geomean": 169.79,
+          "candidate_b_geomean": 187.49,
+          "delta_pct": 10.42
+        }
+      },
+      "bench_streams_prefill": {
+        "4k": {
+          "control_a_geomean": 4384.0,
+          "candidate_b_geomean": 4370.88,
+          "delta_pct": -0.3
+        },
+        "8k": {
+          "control_a_geomean": 4446.95,
+          "candidate_b_geomean": 4463.39,
+          "delta_pct": 0.37
+        },
+        "16k": {
+          "control_a_geomean": 4394.5,
+          "candidate_b_geomean": 4336.24,
+          "delta_pct": -1.33
+        },
+        "32k": {
+          "control_a_geomean": 4359.0,
+          "candidate_b_geomean": 4414.92,
+          "delta_pct": 1.28
+        },
+        "64k": {
+          "control_a_geomean": 4186.99,
+          "candidate_b_geomean": 4315.93,
+          "delta_pct": 3.08
+        },
+        "128k": {
+          "control_a_geomean": 3932.25,
+          "candidate_b_geomean": 4034.43,
+          "delta_pct": 2.6
+        },
+        "256k": {
+          "control_a_geomean": 3527.73,
+          "candidate_b_geomean": 3616.95,
+          "delta_pct": 2.53
+        }
+      },
+      "bench_py": {
+        "code_greedy": {
+          "control_a_geomean": 48.7,
+          "candidate_b_geomean": 54.35,
+          "delta_pct": 11.61
+        },
+        "chat_sampled": {
+          "control_a_geomean": 47.35,
+          "candidate_b_geomean": 51.54,
+          "delta_pct": 8.85
+        },
+        "cold_16k_decode": {
+          "control_a_geomean": 46.08,
+          "candidate_b_geomean": 53.19,
+          "delta_pct": 15.43
+        },
+        "6k": {
+          "control_a_geomean": 4261.58,
+          "candidate_b_geomean": 3969.88,
+          "delta_pct": -6.84
+        },
+        "12k": {
+          "control_a_geomean": 4302.29,
+          "candidate_b_geomean": 4360.41,
+          "delta_pct": 1.35
+        },
+        "25k": {
+          "control_a_geomean": 4289.73,
+          "candidate_b_geomean": 4381.47,
+          "delta_pct": 2.14
+        },
+        "50k": {
+          "control_a_geomean": 4181.71,
+          "candidate_b_geomean": 4305.97,
+          "delta_pct": 2.97
+        },
+        "100k": {
+          "control_a_geomean": 4029.02,
+          "candidate_b_geomean": 4134.98,
+          "delta_pct": 2.63
+        }
+      }
+    }
+  },
+  "candidate_b_certification": {
+    "exact_default": {
+      "status": "PASS",
+      "passed": 6,
+      "total": 6,
+      "drafts_accepted": 568,
+      "bit_identical_to_bf16": true,
+      "serial_nodraft_conc_match": true
+    },
+    "exact_pad_3072": {
+      "status": "PASS",
+      "passed": 6,
+      "total": 6,
+      "drafts_accepted": 525,
+      "bit_identical_to_bf16": true,
+      "serial_nodraft_conc_match": true
+    },
+    "eval_hard20": {
+      "math_ok": 10,
+      "math_total": 10,
+      "math_acc": 100.0,
+      "code_ok": 5,
+      "code_total": 5,
+      "code_pass1": 100.0,
+      "hard20_ok": 19,
+      "hard20_total": 20,
+      "hard20_acc": 95.0,
+      "hard20_failed": [
+        "C6_lru_ttl_cache"
+      ],
+      "note": "Identical 19/20 to BF16 Control A baseline."
+    },
+    "eval_suite": {
+      "math_ok": 9,
+      "math_total": 10,
+      "math_acc": 90.0,
+      "code_ok": 5,
+      "code_total": 5,
+      "code_pass1": 100.0,
+      "tokens_per_solve": 515.2,
+      "decode_1x_code": 52.3,
+      "decode_3x_code": 115.5,
+      "decode_geo": 77.7,
+      "prefill_16k": 4441,
+      "math05_note": "eval_suite Math 05/10 (3x+7y=53) hits max_tokens=1024 reasoning cap identically on Control A (1024 toks, 1004 reasoning, finish=length) and Candidate B (1024 toks); with enable_thinking=False, Candidate B scores 9/10 Math (got=30 on 3x+7y=53) and 5/5 Code."
+    },
+    "agentic_copy_bench": {
+      "geo_all": 143.1,
+      "geo_raw": 124.9,
+      "geo_json": 164.1,
+      "agg_tps": 145.8,
+      "total_ct": 2410,
+      "total_dt": 16.53,
+      "delta_vs_stage0_geo_all_pct": 86.1,
+      "delta_vs_stage0_geo_json_pct": 161.7,
+      "cats": {
+        "code_refactor": 186.5,
+        "edit_file_json": 165.1,
+        "write_file_json": 163.1,
+        "diff_patch": 83.5
+      }
+    },
+    "needles_1m_c4_kv_fp8": {
+      "launch": "--context 1048576 --parallel 4 --kv-cache fp8 --drafter /models/draft",
+      "ple_fallback": "GPU-direct FP8 PLE AUTO-OFF (free 67.90 GiB - needed 54.55 GiB < 21.07 GiB); using host pread",
+      "passed": 5,
+      "total": 5,
+      "results": [
+        {
+          "target_tokens": 135000,
+          "prompt_tokens": 135279,
+          "prefill_tok_s": 3999.78,
+          "decode_tok_s": 37.49,
+          "total_s": 34.1,
+          "found": true
+        },
+        {
+          "target_tokens": 262000,
+          "prompt_tokens": 262556,
+          "prefill_tok_s": 3584.08,
+          "decode_tok_s": 30.86,
+          "total_s": 73.68,
+          "found": true
+        },
+        {
+          "target_tokens": 500000,
+          "prompt_tokens": 501121,
+          "prefill_tok_s": 2973.27,
+          "decode_tok_s": 24.08,
+          "total_s": 169.27,
+          "found": true
+        },
+        {
+          "target_tokens": 900000,
+          "prompt_tokens": 901894,
+          "prefill_tok_s": 2198.34,
+          "decode_tok_s": 19.46,
+          "total_s": 411.01,
+          "found": true
+        },
+        {
+          "target_tokens": 980000,
+          "prompt_tokens": 982038,
+          "prefill_tok_s": 2115.88,
+          "decode_tok_s": 18.23,
+          "total_s": 464.96,
+          "found": true
+        }
+      ]
+    },
+    "static_and_spill_checks": {
+      "pr_check_base_871a4719f": "0 error(s), 4 warning(s); lean 168 vs 173 (0 new); import cycle edges 63 vs 63 (0 new); cross-family edges 11 vs 11 (0 new)",
+      "cuobjdump_sm121a_fatbins": "LOCAL:0 across 260/260 kernels in 11 Track B fatbins (flashnext_attn:34, flashnext_batch:33, flashnext_dflash:12, flashnext_gdn:1, flashnext_hc:22, flashnext_hcn:4, flashnext_mtp:4, fp8_experts:9, qmmf:124, route_rows:4, sample:13)",
+      "nvcc_7sm_ptxas": "0/0/0 B stack/spills on all Track B modified kernels across sm_80a..sm_121a (fn_hc_writeback_norm_moe, fn_hc_dense_mix8_clean, fn_qsa_scores_4x4*, fn_gdn_fused, fn_gdn_fused_sv2, fn_ple_gather, fn_head_rerank_top64, fp8_expert_kernel_lb1, plan_rank, plan_rank_rows; fn_gdn_fused_late 0/0/0 on sm_80a..sm_89a,sm_100a..sm_121a and 128 B stack/0 spills on sm_90a)",
+      "compute_sanitizer_memcheck": "ERROR SUMMARY: 0 errors (TF_FLASHNEXT_HEAD_FP8=1, TF_FLASHNEXT_HEAD_RERANK=1, TF_FLASHNEXT_PLE_GPU=auto, prompt=187 -> 1683 pairs > 1024, DFlash2 decode; plus 0 errors across 3->130->131->158->433->1147->2802 tokens and C=4 concurrent decode)"
+    }
+  },
+  "hygiene_post_cleanup": {
+    "spark_1_disk": "469G used / 916G total (54% used, 400G avail)",
+    "spark_2_disk": "282G used / 916G total (33% used, 588G avail)",
+    "preserved_images": [
+      "tensorfold-qwen4:trackb-base-sm121",
+      "tensorfold-qwen4:trackb-tb2-sm121",
+      "tensorfold-inkling2-small:spark-r11",
+      "tensorfold-inkling2-small:tp4-29b5f93"
+    ]
+  }
+}
