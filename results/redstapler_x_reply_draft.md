@@ -1,7 +1,7 @@
 # Draft X Reply to `@redStapler_twit` (`1x` Single-Stream FIRST)
 
 > **Status:** Final M5 Release — populated strictly from frozen `M4C` (`86f911d076de`), `M5 Tier-5` (`d92575efe896`), Apples-to-Apples M5 Parity (`--prompt-cache-gib 0`), Bench-Lab Anti-Drift (`468` prompts), and `SKILL.md §7` `805`-item Graduation receipts.
-> **Attachments:** `results/charts/chart_01_benchlab_anti_drift.png`, `results/charts/chart_02_speed_climb_1x.png`, `results/charts/chart_03_public_parity.png`
+> **Attachments:** `results/charts/chart_01_benchlab_anti_drift.png`, `results/charts/chart_04_graduation_benchmarks.png`, `results/charts/chart_02_speed_climb_1x.png`, `results/charts/chart_03_public_parity.png`
 
 ---
 
@@ -28,4 +28,4 @@ Here is what we measured (`1x` single-stream `c=1` first, `--prompt-cache-gib 0`
 
 Huge credit to `@Alibaba_Qwen`, `@ashxhart` (`ashhart/TensorFold`), `@MiaAI_lab` (`exl3-fast-quant`), `devopsfortunato`, `RadixArk` + `z-lab` (`DFlash2`), `turboderp` (`ExLlamaV3`), `@SSHdotCodes` (`SSHdotCodes`, `V65K` `65K+512` draft-vocab concept), `@tonyd2wild` (`tonyd2wild`, `TABLE_WARM=1`), `@sojufx` + `@Pett_K`, `@LowKey88`, `robbert229`, `tsarihan`, `sfumato-ai/seppia`, `Grawnch`, `ISTA-DASLab`, `aktor-lab` (`@lasse_ai`, `@niklaslenz_ai`), and `@0xSero`!
 
-Pure-LF patches, full JSON receipts, & Bench-Lab/Speed/Parity charts attached (`chart_01..03`).
+Pure-LF patches, full JSON receipts, & Bench-Lab/Graduation/Speed/Parity charts attached (`chart_01..04`).

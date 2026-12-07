@@ -25,6 +25,8 @@ All numbers below are independently verified with pinned seeds, `0 B` CUDA regis
 
 ![Bench-Lab Anti-Drift & Footprint Comparison](results/charts/chart_01_benchlab_anti_drift.png)
 
+![Full 805-Item Graduation Benchmarks (Official FP8 vs EXL3-3090-v1)](results/charts/chart_04_graduation_benchmarks.png)
+
 ![Dual-Platform 1x Speed Climb](results/charts/chart_02_speed_climb_1x.png)
 
 ![Public Parity Scorecard (1x First)](results/charts/chart_03_public_parity.png)
