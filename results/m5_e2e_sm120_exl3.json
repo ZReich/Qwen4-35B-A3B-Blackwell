@@ -1,0 +1,221 @@
+{
+  "all_passed": true,
+  "platform": "sm120",
+  "power_limit_w": 300.0,
+  "max_context": 262144,
+  "require_exact_cand": false,
+  "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+  "max_model_len": 262144,
+  "decode": {
+    "C1": 218.79,
+    "C2": 440.03,
+    "C3": 551.09,
+    "S1": 167.37,
+    "S2": 269.06,
+    "DEC_GEO": 298.99,
+    "C1_SHA": "3e4492c7ed36",
+    "C1_TOKEN_SHA256": "38abc7259ec7246367bd395149d47068393810d62d227ce0a182ac322855ac6e",
+    "P1": 182.17,
+    "P2": 141.25,
+    "P3": 53.45,
+    "S3": 432.25,
+    "T3": 329.32,
+    "climb_geo": 229.1
+  },
+  "agentic": {
+    "GEO_ALL": 241.52,
+    "GEO_RAW": 227.57,
+    "GEO_JSON": 256.34,
+    "AGG": 262.42,
+    "cats": {
+      "code_refactor": 292.34,
+      "edit_file_json": 261.48,
+      "write_file_json": 251.29,
+      "diff_patch": 177.15
+    },
+    "all_valid": true,
+    "tasks": {
+      "code_refactor_py": {
+        "category": "code_refactor",
+        "tps": 287.0,
+        "sha": "4c499e5fde93",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "code_refactor_zig": {
+        "category": "code_refactor",
+        "tps": 297.78,
+        "sha": "dae65d5d76bd",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "edit_file_json_py": {
+        "category": "edit_file_json",
+        "tps": 254.12,
+        "sha": "c9728eb271d0",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "edit_file_json_zig": {
+        "category": "edit_file_json",
+        "tps": 269.06,
+        "sha": "80712cb82c87",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "write_file_json_py": {
+        "category": "write_file_json",
+        "tps": 224.76,
+        "sha": "0b5387022f1c",
+        "esc_nl": 2,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "write_file_json_zig": {
+        "category": "write_file_json",
+        "tps": 280.96,
+        "sha": "597b50c20bc8",
+        "esc_nl": 1,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "diff_patch_py": {
+        "category": "diff_patch",
+        "tps": 176.04,
+        "sha": "9db366c33bb8",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "diff_patch_zig": {
+        "category": "diff_patch",
+        "tps": 178.26,
+        "sha": "a71d55f2a835",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      }
+    }
+  },
+  "prefill": {
+    "buckets": {
+      "16384": {
+        "prompt_tokens": 13314,
+        "cached_tokens": 15,
+        "sec": 1.6579,
+        "tok_s": 8021.6,
+        "ok_text": "OK"
+      },
+      "32768": {
+        "prompt_tokens": 26566,
+        "cached_tokens": 15,
+        "sec": 3.2388,
+        "tok_s": 8197.9,
+        "ok_text": "OK"
+      }
+    },
+    "prefill_geo": 8109.3
+  },
+  "prompt_reuse": {
+    "cold_cached": 0,
+    "turn_ratios": [
+      0.9617,
+      0.9779,
+      0.9783
+    ],
+    "min_ratio": 0.9617,
+    "passed": true
+  },
+  "needles": [
+    {
+      "target_tokens": 255000,
+      "depth": 0.5,
+      "passkey": "LAB-KEY-E7049C-255000",
+      "prompt_tokens": 105233,
+      "recalled": true,
+      "response": "LAB-KEY-E7049C-255000",
+      "ttft_ms": 13515.05,
+      "turn1_cached": 15,
+      "passed": true,
+      "turn2_recalled": true,
+      "turn2_prompt_tokens": 105270,
+      "turn2_cached_tokens": 105228,
+      "turn2_reuse_ratio": 0.9996
+    }
+  ],
+  "math": {
+    "passed": 10,
+    "total": 10
+  },
+  "code": {
+    "passed": 5,
+    "total": 5
+  },
+  "hard20": {
+    "math_passed": 11,
+    "math_total": 12,
+    "code_passed": 7,
+    "code_total": 8,
+    "total_passed": 18,
+    "total": 20,
+    "acc_pct": 90.0
+  },
+  "exp224": {
+    "ans": "679",
+    "early_cancelled": true,
+    "reasoning_effort": "medium",
+    "wall_s": 1.3988,
+    "branches": [
+      {
+        "ans": "679",
+        "tokens": 327,
+        "aborted": false
+      },
+      {
+        "ans": "679",
+        "tokens": 366,
+        "aborted": false
+      },
+      {
+        "ans": "221",
+        "tokens": 1,
+        "aborted": true
+      }
+    ]
+  },
+  "exactness": {
+    "passed": true,
+    "checks": {
+      "draft_flag_match": true,
+      "speculative_counts_match": true,
+      "drafted_vs_plain_sha": true,
+      "repeatability_sha": true,
+      "solo_vs_concurrent_sha": true,
+      "token_ids_len_match": true,
+      "cold_vs_warm_cache": true,
+      "seed_control_diverges": true
+    },
+    "c1_sha": "f90bf530c96b",
+    "token_sha256": "f90bf530c96b68d64c80f51aa8be5d6f23fa17764425c8df4b1ed86c75db44a1"
+  },
+  "abba": null,
+  "candidate": null,
+  "telemetry": null,
+  "hygiene": {
+    "crlf_errors": [],
+    "privacy_errors": [],
+    "style_errors": []
+  }
+}

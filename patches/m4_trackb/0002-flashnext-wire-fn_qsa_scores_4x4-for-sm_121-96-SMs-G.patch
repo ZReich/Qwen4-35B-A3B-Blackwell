@@ -11,8 +11,9 @@ Subject: [PATCH 2/7] flashnext: wire fn_qsa_scores_4x4* for sm_121 (<96 SMs) +
 Smoke PASS: C1 code 49.1 (+1.7%), C4 code 172.7 (+1.1%), cold_16k 47.43 (+3.5%),
 135k needle 100% (3950 PF / 34.28 dec), exact 6/6 + --pad 3072.
 
-Attribution: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab),
-RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, Frontier contributors.
+Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, HybridQuant (arXiv:2611.38968)
 ---
  docs/environment-names.md                     |  1 +
  docs/environment.md                           |  2 +-

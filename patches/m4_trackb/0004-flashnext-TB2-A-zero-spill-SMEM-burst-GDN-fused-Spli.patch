@@ -5,6 +5,10 @@ Subject: [PATCH 4/7] flashnext: TB2-A zero-spill SMEM-burst GDN fused +
  Split-V + KREG=1 + <64 copy bypass
 
 Eliminates fn_gdn_fused & fn_gdn_fused_h8 --fmad=false register spills (0/0/0 across sm_80..sm_121a) via dead-SMEM xws burst + inline zbuf, adds W7-NEON-09 Split-V (sms >= 96 ? 8 : 1), W5-NEON-10 verify fusion (v8 + toggleable fused_late), KREG=1, and Track A <64-tok copy bypass. Credit: ashhart/TensorFold, MiaAI-Lab, RadixArk/DFlash2, z-lab/dflash, Astra 6.2, Gemini 4 Neon, Opus 5.5, Grok 4.7.
+
+Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, HybridQuant (arXiv:2611.38968)
 ---
  docs/environment-names.md                     |   3 +
  zig/kernels/cuda/flashnext_batch.cu           |   1 +

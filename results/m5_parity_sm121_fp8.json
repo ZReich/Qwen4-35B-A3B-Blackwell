@@ -1,0 +1,893 @@
+{
+  "milestone": "M5-Phase-B",
+  "platform": "sm_121",
+  "host": "spark-2",
+  "device": "NVIDIA DGX Spark (GB10, 20 SMs, 273 GB/s LPDDR5X UMA, 121.6 GiB)",
+  "precision": "Official FP8 (HF block-128x128)",
+  "prompt_cache_gib": 0,
+  "kv_cache": "fp8",
+  "provenance": {
+    "git_commit": "86f911d076de79a27afec591342014279ef9241f",
+    "branch": "qwen4-m4c-unified",
+    "docker_image": "tensorfold-qwen4:m4c-unified-sm121",
+    "docker_image_sha256": "sha256:11a191529741d9d3f0f231a8431114fccdd75e68477255cecf2522a15ac2584a",
+    "model_path": "/models/Qwen4-35B-A3B-FP8",
+    "drafter_path": "/models/Qwen4-35B-A3B-Dflash2",
+    "checkpoint_config_sha256": "fd8c8182b75563f52bec557fabaa54b451dbb2a34ae80e2d641cf1c3ea51e70f",
+    "checkpoint_index_sha256": "2b2c439ee21216b63d9fb49fe214c37f527077f4b40454a34c6e87ced12c0d28",
+    "drafter_config_sha256": "62812584d0cb5a1824a8141d7996cd546a97df952fe785a8e6e0c07e96a0801f",
+    "drafter_safetensors_sha256": "50dd263ecee4e8e8ec26c1a7c3d3b9630450305483c35cad2f4b60cb7ad3dc9d",
+    "v65k_policy": "AUTO-ON (TF_FLASHNEXT_DFLASH_V65K unset; static=65024, ring=512, gscale=0.000142)",
+    "env_flags_m4c_spark_fp8": [
+      "TENSORFOLD_MEMORY_RESERVE_GIB=2",
+      "TENSORFOLD_NO_UPDATE_CHECK=1",
+      "TF_FLASHNEXT_TABLE_WARM=1",
+      "TF_FLASHNEXT_PLE_IO=pread",
+      "TF_FLASHNEXT_WARM_AHEAD=1",
+      "TF_FLASHNEXT_DFLASH2_TAP=mean",
+      "TF_FLASHNEXT_DRAFT_CONFIDENCE=0.7",
+      "TF_FLASHNEXT_DRAFT_EDGE=1",
+      "TF_FLASHNEXT_DFLASH_GRAPH=1",
+      "TF_FLASHNEXT_ATTN_LANES=1",
+      "TF_FLASHNEXT_WINDOW_GRAPH=1"
+    ],
+    "docker_cmd_plain_256k": "docker run -d --gpus all --ipc=host --network host --ulimit memlock=-1 --ulimit stack=67108864 -e TENSORFOLD_MEMORY_RESERVE_GIB=2 -e TENSORFOLD_NO_UPDATE_CHECK=1 -e TF_FLASHNEXT_TABLE_WARM=1 -e TF_FLASHNEXT_PLE_IO=pread -e TF_FLASHNEXT_WARM_AHEAD=1 -e TF_FLASHNEXT_ATTN_LANES=1 -e TF_FLASHNEXT_WINDOW_GRAPH=1 -v <models>/Qwen4-35B-A3B-FP8:/models/qwen4:ro tensorfold-qwen4:m4c-unified-sm121 tensorfold-native serve /models/qwen4 --name Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8889 --context 262144 --parallel 8 --max-tokens 32768 --temperature 1.0 --top-p 0.95 --top-k 20 --thinking --prompt-cache-gib 0 --no-drafts --kv-cache fp8",
+    "docker_cmd_drafted_256k": "docker run -d --gpus all --ipc=host --network host --ulimit memlock=-1 --ulimit stack=67108864 -e TENSORFOLD_MEMORY_RESERVE_GIB=2 -e TENSORFOLD_NO_UPDATE_CHECK=1 -e TF_FLASHNEXT_TABLE_WARM=1 -e TF_FLASHNEXT_PLE_IO=pread -e TF_FLASHNEXT_WARM_AHEAD=1 -e TF_FLASHNEXT_DFLASH2_TAP=mean -e TF_FLASHNEXT_DRAFT_CONFIDENCE=0.7 -e TF_FLASHNEXT_DRAFT_EDGE=1 -e TF_FLASHNEXT_DFLASH_GRAPH=1 -e TF_FLASHNEXT_ATTN_LANES=1 -e TF_FLASHNEXT_WINDOW_GRAPH=1 -v <models>/Qwen4-35B-A3B-FP8:/models/qwen4:ro -v <models>/Qwen4-35B-A3B-Dflash2:/models/draft:ro tensorfold-qwen4:m4c-unified-sm121 tensorfold-native serve /models/qwen4 --name Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8889 --context 262144 --parallel 8 --max-tokens 32768 --temperature 1.0 --top-p 0.95 --top-k 20 --thinking --prompt-cache-gib 0 --drafter /models/draft --kv-cache fp8",
+    "docker_cmd_needle_1m": "docker run -d --gpus all --ipc=host --network host --ulimit memlock=-1 --ulimit stack=67108864 -e TENSORFOLD_MEMORY_RESERVE_GIB=2 -e TENSORFOLD_NO_UPDATE_CHECK=1 -e TF_FLASHNEXT_TABLE_WARM=1 -e TF_FLASHNEXT_PLE_IO=pread -e TF_FLASHNEXT_WARM_AHEAD=1 -e TF_FLASHNEXT_DFLASH2_TAP=mean -e TF_FLASHNEXT_DRAFT_CONFIDENCE=0.7 -e TF_FLASHNEXT_DRAFT_EDGE=1 -e TF_FLASHNEXT_DFLASH_GRAPH=1 -e TF_FLASHNEXT_ATTN_LANES=1 -e TF_FLASHNEXT_WINDOW_GRAPH=1 -v <models>/Qwen4-35B-A3B-FP8:/models/qwen4:ro -v <models>/Qwen4-35B-A3B-Dflash2:/models/draft:ro tensorfold-qwen4:m4c-unified-sm121 tensorfold-native serve /models/qwen4 --name Qwen4-35B-A3B-FP8 --host 127.0.0.1 --port 8889 --context 1048576 --parallel 1 --max-tokens 32768 --temperature 1.0 --top-p 0.95 --top-k 20 --thinking --prompt-cache-gib 0 --drafter /models/draft --kv-cache fp8"
+  },
+  "single_stream_1x": {
+    "plain_no_drafts": {
+      "8k": {
+        "code": {
+          "256": {
+            "prompt_tokens": 8213,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 35.4,
+            "e2e_tok_s": 28.27,
+            "prefill_tok_s": 4444.58,
+            "ttft_ms": 1852.44,
+            "tokens_per_round": 1.003921568627451,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "c23515b1a63c",
+            "reps": 2
+          },
+          "1024": {
+            "prompt_tokens": 8153,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 35.36,
+            "e2e_tok_s": 33.28,
+            "prefill_tok_s": 4441.88,
+            "ttft_ms": 1840.04,
+            "tokens_per_round": 1.0009775171065494,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "6d3cb77598cc",
+            "reps": 2
+          }
+        },
+        "prose": {
+          "256": {
+            "prompt_tokens": 8189,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 35.27,
+            "e2e_tok_s": 28.36,
+            "prefill_tok_s": 4567.15,
+            "ttft_ms": 1797.15,
+            "tokens_per_round": 1.003921568627451,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "edfc9a887c11",
+            "reps": 2
+          },
+          "1024": {
+            "prompt_tokens": 8191,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 35.3,
+            "e2e_tok_s": 33.27,
+            "prefill_tok_s": 4562.99,
+            "ttft_ms": 1800.64,
+            "tokens_per_round": 1.0009775171065494,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "e5ef05cb90e0",
+            "reps": 2
+          }
+        },
+        "structured": {
+          "256": {
+            "prompt_tokens": 8168,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 35.2,
+            "e2e_tok_s": 28.18,
+            "prefill_tok_s": 4450.86,
+            "ttft_ms": 1837.77,
+            "tokens_per_round": 1.003921568627451,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "5207cfb9a5e3",
+            "reps": 2
+          },
+          "1024": {
+            "prompt_tokens": 8170,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 35.23,
+            "e2e_tok_s": 33.16,
+            "prefill_tok_s": 4442.52,
+            "ttft_ms": 1842.7,
+            "tokens_per_round": 1.0009775171065494,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "0f8b88fac32f",
+            "reps": 2
+          }
+        }
+      },
+      "128k": {
+        "code": {
+          "256": {
+            "prompt_tokens": 131097,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 34.05,
+            "e2e_tok_s": 6.47,
+            "prefill_tok_s": 4090.57,
+            "ttft_ms": 32080.76,
+            "tokens_per_round": 1.003921568627451,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "2a90fcb4ff4b",
+            "reps": 1
+          },
+          "1024": {
+            "prompt_tokens": 131091,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 34.21,
+            "e2e_tok_s": 16.55,
+            "prefill_tok_s": 4104.91,
+            "ttft_ms": 31969.65,
+            "tokens_per_round": 1.0009775171065494,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "a5115305b392",
+            "reps": 1
+          }
+        },
+        "prose": {
+          "256": {
+            "prompt_tokens": 131068,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 34.14,
+            "e2e_tok_s": 6.68,
+            "prefill_tok_s": 4255.51,
+            "ttft_ms": 30856.02,
+            "tokens_per_round": 1.003921568627451,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "d6cdec78d719",
+            "reps": 1
+          },
+          "1024": {
+            "prompt_tokens": 131070,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 34.29,
+            "e2e_tok_s": 16.88,
+            "prefill_tok_s": 4257.25,
+            "ttft_ms": 30840.79,
+            "tokens_per_round": 1.0009775171065494,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "9b304cdf4041",
+            "reps": 1
+          }
+        },
+        "structured": {
+          "256": {
+            "prompt_tokens": 131087,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 34.1,
+            "e2e_tok_s": 6.55,
+            "prefill_tok_s": 4149.35,
+            "ttft_ms": 31624.55,
+            "tokens_per_round": 1.003921568627451,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "733f5b59e770",
+            "reps": 1
+          },
+          "1024": {
+            "prompt_tokens": 131089,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 34.24,
+            "e2e_tok_s": 16.66,
+            "prefill_tok_s": 4154.77,
+            "ttft_ms": 31593.49,
+            "tokens_per_round": 1.0009775171065494,
+            "acceptance_rate": 0.0,
+            "finish_reason": "length",
+            "token_sha": "9a12872e94c0",
+            "reps": 1
+          }
+        }
+      }
+    },
+    "drafted_dflash2": {
+      "8k": {
+        "code": {
+          "256": {
+            "prompt_tokens": 8213,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 62.02,
+            "e2e_tok_s": 42.81,
+            "prefill_tok_s": 4408.16,
+            "ttft_ms": 1866.7,
+            "tokens_per_round": 2.5346534653465347,
+            "acceptance_rate": 0.3025540275049116,
+            "finish_reason": "length",
+            "token_sha": "d37bd1753b3f",
+            "reps": 2
+          },
+          "1024": {
+            "prompt_tokens": 8153,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 71.92,
+            "e2e_tok_s": 63.69,
+            "prefill_tok_s": 4406.21,
+            "ttft_ms": 1853.94,
+            "tokens_per_round": 3.190031152647975,
+            "acceptance_rate": 0.3478476001979218,
+            "finish_reason": "length",
+            "token_sha": "b2a6c66c84f8",
+            "reps": 2
+          }
+        },
+        "prose": {
+          "256": {
+            "prompt_tokens": 8189,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 48.19,
+            "e2e_tok_s": 36.04,
+            "prefill_tok_s": 4527.8,
+            "ttft_ms": 1812.06,
+            "tokens_per_round": 1.8823529411764706,
+            "acceptance_rate": 0.238,
+            "finish_reason": "length",
+            "token_sha": "7c2f9f81c72e",
+            "reps": 2
+          },
+          "1024": {
+            "prompt_tokens": 8191,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 47.23,
+            "e2e_tok_s": 43.62,
+            "prefill_tok_s": 4522.79,
+            "ttft_ms": 1814.42,
+            "tokens_per_round": 1.7564322469982847,
+            "acceptance_rate": 0.21335268505079827,
+            "finish_reason": "length",
+            "token_sha": "c7df66d6e4e4",
+            "reps": 2
+          }
+        },
+        "structured": {
+          "256": {
+            "prompt_tokens": 8168,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 69.9,
+            "e2e_tok_s": 46.45,
+            "prefill_tok_s": 4405.54,
+            "ttft_ms": 1856.8,
+            "tokens_per_round": 3.2,
+            "acceptance_rate": 0.36382536382536385,
+            "finish_reason": "length",
+            "token_sha": "146a55ed1450",
+            "reps": 2
+          },
+          "1024": {
+            "prompt_tokens": 8170,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 67.16,
+            "e2e_tok_s": 59.9,
+            "prefill_tok_s": 4396.99,
+            "ttft_ms": 1861.73,
+            "tokens_per_round": 3.0843373493975905,
+            "acceptance_rate": 0.2936676583085423,
+            "finish_reason": "length",
+            "token_sha": "73cadfbfcd2e",
+            "reps": 2
+          }
+        }
+      },
+      "128k": {
+        "code": {
+          "256": {
+            "prompt_tokens": 131097,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 63.61,
+            "e2e_tok_s": 7.06,
+            "prefill_tok_s": 4071.74,
+            "ttft_ms": 32228.64,
+            "tokens_per_round": 2.752688172043011,
+            "acceptance_rate": 0.32335329341317365,
+            "finish_reason": "length",
+            "token_sha": "4e33d7bbb51f",
+            "reps": 1
+          },
+          "1024": {
+            "prompt_tokens": 131091,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 80.82,
+            "e2e_tok_s": 22.85,
+            "prefill_tok_s": 4080.91,
+            "ttft_ms": 32157.7,
+            "tokens_per_round": 3.6441281138790034,
+            "acceptance_rate": 0.4032608695652174,
+            "finish_reason": "length",
+            "token_sha": "edf6457c1fa7",
+            "reps": 1
+          }
+        },
+        "prose": {
+          "256": {
+            "prompt_tokens": 131068,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 46.53,
+            "e2e_tok_s": 7.01,
+            "prefill_tok_s": 4227.62,
+            "ttft_ms": 31053.69,
+            "tokens_per_round": 1.8686131386861313,
+            "acceptance_rate": 0.2318271119842829,
+            "finish_reason": "length",
+            "token_sha": "1d55e50e2bb9",
+            "reps": 1
+          },
+          "1024": {
+            "prompt_tokens": 131070,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 42.2,
+            "e2e_tok_s": 18.52,
+            "prefill_tok_s": 4228.18,
+            "ttft_ms": 31048.78,
+            "tokens_per_round": 1.654281098546042,
+            "acceptance_rate": 0.18405466970387244,
+            "finish_reason": "length",
+            "token_sha": "e1dca75ac874",
+            "reps": 1
+          }
+        },
+        "structured": {
+          "256": {
+            "prompt_tokens": 131087,
+            "completion_tokens": 256,
+            "cached_tokens": 0,
+            "decode_tok_s": 68.6,
+            "e2e_tok_s": 7.17,
+            "prefill_tok_s": 4102.81,
+            "ttft_ms": 31982.34,
+            "tokens_per_round": 3.011764705882353,
+            "acceptance_rate": 0.36616702355460384,
+            "finish_reason": "length",
+            "token_sha": "9c0c18b372bb",
+            "reps": 1
+          },
+          "1024": {
+            "prompt_tokens": 131089,
+            "completion_tokens": 1024,
+            "cached_tokens": 0,
+            "decode_tok_s": 77.28,
+            "e2e_tok_s": 22.62,
+            "prefill_tok_s": 4098.75,
+            "ttft_ms": 32024.76,
+            "tokens_per_round": 3.683453237410072,
+            "acceptance_rate": 0.3510838831291235,
+            "finish_reason": "length",
+            "token_sha": "2bbd17679694",
+            "reps": 1
+          }
+        }
+      }
+    },
+    "climb_bench_256": {
+      "label": "m5_fp8_256",
+      "C1": 72.65,
+      "C2": 104.85,
+      "C3": 134.32,
+      "S1": 63.17,
+      "S2": 74.78,
+      "DEC_GEO": 86.47,
+      "C1_SHA": "efed6c0bdc46",
+      "C1_ALL_SHAS": [
+        "efed6c0bdc46",
+        "efed6c0bdc46",
+        "efed6c0bdc46"
+      ]
+    },
+    "climb_bench_1024": {
+      "label": "m5_fp8_1024",
+      "C1": 79.44,
+      "C2": 113.48,
+      "C3": 140.5,
+      "S1": 66.47,
+      "S2": 77.45,
+      "DEC_GEO": 91.8,
+      "C1_SHA": "a3db978785ba",
+      "C1_ALL_SHAS": [
+        "a3db978785ba",
+        "a3db978785ba",
+        "a3db978785ba"
+      ]
+    },
+    "agentic_copy_bench": {
+      "label": "m5_fp8_agentic",
+      "geo_all": 144.9,
+      "geo_raw": 124.5,
+      "geo_json": 168.7,
+      "agg_tps": 148.6,
+      "total_ct": 2410,
+      "total_dt": 16.22,
+      "cats": {
+        "code_refactor": 183.1,
+        "edit_file_json": 173.2,
+        "write_file_json": 164.4,
+        "diff_patch": 84.7
+      },
+      "tasks": {
+        "code_refactor_py": {
+          "cat": "code_refactor",
+          "pt": 612,
+          "ct": 260,
+          "cached": 0,
+          "dt": 1.254,
+          "tps": 207.3,
+          "sha": "93850308dd0f",
+          "clen": 917,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "code_refactor_zig": {
+          "cat": "code_refactor",
+          "pt": 629,
+          "ct": 304,
+          "cached": 0,
+          "dt": 1.88,
+          "tps": 161.7,
+          "sha": "cc66e280dd63",
+          "clen": 909,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "edit_file_json_py": {
+          "cat": "edit_file_json",
+          "pt": 644,
+          "ct": 522,
+          "cached": 0,
+          "dt": 2.618,
+          "tps": 199.4,
+          "sha": "05b203e99e10",
+          "clen": 1764,
+          "esc_nl": 38,
+          "esc_qt": 76
+        },
+        "edit_file_json_zig": {
+          "cat": "edit_file_json",
+          "pt": 649,
+          "ct": 333,
+          "cached": 0,
+          "dt": 2.214,
+          "tps": 150.4,
+          "sha": "6090ba901c1d",
+          "clen": 929,
+          "esc_nl": 19,
+          "esc_qt": 0
+        },
+        "write_file_json_py": {
+          "cat": "write_file_json",
+          "pt": 630,
+          "ct": 303,
+          "cached": 0,
+          "dt": 1.671,
+          "tps": 181.3,
+          "sha": "9d84c74a6683",
+          "clen": 1067,
+          "esc_nl": 27,
+          "esc_qt": 46
+        },
+        "write_file_json_zig": {
+          "cat": "write_file_json",
+          "pt": 636,
+          "ct": 303,
+          "cached": 0,
+          "dt": 2.033,
+          "tps": 149.0,
+          "sha": "2ad7b12ad469",
+          "clen": 913,
+          "esc_nl": 28,
+          "esc_qt": 2
+        },
+        "diff_patch_py": {
+          "cat": "diff_patch",
+          "pt": 619,
+          "ct": 188,
+          "cached": 0,
+          "dt": 2.362,
+          "tps": 79.6,
+          "sha": "d045addbba73",
+          "clen": 640,
+          "esc_nl": 0,
+          "esc_qt": 0
+        },
+        "diff_patch_zig": {
+          "cat": "diff_patch",
+          "pt": 618,
+          "ct": 197,
+          "cached": 0,
+          "dt": 2.188,
+          "tps": 90.1,
+          "sha": "bffa1244a080",
+          "clen": 537,
+          "esc_nl": 0,
+          "esc_qt": 0
+        }
+      }
+    }
+  },
+  "multi_stream_concurrency": {
+    "plain_no_drafts": {
+      "prose": {
+        "C1": {
+          "concurrency": 1,
+          "aggregate_tok_s": 35.31,
+          "per_stream_tok_s": 35.71,
+          "ttft_ms": 107.67,
+          "reps": 3
+        },
+        "C2": {
+          "concurrency": 2,
+          "aggregate_tok_s": 61.41,
+          "per_stream_tok_s": 31.2,
+          "ttft_ms": 161.74,
+          "reps": 3
+        },
+        "C4": {
+          "concurrency": 4,
+          "aggregate_tok_s": 100.34,
+          "per_stream_tok_s": 25.67,
+          "ttft_ms": 268.81,
+          "reps": 3
+        },
+        "C8": {
+          "concurrency": 8,
+          "aggregate_tok_s": 156.0,
+          "per_stream_tok_s": 20.18,
+          "ttft_ms": 481.92,
+          "reps": 2
+        }
+      },
+      "code": {
+        "C1": {
+          "concurrency": 1,
+          "aggregate_tok_s": 35.31,
+          "per_stream_tok_s": 35.73,
+          "ttft_ms": 112.03,
+          "reps": 3
+        },
+        "C2": {
+          "concurrency": 2,
+          "aggregate_tok_s": 62.36,
+          "per_stream_tok_s": 31.71,
+          "ttft_ms": 166.56,
+          "reps": 3
+        },
+        "C4": {
+          "concurrency": 4,
+          "aggregate_tok_s": 101.62,
+          "per_stream_tok_s": 26.03,
+          "ttft_ms": 277.96,
+          "reps": 3
+        },
+        "C8": {
+          "concurrency": 8,
+          "aggregate_tok_s": 168.17,
+          "per_stream_tok_s": 21.86,
+          "ttft_ms": 501.44,
+          "reps": 2
+        }
+      }
+    },
+    "drafted_dflash2": {
+      "prose": {
+        "C1": {
+          "concurrency": 1,
+          "aggregate_tok_s": 53.07,
+          "per_stream_tok_s": 54.11,
+          "ttft_ms": 112.0,
+          "reps": 3
+        },
+        "C2": {
+          "concurrency": 2,
+          "aggregate_tok_s": 78.05,
+          "per_stream_tok_s": 40.77,
+          "ttft_ms": 169.08,
+          "reps": 3
+        },
+        "C4": {
+          "concurrency": 4,
+          "aggregate_tok_s": 122.66,
+          "per_stream_tok_s": 32.65,
+          "ttft_ms": 279.64,
+          "reps": 3
+        },
+        "C8": {
+          "concurrency": 8,
+          "aggregate_tok_s": 187.06,
+          "per_stream_tok_s": 25.24,
+          "ttft_ms": 507.81,
+          "reps": 2
+        }
+      },
+      "code": {
+        "C1": {
+          "concurrency": 1,
+          "aggregate_tok_s": 70.12,
+          "per_stream_tok_s": 72.17,
+          "ttft_ms": 116.42,
+          "reps": 3
+        },
+        "C2": {
+          "concurrency": 2,
+          "aggregate_tok_s": 109.28,
+          "per_stream_tok_s": 58.11,
+          "ttft_ms": 173.76,
+          "reps": 3
+        },
+        "C4": {
+          "concurrency": 4,
+          "aggregate_tok_s": 168.57,
+          "per_stream_tok_s": 45.66,
+          "ttft_ms": 289.98,
+          "reps": 3
+        },
+        "C8": {
+          "concurrency": 8,
+          "aggregate_tok_s": 263.45,
+          "per_stream_tok_s": 36.45,
+          "ttft_ms": 527.59,
+          "reps": 2
+        }
+      }
+    }
+  },
+  "cold_prefill": {
+    "8192": {
+      "target_tokens": 8192,
+      "prompt_tokens": 8180,
+      "cached_tokens": 0,
+      "prefill_tok_s": 4471.22,
+      "prefill_seconds": 1.829,
+      "ttft_ms": 1832.47,
+      "runs_tok_s": [
+        4476.65,
+        4455.1,
+        4471.22
+      ]
+    },
+    "16384": {
+      "target_tokens": 16384,
+      "prompt_tokens": 16382,
+      "cached_tokens": 0,
+      "prefill_tok_s": 4516.97,
+      "prefill_seconds": 3.627,
+      "ttft_ms": 3632.39,
+      "runs_tok_s": [
+        4516.97,
+        4526.83,
+        4512.17
+      ]
+    },
+    "32768": {
+      "target_tokens": 32768,
+      "prompt_tokens": 32757,
+      "cached_tokens": 0,
+      "prefill_tok_s": 4534.92,
+      "prefill_seconds": 7.223,
+      "ttft_ms": 7233.8,
+      "runs_tok_s": [
+        4517.27,
+        4534.92,
+        4540.63
+      ]
+    },
+    "65536": {
+      "target_tokens": 65536,
+      "prompt_tokens": 65532,
+      "cached_tokens": 0,
+      "prefill_tok_s": 4431.33,
+      "prefill_seconds": 14.788,
+      "ttft_ms": 14819.61,
+      "runs_tok_s": [
+        4425.01,
+        4433.62,
+        4431.33
+      ]
+    },
+    "131072": {
+      "target_tokens": 131072,
+      "prompt_tokens": 131059,
+      "cached_tokens": 0,
+      "prefill_tok_s": 4188.04,
+      "prefill_seconds": 31.294,
+      "ttft_ms": 31343.39,
+      "runs_tok_s": [
+        4170.51,
+        4205.57
+      ]
+    }
+  },
+  "long_context_needles_1m": {
+    "context": 1048576,
+    "parallel": 1,
+    "prompt_cache_gib": 0,
+    "kv_cache": "fp8",
+    "results": [
+      {
+        "label": "needle_262000",
+        "target_tokens": 262000,
+        "prompt_tokens": 262556,
+        "cached_tokens": 0,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 70.623,
+        "prefill_tok_s": 3717.73,
+        "decode_tok_s": 30.11,
+        "total_seconds": 71.0
+      },
+      {
+        "label": "needle_524000",
+        "target_tokens": 524000,
+        "prompt_tokens": 525196,
+        "cached_tokens": 0,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 170.517,
+        "prefill_tok_s": 3080.03,
+        "decode_tok_s": 24.94,
+        "total_seconds": 171.05
+      },
+      {
+        "label": "needle_980000",
+        "target_tokens": 980000,
+        "prompt_tokens": 982038,
+        "cached_tokens": 0,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 456.809,
+        "prefill_tok_s": 2149.78,
+        "decode_tok_s": 18.62,
+        "total_seconds": 457.59
+      }
+    ],
+    "all_passed": true,
+    "memory": {
+      "samples": 116,
+      "peak_unified_used_gib": 83.55,
+      "unified_total_gib": 121.62,
+      "model_gpu_alloc_gib": 59.02,
+      "gpu_direct_ple_auto_on": true,
+      "ple_gpu_gib": 19.07,
+      "host_ram_ple_mib": 0.0
+    },
+    "startup_summary": "info: flashnext: DFlash2 V65K NVFP4 enabled (static=65024, ring=512, gscale=0.000142)\ninfo: flashnext: GPU-direct FP8 PLE AUTO-ON (19.07 GiB uploaded; free 61.34 GiB - needed 13.64 GiB); host PLE mmaps released\n[tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 59.02 GiB; 1 stream at once, 13.64 GiB each at a 1048576-token window (fp8 caches), of 40.5 GiB left after a 2.0 GiB reserve; prompts in passes of up to 8192 rows, no prompt cache; own glue kernels\n[tensorfold] serving Qwen4-35B-A3B-FP8 at http://127.0.0.1:8889/v1 (sampling: temperature 1.0, top_k 20, top_p 0.95; drafts: DFlash2 (/models/draft) + copies; context: 1048576; loaded in 85.2s)"
+  },
+  "memory_and_ple_telemetry": {
+    "plain_256k_p8": {
+      "model_gpu_alloc_gib": 56.29,
+      "gpu_direct_ple_auto_on": true,
+      "ple_gpu_gib": 19.07,
+      "host_ram_ple_mib": 0.0,
+      "memory_snapshots": {
+        "start": {
+          "unified_used_gib": 63.87,
+          "unified_total_gib": 121.62,
+          "anon_gib": 2.05,
+          "page_cache_gib": 45.74,
+          "container_rss_gib": 0.58
+        },
+        "post_c1": {
+          "unified_used_gib": 63.98,
+          "unified_total_gib": 121.62,
+          "anon_gib": 2.08,
+          "page_cache_gib": 43.74,
+          "container_rss_gib": 0.59,
+          "tag": "post_c1"
+        },
+        "post_conc": {
+          "unified_used_gib": 64.19,
+          "unified_total_gib": 121.62,
+          "anon_gib": 2.08,
+          "page_cache_gib": 43.74,
+          "container_rss_gib": 0.6,
+          "tag": "post_conc"
+        },
+        "post_cold_pf": {
+          "unified_used_gib": 64.19,
+          "unified_total_gib": 121.62,
+          "anon_gib": 2.08,
+          "page_cache_gib": 43.74,
+          "container_rss_gib": 0.6,
+          "tag": "post_conc"
+        },
+        "peak_unified_used_gib": 64.19
+      },
+      "startup_summary": "info: flashnext: GPU-direct FP8 PLE AUTO-ON (19.07 GiB uploaded; free 58.49 GiB - needed 27.36 GiB); host PLE mmaps released\n[tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 56.29 GiB; 8 streams at once, 3.42 GiB each at a 262144-token window (fp8 caches), of 39.8 GiB left after a 2.0 GiB reserve; prompts in passes of up to 3072 rows, no prompt cache; own glue kernels\n[tensorfold] serving Qwen4-35B-A3B-FP8 at http://127.0.0.1:8889/v1 (sampling: temperature 1.0, top_k 20, top_p 0.95; drafts: off; context: 262144; loaded in 71.7s)"
+    },
+    "drafted_256k_p8": {
+      "model_gpu_alloc_gib": 56.8,
+      "gpu_direct_ple_auto_on": true,
+      "ple_gpu_gib": 19.07,
+      "host_ram_ple_mib": 0.0,
+      "memory_snapshots": {
+        "start": {
+          "unified_used_gib": 65.46,
+          "unified_total_gib": 121.62,
+          "anon_gib": 2.43,
+          "page_cache_gib": 45.32,
+          "container_rss_gib": 0.94
+        },
+        "post_c1": {
+          "unified_used_gib": 65.25,
+          "unified_total_gib": 121.62,
+          "anon_gib": 2.57,
+          "page_cache_gib": 42.36,
+          "container_rss_gib": 1.07,
+          "tag": "post_c1"
+        },
+        "post_conc": {
+          "unified_used_gib": 68.23,
+          "unified_total_gib": 121.62,
+          "anon_gib": 4.07,
+          "page_cache_gib": 41.79,
+          "container_rss_gib": 2.59,
+          "tag": "post_conc"
+        },
+        "post_cold_pf": {
+          "unified_used_gib": 68.05,
+          "unified_total_gib": 121.62,
+          "anon_gib": 4.09,
+          "page_cache_gib": 40.42,
+          "container_rss_gib": 2.6,
+          "tag": "post_cold_pf"
+        },
+        "peak_unified_used_gib": 68.23
+      },
+      "startup_summary": "info: flashnext: DFlash2 V65K NVFP4 enabled (static=65024, ring=512, gscale=0.000142)\ninfo: flashnext: GPU-direct FP8 PLE AUTO-ON (19.07 GiB uploaded; free 59.57 GiB - needed 28.48 GiB); host PLE mmaps released\n[tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 56.80 GiB; 8 streams at once, 3.56 GiB each at a 262144-token window (fp8 caches), of 39.7 GiB left after a 2.0 GiB reserve; prompts in passes of up to 3072 rows, no prompt cache; own glue kernels\n[tensorfold] serving Qwen4-35B-A3B-FP8 at http://127.0.0.1:8889/v1 (sampling: temperature 1.0, top_k 20, top_p 0.95; drafts: DFlash2 (/models/draft) + copies; context: 262144; loaded in 75.7s)"
+    },
+    "overall_peak_unified_used_gib": 83.55
+  }
+}

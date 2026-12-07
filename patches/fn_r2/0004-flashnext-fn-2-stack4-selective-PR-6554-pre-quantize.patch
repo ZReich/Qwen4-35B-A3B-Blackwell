@@ -8,7 +8,10 @@ Subject: [PATCH 4/4] flashnext(fn-2/stack4): selective PR #6554 pre-quantized
 - Runtime TF_FLASHNEXT_DENSE_FP8 stays omitted/disabled per Track A Hard-20 quality gate.
 
 Tags: PR #6554
-Credits: ashhart/TensorFold (PR #6554)
+
+Based-on: ashhart/TensorFold (7eb5b8891675382e039226dce914f67642433e85)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, tonyd2wild, sojufx
 ---
  .../families/flashnext/cuda_dense_split.zig   |  16 +-
  zig/src/families/flashnext/cuda_mtp_load.zig  |   7 +

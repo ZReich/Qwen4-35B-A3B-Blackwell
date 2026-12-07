@@ -7,7 +7,9 @@ Subject: [PATCH 3/4] flashnext(fn-2/stack3): 7-SM 0-spill flashnext_attn.cu
 - Replace libdevice sincosf Payne-Hanek 28B local_depot spill with register-only rope_sincosf (0 bit mismatches over 33.55M RoPE pairs + 256K sweep), set NB=1 on sm_90, and extract prep helpers into flashnext_attn_prep.cuh (0/0/0 B stack/spills across sm_80..sm_121a).
 - Fix Zig 0.17.0 -O ReleaseFast nested @max(@min(...)) codegen hazard using std.math.clamp / explicit conditionals.
 
-Credits: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab)
+Based-on: ashhart/TensorFold (7eb5b8891675382e039226dce914f67642433e85)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, tonyd2wild, sojufx
 ---
  zig/kernels/cuda/flashnext_attn.cu            | 291 +-----------------
  zig/kernels/cuda/flashnext_attn_lanes.cuh     |   2 +-

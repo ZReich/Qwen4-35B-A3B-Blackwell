@@ -1,0 +1,400 @@
+{
+  "schema": "m5_e2e_sm121_exl3_v1",
+  "milestone": "M5-Phase-B",
+  "timestamp": "2026-12-07T06:09:00Z",
+  "platform": "sm121",
+  "host": "spark-1",
+  "software": {
+    "engine": "ashhart/TensorFold (M4C frozen unified adaptive sm_120/sm_121/EXL3 + V65K AUTO-ON)",
+    "commit": "86f911d076de79a27afec591342014279ef9241f",
+    "branch": "qwen4-m4c-unified",
+    "docker_image": "tensorfold-qwen4:m4c-unified-sm121",
+    "docker_image_sha256": "sha256:11a191529741d9d3f0f231a8431114fccdd75e68477255cecf2522a15ac2584a",
+    "tensorfold_native_version": "1.3.8",
+    "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+    "model_index_sha256": "a9f4f4bf6f18e6ec6e70e3749cc7c2d296d92c3bc92c253c1d9ff3927d45bac8",
+    "model_manifest_sha256": "2710dfb360a3a60a87adbd82a9e8283774a3499db9563a1d97641311d3725fa1",
+    "bpw_moe": 2.6333,
+    "drafter": "RadixArk/Qwen4-35B-A3B-Dflash2@cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7",
+    "drafter_safetensors_sha256": "50dd263ecee4e8e8ec26c1a7c3d3b9630450305483c35cad2f4b60cb7ad3dc9d",
+    "v65k_auto_on": true,
+    "v65k_log": "info: flashnext: DFlash2 V65K NVFP4 enabled (static=65024, ring=512, gscale=0.000142)",
+    "attribution": [
+      "ashhart/TensorFold (Apache-2.0 / MIT)",
+      "SSHdotCodes (https://github.com/SSHdotCodes/qwen4-35b-a3b-pro6000) \u2014 TF_FLASHNEXT_DFLASH_V65K AUTO-ON (65,024 static + 512 ring NVFP4 + top-16 BF16 rerank)",
+      "tonyd2wild \u2014 TF_FLASHNEXT_TABLE_WARM=1 madvise page-cache warm-up",
+      "RadixArk/Qwen4-35B-A3B-Dflash2 & z-lab/dflash (MIT)",
+      "turboderp-org/exllamav3 (MIT) & MiaAI-Lab/exl3-fast-quant (MIT/Apache-2.0)",
+      "SealKV (arXiv:2612.02036) & HybridQuant (arXiv:2611.38968)"
+    ]
+  },
+  "live_server_config": {
+    "command": "tensorfold-native serve /models/qwen4 --name Qwen4-35B-A3B-EXL3-3090-v1 --host 127.0.0.1 --port 8881 --context 524288 --parallel 4 --max-tokens 32768 --temperature 1.0 --top-p 0.95 --top-k 20 --thinking --prompt-cache-gib 4 --drafter /models/draft --kv-cache fp8",
+    "note": "Prompt cache enabled (--prompt-cache-gib 4) as required by E2E prefix-reuse and Turn-2 cached needle tests."
+  },
+  "e2e_runner_live": {
+    "all_passed": false,
+    "platform": "sm121",
+    "power_limit_w": 300.0,
+    "max_context": 524288,
+    "require_exact_cand": false,
+    "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+    "max_model_len": 524288,
+    "decode": {
+      "C1": 67.53,
+      "C2": 110.13,
+      "C3": 127.86,
+      "S1": 68.46,
+      "S2": 104.49,
+      "DEC_GEO": 92.58,
+      "C1_SHA": "789e009871c1",
+      "C1_TOKEN_SHA256": "5afbf52721edd001f4c872bd85292da38791a2df38eb81f270a352a30030ef82",
+      "P1": 61.71,
+      "P2": 111.41,
+      "P3": 160.96,
+      "S3": 146.33,
+      "T3": 117.32,
+      "climb_geo": 102.39
+    },
+    "agentic": {
+      "GEO_ALL": 76.41,
+      "GEO_RAW": 66.49,
+      "GEO_JSON": 87.81,
+      "AGG": 80.46,
+      "cats": {
+        "code_refactor": 90.52,
+        "edit_file_json": 91.51,
+        "write_file_json": 84.26,
+        "diff_patch": 48.83
+      },
+      "all_valid": true,
+      "tasks": {
+        "code_refactor_py": {
+          "category": "code_refactor",
+          "tps": 101.82,
+          "sha": "c9c180443d50",
+          "esc_nl": 0,
+          "esc_qt": 0,
+          "valid": true,
+          "detail": "ok"
+        },
+        "code_refactor_zig": {
+          "category": "code_refactor",
+          "tps": 80.48,
+          "sha": "9525ef6dd1b2",
+          "esc_nl": 0,
+          "esc_qt": 0,
+          "valid": true,
+          "detail": "ok"
+        },
+        "edit_file_json_py": {
+          "category": "edit_file_json",
+          "tps": 103.06,
+          "sha": "681cc4caca29",
+          "esc_nl": 0,
+          "esc_qt": 0,
+          "valid": true,
+          "detail": "ok"
+        },
+        "edit_file_json_zig": {
+          "category": "edit_file_json",
+          "tps": 81.25,
+          "sha": "80712cb82c87",
+          "esc_nl": 0,
+          "esc_qt": 0,
+          "valid": true,
+          "detail": "ok"
+        },
+        "write_file_json_py": {
+          "category": "write_file_json",
+          "tps": 79.62,
+          "sha": "0b5387022f1c",
+          "esc_nl": 2,
+          "esc_qt": 0,
+          "valid": true,
+          "detail": "ok"
+        },
+        "write_file_json_zig": {
+          "category": "write_file_json",
+          "tps": 89.17,
+          "sha": "597b50c20bc8",
+          "esc_nl": 1,
+          "esc_qt": 0,
+          "valid": true,
+          "detail": "ok"
+        },
+        "diff_patch_py": {
+          "category": "diff_patch",
+          "tps": 54.84,
+          "sha": "9db366c33bb8",
+          "esc_nl": 0,
+          "esc_qt": 0,
+          "valid": true,
+          "detail": "ok"
+        },
+        "diff_patch_zig": {
+          "category": "diff_patch",
+          "tps": 43.48,
+          "sha": "a71d55f2a835",
+          "esc_nl": 0,
+          "esc_qt": 0,
+          "valid": true,
+          "detail": "ok"
+        }
+      }
+    },
+    "prefill": {
+      "buckets": {
+        "16384": {
+          "prompt_tokens": 13314,
+          "cached_tokens": 15,
+          "sec": 3.9087,
+          "tok_s": 3402.4,
+          "ok_text": "OK"
+        },
+        "32768": {
+          "prompt_tokens": 26566,
+          "cached_tokens": 15,
+          "sec": 7.1987,
+          "tok_s": 3688.3,
+          "ok_text": "OK"
+        }
+      },
+      "prefill_geo": 3542.5
+    },
+    "prompt_reuse": {
+      "cold_cached": 0,
+      "turn_ratios": [
+        0.9609,
+        0.9786,
+        0.979
+      ],
+      "min_ratio": 0.9609,
+      "passed": true
+    },
+    "needles": [
+      {
+        "target_tokens": 4096,
+        "depth": 0.5,
+        "passkey": "LAB-KEY-242489-4096",
+        "prompt_tokens": 1735,
+        "recalled": true,
+        "response": "LAB-KEY-242489-4096",
+        "ttft_ms": 650.29,
+        "turn1_cached": 15,
+        "passed": true,
+        "turn2_recalled": true,
+        "turn2_prompt_tokens": 1771,
+        "turn2_cached_tokens": 1730,
+        "turn2_reuse_ratio": 0.9768
+      },
+      {
+        "target_tokens": 16384,
+        "depth": 0.5,
+        "passkey": "LAB-KEY-406246-16384",
+        "prompt_tokens": 6802,
+        "recalled": true,
+        "response": "LAB-KEY-406246-16384",
+        "ttft_ms": 2015.25,
+        "turn1_cached": 15,
+        "passed": true,
+        "turn2_recalled": true,
+        "turn2_prompt_tokens": 6839,
+        "turn2_cached_tokens": 6797,
+        "turn2_reuse_ratio": 0.9939
+      }
+    ],
+    "math": {
+      "passed": 10,
+      "total": 10
+    },
+    "code": {
+      "passed": 5,
+      "total": 5
+    },
+    "hard20": {
+      "math_passed": 12,
+      "math_total": 12,
+      "code_passed": 5,
+      "code_total": 8,
+      "total_passed": 17,
+      "total": 20,
+      "acc_pct": 85.0
+    },
+    "exp224": {
+      "ans": "679",
+      "early_cancelled": true,
+      "reasoning_effort": "medium",
+      "wall_s": 4.4434,
+      "branches": [
+        {
+          "ans": "679",
+          "tokens": 363,
+          "aborted": false
+        },
+        {
+          "ans": "679",
+          "tokens": 398,
+          "aborted": false
+        },
+        {
+          "ans": "4",
+          "tokens": 1,
+          "aborted": true
+        }
+      ]
+    },
+    "exactness": {
+      "passed": false,
+      "checks": {
+        "draft_flag_match": true,
+        "speculative_counts_match": true,
+        "drafted_vs_plain_sha": false,
+        "repeatability_sha": false,
+        "solo_vs_concurrent_sha": false,
+        "token_ids_len_match": true,
+        "cold_vs_warm_cache": true,
+        "seed_control_diverges": true
+      },
+      "c1_sha": "7296c014c250",
+      "token_sha256": "7296c014c250c6496af108bb9fcefb988b8bc7ef949e6b210b30344721791fd0"
+    },
+    "abba": null,
+    "candidate": null,
+    "telemetry": null,
+    "hygiene": {
+      "crlf_errors": [],
+      "privacy_errors": [],
+      "style_errors": []
+    }
+  },
+  "unittest_tiers_1_to_4_live": {
+    "total_run": 106,
+    "passed": 98,
+    "failures": 7,
+    "errors": 1,
+    "tier_breakdown": {
+      "tier1_features": {
+        "passed": 38,
+        "total": 40,
+        "failed": [
+          "test_f6_03_hard20_ground_truth_and_eval",
+          "test_f6_04_exactness_drafted_vs_plain_and_concurrent"
+        ]
+      },
+      "tier2_boundaries": {
+        "passed": 44,
+        "total": 45,
+        "failed": [
+          "test_f6_bva_08_exactness_checks_repeatable_and_warm_cache"
+        ]
+      },
+      "tier3_combinations": {
+        "passed": 12,
+        "total": 12,
+        "failed": []
+      },
+      "tier4_scenarios": {
+        "passed": 4,
+        "total": 9,
+        "failed": [
+          "test_scenario_01_multiturn_agentic_refactor_and_diff_with_prefix_reuse",
+          "test_scenario_05_abba_rejects_regression_and_sha_drift",
+          "test_scenario_08_standalone_e2e_runner_mock_cli_and_exactness",
+          "test_scenario_09_candidate_b_blindspots_and_max_context_cli_gates"
+        ],
+        "errored": [
+          "test_scenario_04_full_4leg_abba_gate_passes_on_faster_exact_candidate"
+        ]
+      }
+    },
+    "root_causes": [
+      "Hard-20 Code 5/8 (17/20 total, Math 12/12): EXL3-3090-v1 (2.633 bpw) scores 17/20 on sm_121 (matching M4C baseline 17/20), while e2e_runner.py:240 and test_tier1_features.py:271 enforce code_passed >= 7 (FP8 bar).",
+      "Exactness (drafted_vs_plain_sha / repeatability_sha / solo_vs_concurrent_sha): Under --prompt-cache-gib 4 (required for E2E prefix-reuse) and >=3 concurrent drafted streams (>16-row qmmf->cuBLAS transition), 2.633 bpw EXL3 exhibits 1-ULP near-tie divergence (documented in M4C; cold --prompt-cache-gib 0 plain==draft passes 6/6 + --prompts 2 conc passes 2/2 per M4C receipt).",
+      "test_scenario_01 ok2: multi-turn follow-up diff_patch_py omitted unified diff header markers in turn 2, whereas standalone agentic_copy_bench passed 8/8 (all_valid=True).",
+      "test_scenario_04: requires a live Candidate B server (--candidate-url on port 8882) which is absent in single-host spark-1 mode.",
+      "test_scenario_05: EphemeralMockServer speed_scale=0.05 remained faster than live sm_121 92 tok/s decode (mock delay calibrated for ~300+ tok/s sm_120)."
+    ]
+  },
+  "offline_pytest_suite": {
+    "command": "python -m pytest tests/ -q",
+    "passed": 133,
+    "skipped": 4,
+    "failed": 0,
+    "wall_seconds": 85.89
+  },
+  "long_context_1m_needle_receipt": {
+    "context_window": 1048576,
+    "parallel": 1,
+    "kv_cache": "fp8",
+    "ple_residency": "GPU-direct FP8 PLE AUTO-ON (19.07 GiB uploaded; model 39.08 GiB)",
+    "passed": 3,
+    "total": 3,
+    "results": [
+      {
+        "label": "needle_262000",
+        "target_tokens": 262000,
+        "prompt_tokens": 262556,
+        "cached_tokens": 0,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 88.816,
+        "prefill_tok_s": 2956.19,
+        "decode_tok_s": 36.83,
+        "total_seconds": 89.15
+      },
+      {
+        "label": "needle_524000",
+        "target_tokens": 524000,
+        "prompt_tokens": 525196,
+        "cached_tokens": 0,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 208.276,
+        "prefill_tok_s": 2521.63,
+        "decode_tok_s": 32.65,
+        "total_seconds": 208.73
+      },
+      {
+        "label": "needle_980000",
+        "target_tokens": 980000,
+        "prompt_tokens": 982038,
+        "cached_tokens": 0,
+        "depth": 0.5,
+        "secret": "gilded-prism-4557",
+        "answer": "gilded-prism-4557",
+        "found": true,
+        "prefill_seconds": 536.43,
+        "prefill_tok_s": 1830.69,
+        "decode_tok_s": 21.75,
+        "total_seconds": 537.15
+      }
+    ],
+    "telemetry": {
+      "active_bytes": 42179511644,
+      "active_gib": 39.283,
+      "peak_bytes": 55693676764,
+      "peak_gib": 51.869,
+      "host_mem_total_bytes": 130593955840,
+      "host_mem_used_end_bytes": 58975412224,
+      "host_mem_used_end_gib": 54.925,
+      "host_mem_avail_end_bytes": 71618543616,
+      "host_mem_avail_end_gib": 66.7
+    }
+  },
+  "hygiene_and_locks": {
+    "m5_containers_removed": true,
+    "spark1_lock_released": true,
+    "protected_containers_intact": [
+      "spark-voice",
+      "rove-maria",
+      "gh-runner-spark-1",
+      "gh-runner-spark-1b",
+      "dspark-nfs"
+    ]
+  }
+}

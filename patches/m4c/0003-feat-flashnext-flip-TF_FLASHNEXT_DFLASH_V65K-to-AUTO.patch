@@ -1,0 +1,148 @@
+From 86f911d076de79a27afec591342014279ef9241f Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 03:16:26 +0000
+Subject: [PATCH 3/3] feat(flashnext): flip TF_FLASHNEXT_DFLASH_V65K to AUTO-ON
+ for sm >= 120 and freeze M4C
+
+Both sm_120 (+2.46%..+3.07% 1x C1, 0 flips) and sm_121 (+5.06%..+7.05% 1x C1 across EXL3-3090-v1 and FP8, 0 flips) passed A/B verification with zero regression. Switch TF_FLASHNEXT_DFLASH_V65K to AUTO-ON (enabled by default when DFlash2 loads on sm >= 120, cleanly overridable via TF_FLASHNEXT_DFLASH_V65K=0), add sm >= 120 and override unit tests, and complete community attributions in CREDITS.md.
+
+Inspired-by: SSHdotCodes (https://github.com/SSHdotCodes/qwen4-35b-a3b-pro6000)
+Credit: tonyd2wild (TF_FLASHNEXT_TABLE_WARM)
+---
+ CREDITS.md                                    |  8 ++-
+ .../families/flashnext/cuda_dflash_load.zig   |  2 +-
+ .../families/flashnext/cuda_dflash_v65k.zig   | 54 ++++++++++++++++++-
+ .../platform/environment_flashnext_rules.zig  |  2 +-
+ .../platform/environment_flashnext_test.zig   |  2 +-
+ 5 files changed, 62 insertions(+), 6 deletions(-)
+
+diff --git a/CREDITS.md b/CREDITS.md
+index 67a9d650d3..91a69d509e 100644
+--- a/CREDITS.md
++++ b/CREDITS.md
+@@ -10,8 +10,14 @@ This unified `TensorFold` (`flashnext` + `DFlash2` + `EXL3`) branch (`qwen4-m4c-
+ - **turboderp-org/exllamav3** (`https://github.com/turboderp-org/exllamav3`) & **MiaAI-Lab/exl3-fast-quant** (`https://github.com/MiaAI-Lab/exl3-fast-quant`, `@MiaAI_lab`): MIT / Open-source. EXL3 `mcg` trellis quantization format and fast Hadamard/LDL conversion kernels (`EXL3-3090-v1`).
+ - **tonyd2wild** (`https://github.com/tonyd2wild/Qwen4-35B-A3B-DGX-Spark`): Apache-2.0 / recipe. `TF_FLASHNEXT_TABLE_WARM=1` / PLE warm-up recipe & Spark tuning.
+ - **sojufx** (`https://github.com/sojufx/Qwen4-35B-A3B-NVFP4-DGX-Spark-Recipe`) & **`@Pett_K`** (`@Pett_K` on X): DGX Spark NVFP4 baseline methodology & idle/latency comparisons.
+-- **SSHdotCodes** (`https://github.com/SSHdotCodes/qwen4-35b-a3b-pro6000`): RTX PRO 6000 `sm_120` Qwen4 baseline comparisons, draft-vocab L2 studies, and `TF_FLASHNEXT_DFLASH_V65K` (`65K+512` `NVFP4` DFlash2 draft vocabulary with `top16` BF16 rerank against resident `head_slots`).
++- **SSHdotCodes** (`https://github.com/SSHdotCodes/qwen4-35b-a3b-pro6000`): RTX PRO 6000 `sm_120` Qwen4 baseline comparisons, draft-vocab L2 studies, and `TF_FLASHNEXT_DFLASH_V65K` (`AUTO-ON` for `sm >= 120`, overridable via `=0`; `65K+512` `NVFP4` DFlash2 draft vocabulary with `top16` BF16 rerank against resident `head_slots`).
+ - **LowKey88** (`https://github.com/LowKey88/Qwen4-35B-A3B-NVFP4-DGX-Spark`): DGX Spark prefill/chunk sizing comparisons.
++- **robbert229** (`https://github.com/robbert229/Qwen4-35B-A3B-Single-DGX-Spark-TensorFold`): DGX Spark `sm_121` TensorFold FP8 patches and MXFP8/BF16-dense Spark comparison baselines.
++- **tsarihan** (`https://github.com/tsarihan/qwen4-35b-a3b-fp8-dgx-spark-gb10-playbook`): DGX Spark GB10 1M-context and stock official-engine FP8 comparison baselines.
++- **seppia (`sfumato-ai`)** (`https://github.com/sfumato-ai/seppia`): Consumer-VRAM `UD-IQ4_XS` + `DFlash2`/`seal2` `<= 24 GiB` comparison baselines and host-mmap PLE patterns.
++- **Grawnch** (`https://huggingface.co/Grawnch/Qwen4-35B-A3B-2.88bpw-Weave`): `Weave` `2.29 / 2.88 / 3.96 bpw` KLD / Top-1 / `AIME25` quantization baselines.
++- **fish2lab** (`https://github.com/ggml-org/llama.cpp/pull/33685`): Control-tensor BF16/Q8 firewall discovery (`hc_*`, `in_proj_a/b`, `ple_conv1d`).
++- **aktor-lab** (`https://github.com/aktor-lab/Qwen4-Basalt-NVFP4`, `https://huggingface.co/aktor-lab/Qwen4-35B-A3B-FITQ-4.00bpw`) & **`@0xSero`** (`https://huggingface.co/0xSero/Qwen4-35B-A3B-EXL3-MCG3`): Public `NVFP4`/`FITQ`/`EXL3-MCG3` speed & KLD comparison baselines.
+ - **SealKV & HybridQuant** (Lijie Yang, Tri Dao et al., `arXiv:2612.02036`; Minseok Shin, `arXiv:2611.38968`): FWHT-16 low-bit QSA KV compression (`anchor2`, `sealkv3`, `q4`) with `16k ikc ring`, hybrid layerwise FP8 KV (`W9-L01`), and `in_proj_ba` / GDN state precision protection.
+ - **Bench Lab / GB10 Drift Study** (`@0xironyAditya`, `https://x.com/0xironyAditya/status/2129154563379085795`, `arXiv:2611.15671`): Anti-drift KLD above hardware noise floor (`eta_0`) and answer-by-answer McNemar flip gating.
+ - **ZReich/local-ai-lab** (Zach Reichert, `https://github.com/ZReich/local-ai-lab`): Apache-2.0. Dual-Blackwell `sm_120`/`sm_121` Speed Climb methodology, `TF_KPROF`, `JSON-DUAL-SAM16`, `DIFF-MIRROR`, `HEAD_FP8` + `fn_head_rerank_top64`, adaptive `sms < 96` silicon gates, and pinned-seed `A-B-B-A` tooling.
+diff --git a/zig/src/families/flashnext/cuda_dflash_load.zig b/zig/src/families/flashnext/cuda_dflash_load.zig
+index 616a6c0a43..fbb82174f7 100644
+--- a/zig/src/families/flashnext/cuda_dflash_load.zig
++++ b/zig/src/families/flashnext/cuda_dflash_load.zig
+@@ -237,7 +237,7 @@ pub fn loadFor(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8,
+     const fp8_layers = try @import("sys").environment.read(bool, "TF_FLASHNEXT_DFLASH2_FP8", true);
+     const slot_tilt_on = (@import("sys").environment.read(?bool, "TF_FLASHNEXT_SLOT_TILT", null) catch null) orelse (sms < 96);
+     const slot_prob_tilt_on = @import("sys").environment.read(bool, "TF_FLASHNEXT_EXL3_SLOT_TILT", false) catch false;
+-    const v65k_bf16 = if (df.v65k_mod.on() and e.head_q.native != null) @import("cuda_quant_remix.zig").lookupHeadBf16(e.head_q.native.?) else 0;
++    const v65k_bf16 = if (df.v65k_mod.on(e.driver) and e.head_q.native != null) @import("cuda_quant_remix.zig").lookupHeadBf16(e.head_q.native.?) else 0;
+     const logits_vocab = if (v65k_bf16 != 0) df.v65k_mod.VOCAB_V65K else df.VOCAB;
+ 
+     const path = try std.fs.path.join(gpa, &.{ dir, "model.safetensors" });
+diff --git a/zig/src/families/flashnext/cuda_dflash_v65k.zig b/zig/src/families/flashnext/cuda_dflash_v65k.zig
+index 02a6314130..8f09c0d9df 100644
+--- a/zig/src/families/flashnext/cuda_dflash_v65k.zig
++++ b/zig/src/families/flashnext/cuda_dflash_v65k.zig
+@@ -11,8 +11,14 @@ pub const SPECIAL_END: u32 = 248077;
+ pub const BPE_STATIC_N: u32 = STATIC_N - (SPECIAL_END - SPECIAL_START);
+ pub const CHUNKS_V65K: usize = (VOCAB_V65K + 4095) / 4096;
+ 
+-pub fn on() bool {
+-    return @import("sys").environment.read(bool, "TF_FLASHNEXT_DFLASH_V65K", false) catch false;
++pub fn enabled(cap: u32, env_override: ?bool) bool {
++    return env_override orelse (cap >= 120);
++}
++
++pub fn on(d: *const cuda.Driver) bool {
++    const env_val = @import("sys").environment.read(?bool, "TF_FLASHNEXT_DFLASH_V65K", null) catch null;
++    const cap = d.currentCapability() catch 0;
++    return enabled(cap, env_val);
+ }
+ 
+ pub const V65k = struct {
+@@ -249,3 +255,47 @@ test "flashnext dflash: v65k static map covers 65024 tokens and ring evicts FIFO
+     try t.expectEqual(@as(i32, 65535), v.pending_slots[RING_N - 1]);
+     try t.expectEqual(@as(i32, 70511), v.pending_gids[RING_N - 1]);
+ }
++
++var mock_cap_major: c_int = 12;
++var mock_cap_minor: c_int = 0;
++
++fn mockCurrentDevice(out: *cuda.abi.Device) callconv(.c) cuda.abi.Result {
++    out.* = 0;
++    return 0;
++}
++
++fn mockDeviceAttr(out: *c_int, attr: cuda.abi.DeviceAttribute, _: cuda.abi.Device) callconv(.c) cuda.abi.Result {
++    out.* = switch (attr) {
++        .compute_capability_major => mock_cap_major,
++        .compute_capability_minor => mock_cap_minor,
++        else => 0,
++    };
++    return 0;
++}
++
++test "flashnext dflash: v65k auto-on for sm >= 120 and overridable via env" {
++    const t = std.testing;
++    try t.expect(enabled(120, null));
++    try t.expect(enabled(121, null));
++    try t.expect(!enabled(90, null));
++    try t.expect(!enabled(89, null));
++    try t.expect(!enabled(120, false));
++    try t.expect(!enabled(121, false));
++    try t.expect(enabled(90, true));
++    try t.expect(enabled(120, true));
++
++    var drv: cuda.Driver = .{ .lib = undefined, .api = undefined };
++    drv.api.cuCtxGetDevice = mockCurrentDevice;
++    drv.api.cuDeviceGetAttribute = mockDeviceAttr;
++    const unset = (@import("sys").environment.read(?bool, "TF_FLASHNEXT_DFLASH_V65K", null) catch null) == null;
++    if (unset) {
++        mock_cap_major = 12;
++        mock_cap_minor = 0;
++        try t.expect(on(&drv));
++        mock_cap_minor = 1;
++        try t.expect(on(&drv));
++        mock_cap_major = 9;
++        mock_cap_minor = 0;
++        try t.expect(!on(&drv));
++    }
++}
+diff --git a/zig/src/platform/environment_flashnext_rules.zig b/zig/src/platform/environment_flashnext_rules.zig
+index 40181ec431..ffc6ae62a5 100644
+--- a/zig/src/platform/environment_flashnext_rules.zig
++++ b/zig/src/platform/environment_flashnext_rules.zig
+@@ -32,6 +32,6 @@ pub fn rules(comptime Rule: type) [32]Rule {
+         .{ .name = "TF_FLASHNEXT_EXL3_DETERMINISTIC", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; pin EXL3 g_sk=1 for deterministic split-K)" },
+         .{ .name = "TF_FLASHNEXT_EXL3_DOWN_NK", .scope = .flashnext, .kind = .word, .words = &.{ "auto", "0", "1" }, .forms = "auto, 0, or 1 (default auto; dec_down_nk_1 on sm_121)" },
+         .{ .name = "TF_FLASHNEXT_KV_CACHE", .scope = .flashnext, .kind = .word, .words = &.{ "auto", "bf16", "fp8", "anchor2", "sealkv3", "q4" }, .forms = "auto, bf16, fp8, anchor2, sealkv3, or q4 (default auto)" },
+-        .{ .name = "TF_FLASHNEXT_DFLASH_V65K", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0; SSHdotCodes 65K+512 NVFP4 DFlash2 vocab + top16 BF16 rerank)" },
++        .{ .name = "TF_FLASHNEXT_DFLASH_V65K", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (unset: 1 on sm>=120, 0 otherwise; SSHdotCodes 65K+512 NVFP4 DFlash2 vocab + top16 BF16 rerank)" },
+     };
+ }
+diff --git a/zig/src/platform/environment_flashnext_test.zig b/zig/src/platform/environment_flashnext_test.zig
+index 04bf629317..86f249d06a 100644
+--- a/zig/src/platform/environment_flashnext_test.zig
++++ b/zig/src/platform/environment_flashnext_test.zig
+@@ -232,7 +232,7 @@ const moved = [_]Moved{
+     .{ .name = "TF_FLASHNEXT_EXL3_DETERMINISTIC", .good = "1", .bad = "2" },
+     .{ .name = "TF_FLASHNEXT_EXL3_DOWN_NK", .good = "auto", .bad = "2" },
+     .{ .name = "TF_FLASHNEXT_KV_CACHE", .good = "sealkv3", .bad = "int3" },
+-    .{ .name = "TF_FLASHNEXT_DFLASH_V65K", .good = "1", .bad = "2" },
++    .{ .name = "TF_FLASHNEXT_DFLASH_V65K", .good = "0", .bad = "2" },
+     .{ .name = "TF_FLASHNEXT_PLE_IO", .good = "pread", .bad = "direct" },
+     .{ .name = "TENSORFOLD_CHECKPOINT_SHA256", .good = "abababababababababababababababababababababababababababababababab", .bad = "ab\nab" },
+     .{ .name = "TENSORFOLD_PREFILL_SHARE", .good = "0.5", .bad = "1.5" },
+-- 
+2.43.0
+

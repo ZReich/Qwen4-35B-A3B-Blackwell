@@ -5,6 +5,10 @@ Subject: [PATCH 1/6] chore(fn1-step0): clean TF_KPROF fast-path, Pg by-value,
  hc zero-spill & env docs
 
 Attributed to ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab), and RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b2187).
+
+Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash
 ---
  docs/environment-names.md               | 12 ++++++-
  zig/kernels/cuda/flashnext_hc.cu        | 46 ++++++++++++++-----------

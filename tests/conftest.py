@@ -31,6 +31,7 @@ def pytest_addoption(parser: pytest.Parser) -> None:
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "live_server: requires a live GPU TensorFold server (--base-url)")
     base = E2EConfig.from_env()
     cli_url = config.getoption("--base-url")
     cli_cand = config.getoption("--candidate-url")

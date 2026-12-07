@@ -1,0 +1,703 @@
+From 2838b88294bd7ca9bd58d2164f70b1981f8c52d4 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 20:25:10 +0000
+Subject: [PATCH 1/2] flashnext(fp2-b5-p1): port DFLASH2_FP8=1 + PARITY=1 +
+ uint4 rerank + W10-D02 DRAFTER_BIAS=1 + RollbackKey parity
+
+Based-on: ashhart/TensorFold (dc566502426da509977ad5ec79b24016a937f8f0)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, MiaAI-Lab, turboderp-org/exllamav3
+---
+ docs/environment-names.md                     |   2 +
+ docs/environment.md                           |   2 +-
+ zig/kernels/cuda/flashnext_head_rerank.cuh    | 172 ++++++++++++++----
+ zig/src/families/flashnext/cuda_dflash.zig    |   5 +
+ .../families/flashnext/cuda_dflash_load.zig   |  66 +++++--
+ .../families/flashnext/cuda_dflash_select.zig |  55 +++++-
+ .../families/flashnext/cuda_quant_remix.zig   |  32 +++-
+ .../families/flashnext/cuda_window_graph.zig  |  22 ++-
+ .../flashnext/cuda_window_graph_test.zig      |   4 +-
+ zig/src/platform/environment.zig              |   2 +-
+ .../platform/environment_flashnext_test.zig   |   4 +-
+ zig/src/platform/environment_safe_rules.zig   |   2 +
+ zig/src/platform/environment_valid_cases.zig  |   4 +
+ 13 files changed, 314 insertions(+), 58 deletions(-)
+
+diff --git a/docs/environment-names.md b/docs/environment-names.md
+index 5becc9772..a0a398dfc 100644
+--- a/docs/environment-names.md
++++ b/docs/environment-names.md
+@@ -556,6 +556,8 @@ reports the setting's own value, does not count as logging.
+ | `TF_FLASHNEXT_HEAD_FP8` | release, tool, test | other |
+ | `TF_FLASHNEXT_HEAD_RERANK` | release, tool, test | other |
+ | `TF_FLASHNEXT_SLOT_TILT` | release, tool, test | other |
++| `TF_FLASHNEXT_DFLASH2_FP8` | release, tool, test | other |
++| `TF_FLASHNEXT_DRAFTER_BIAS` | release, tool, test | other |
+ | `TF_FLASHNEXT_GDN_SPLIT_V` | release, tool, test | other |
+ | `TF_FLASHNEXT_GDN_LANES` | release, tool, test | other |
+ | `TF_FLASHNEXT_GPU_TOPK` | release, tool, test | other |
+diff --git a/docs/environment.md b/docs/environment.md
+index 5d2b0db0b..23086a887 100644
+--- a/docs/environment.md
++++ b/docs/environment.md
+@@ -244,7 +244,7 @@ stops the start with the variable, the supplied text and the accepted forms.
+ | --- | --- |
+ | `TF_FLASHNEXT_PROMPT_BF16` | Exactly `0` or `1`; default on |
+ | `TF_FLASHNEXT_WINDOW_GRAPH` | Exactly `0` or `1`; default on |
+-| `TF_FLASHNEXT_WINDOW_GRAPH_PARITY` | Exactly `0` or `1`; default off. For one stream, `1` keeps CUDA graphs for both sequence-state/draft-spare pointer orientations, avoiding recapture after whole-window accepts |
++| `TF_FLASHNEXT_WINDOW_GRAPH_PARITY` | Exactly `0` or `1`; default on (`1`). For one stream, `1` keeps CUDA graphs for both sequence-state/draft-spare pointer orientations, avoiding recapture after whole-window accepts |
+ | `TF_FLASHNEXT_LANE_PARTS` | Exactly `0` or `1`; default on |
+ | `TF_FLASHNEXT_KEEP_INPASS` | Exactly `0` or `1`; default on |
+ | `TF_FLASHNEXT_FIRST_EARLY` | Exactly `0` or `1`; default on |
+diff --git a/zig/kernels/cuda/flashnext_head_rerank.cuh b/zig/kernels/cuda/flashnext_head_rerank.cuh
+index e283af63f..b70602425 100644
+--- a/zig/kernels/cuda/flashnext_head_rerank.cuh
++++ b/zig/kernels/cuda/flashnext_head_rerank.cuh
+@@ -15,7 +15,7 @@ extern "C" __global__ void fn_head_rerank_top64(
+     const __nv_bfloat16* row_x = x + (size_t)row * (size_t)dims;
+ 
+     __shared__ float sh_x[2048];
+-    __shared__ float sh_warp_max[8];
++    __shared__ float sh_warp_max[16];
+     __shared__ float sh_row_max;
+     __shared__ int sh_hist[128];
+     __shared__ int sh_cut_bin;
+@@ -23,26 +23,57 @@ extern "C" __global__ void fn_head_rerank_top64(
+     __shared__ int sh_cand_cnt;
+     __shared__ int sh_cand_id[96];
+ 
+-    for (int i = tid; i < dims; i += 256) sh_x[i] = __bfloat162float(row_x[i]);
++    if ((dims & 7) == 0 && ((reinterpret_cast<uintptr_t>(row_x) & 15u) == 0)) {
++        const uint4* xv = reinterpret_cast<const uint4*>(row_x);
++        const int vd = dims >> 3;
++        for (int i = tid; i < vd; i += 512) {
++            const uint4 u = xv[i];
++            const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&u);
++#pragma unroll
++            for (int p = 0; p < 4; ++p) {
++                const float2 f = __bfloat1622float2(b2[p]);
++                sh_x[i * 8 + p * 2] = f.x;
++                sh_x[i * 8 + p * 2 + 1] = f.y;
++            }
++        }
++    } else {
++        for (int i = tid; i < dims; i += 512) sh_x[i] = __bfloat162float(row_x[i]);
++    }
+     if (tid < 128) sh_hist[tid] = 0;
+     if (tid == 0) sh_cand_cnt = 0;
+ 
++    const bool out_aligned = ((reinterpret_cast<uintptr_t>(row_out) & 15u) == 0);
++    const int v8 = out_aligned ? (vocab & ~7) : 0;
+     float local_max = -1e30f;
+-    for (int j = tid; j < vocab; j += 256) {
+-        float v = __bfloat162float(row_out[j]);
++    if (v8 > 0) {
++        const uint4* ov = reinterpret_cast<const uint4*>(row_out);
++        const int nvec = v8 >> 3;
++        for (int i = tid; i < nvec; i += 512) {
++            const uint4 u = ov[i];
++            const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&u);
++#pragma unroll
++            for (int p = 0; p < 4; ++p) {
++                const float2 f = __bfloat1622float2(b2[p]);
++                if (f.x > local_max) local_max = f.x;
++                if (f.y > local_max) local_max = f.y;
++            }
++        }
++    }
++    for (int j = v8 + tid; j < vocab; j += 512) {
++        const float v = __bfloat162float(row_out[j]);
+         if (v > local_max) local_max = v;
+     }
+     for (int off = 16; off > 0; off >>= 1) {
+-        float o = __shfl_xor_sync(0xffffffffu, local_max, off);
++        const float o = __shfl_xor_sync(0xffffffffu, local_max, off);
+         if (o > local_max) local_max = o;
+     }
+     if (lane == 0) sh_warp_max[warp] = local_max;
+     __syncthreads();
+ 
+     if (warp == 0) {
+-        float wmax = (lane < 8) ? sh_warp_max[lane] : -1e30f;
+-        for (int off = 4; off > 0; off >>= 1) {
+-            float o = __shfl_xor_sync(0xffffffffu, wmax, off);
++        float wmax = (lane < 16) ? sh_warp_max[lane] : -1e30f;
++        for (int off = 8; off > 0; off >>= 1) {
++            const float o = __shfl_xor_sync(0xffffffffu, wmax, off);
+             if (o > wmax) wmax = o;
+         }
+         if (lane == 0) sh_row_max = wmax;
+@@ -50,20 +81,36 @@ extern "C" __global__ void fn_head_rerank_top64(
+     __syncthreads();
+ 
+     const float rmax = sh_row_max;
+-    for (int j = tid; j < vocab; j += 256) {
+-        float d = rmax - __bfloat162float(row_out[j]);
+-        int b = (int)(d * 8.0f);
+-        if (b < 0) b = 0;
+-        if (b > 127) b = 127;
+-        atomicAdd(&sh_hist[b], 1);
++    const float floor_v = rmax - 15.875f;
++    auto hist_add = [&](float v) {
++        if (v > floor_v) {
++            int b = (int)((rmax - v) * 8.0f);
++            if (b < 0) b = 0;
++            if (b < 127) atomicAdd(&sh_hist[b], 1);
++        }
++    };
++    if (v8 > 0) {
++        const uint4* ov = reinterpret_cast<const uint4*>(row_out);
++        const int nvec = v8 >> 3;
++        for (int i = tid; i < nvec; i += 512) {
++            const uint4 u = ov[i];
++            const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&u);
++#pragma unroll
++            for (int p = 0; p < 4; ++p) {
++                const float2 f = __bfloat1622float2(b2[p]);
++                hist_add(f.x);
++                hist_add(f.y);
++            }
++        }
+     }
++    for (int j = v8 + tid; j < vocab; j += 512) hist_add(__bfloat162float(row_out[j]));
+     __syncthreads();
+ 
+     if (tid == 0) {
+         int sum = 0;
+         int cut = 127;
+         int rem = 96;
+-        for (int b = 0; b < 128; ++b) {
++        for (int b = 0; b < 127; ++b) {
+             if (sum + sh_hist[b] >= 64) {
+                 cut = b;
+                 rem = 96 - sum;
+@@ -72,48 +119,101 @@ extern "C" __global__ void fn_head_rerank_top64(
+             }
+             sum += sh_hist[b];
+         }
++        if (cut == 127) {
++            rem = 96 - sum;
++            if (rem < 0) rem = 0;
++        }
+         sh_cut_bin = cut;
+         sh_rem = rem;
+     }
+     __syncthreads();
+ 
+     const int cut_bin = sh_cut_bin;
+-    for (int j = tid; j < vocab; j += 256) {
+-        float d = rmax - __bfloat162float(row_out[j]);
+-        int b = (int)(d * 8.0f);
+-        if (b < 0) b = 0;
+-        if (b > 127) b = 127;
+-        if (b < cut_bin) {
+-            int pos = atomicAdd(&sh_cand_cnt, 1);
+-            if (pos < 96) sh_cand_id[pos] = j;
++    auto push_lt = [&](float v, int idx) {
++        if (v > floor_v || cut_bin == 127) {
++            int b = (int)((rmax - v) * 8.0f);
++            if (b < 0) b = 0;
++            if (b < cut_bin) {
++                int pos = atomicAdd(&sh_cand_cnt, 1);
++                if (pos < 96) sh_cand_id[pos] = idx;
++            }
++        }
++    };
++    if (v8 > 0) {
++        const uint4* ov = reinterpret_cast<const uint4*>(row_out);
++        const int nvec = v8 >> 3;
++        for (int i = tid; i < nvec; i += 512) {
++            const uint4 u = ov[i];
++            const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&u);
++            const int j0 = i << 3;
++#pragma unroll
++            for (int p = 0; p < 4; ++p) {
++                const float2 f = __bfloat1622float2(b2[p]);
++                push_lt(f.x, j0 + p * 2);
++                push_lt(f.y, j0 + p * 2 + 1);
++            }
+         }
+     }
++    for (int j = v8 + tid; j < vocab; j += 512) push_lt(__bfloat162float(row_out[j]), j);
+     __syncthreads();
+ 
+     if (sh_cand_cnt < 96 && sh_rem > 0) {
+-        for (int j = tid; j < vocab; j += 256) {
+-            float d = rmax - __bfloat162float(row_out[j]);
+-            int b = (int)(d * 8.0f);
+-            if (b < 0) b = 0;
+-            if (b > 127) b = 127;
+-            if (b == cut_bin) {
+-                int pos = atomicAdd(&sh_cand_cnt, 1);
+-                if (pos < 96) sh_cand_id[pos] = j;
++        auto push_eq = [&](float v, int idx) {
++            if (v > floor_v || cut_bin == 127) {
++                int b = (int)((rmax - v) * 8.0f);
++                if (b < 0) b = 0;
++                if (b > 127) b = 127;
++                if (b == cut_bin) {
++                    int pos = atomicAdd(&sh_cand_cnt, 1);
++                    if (pos < 96) sh_cand_id[pos] = idx;
++                }
++            }
++        };
++        if (v8 > 0) {
++            const uint4* ov = reinterpret_cast<const uint4*>(row_out);
++            const int nvec = v8 >> 3;
++            for (int i = tid; i < nvec; i += 512) {
++                const uint4 u = ov[i];
++                const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&u);
++                const int j0 = i << 3;
++#pragma unroll
++                for (int p = 0; p < 4; ++p) {
++                    const float2 f = __bfloat1622float2(b2[p]);
++                    push_eq(f.x, j0 + p * 2);
++                    push_eq(f.y, j0 + p * 2 + 1);
++                }
+             }
+         }
++        for (int j = v8 + tid; j < vocab; j += 512) push_eq(__bfloat162float(row_out[j]), j);
+     }
+     __syncthreads();
+ 
+     int cnt = sh_cand_cnt;
+     if (cnt > 96) cnt = 96;
+-    for (int c = warp; c < cnt; c += 8) {
++    const bool w_vec = ((dims & 7) == 0) && ((reinterpret_cast<uintptr_t>(bf16_w) & 15u) == 0);
++    for (int c = warp; c < cnt; c += 16) {
+         const int vid = sh_cand_id[c];
+         const __nv_bfloat16* w_row = bf16_w + (size_t)vid * (size_t)dims;
+         float acc = 0.0f;
+-        for (int k = lane * 2; k < dims; k += 64) {
+-            const __nv_bfloat162 w2 = *reinterpret_cast<const __nv_bfloat162*>(w_row + k);
+-            const float2 wf = __bfloat1622float2(w2);
+-            acc += sh_x[k] * wf.x + sh_x[k + 1] * wf.y;
++        if (w_vec) {
++            const uint4* wv = reinterpret_cast<const uint4*>(w_row);
++            const int vd = dims >> 3;
++            for (int i = lane; i < vd; i += 32) {
++                const uint4 u = wv[i];
++                const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&u);
++                const int k0 = i << 3;
++#pragma unroll
++                for (int p = 0; p < 4; ++p) {
++                    const float2 wf = __bfloat1622float2(b2[p]);
++                    acc += sh_x[k0 + p * 2] * wf.x + sh_x[k0 + p * 2 + 1] * wf.y;
++                }
++            }
++        } else {
++            for (int k = lane * 2; k < dims; k += 64) {
++                const __nv_bfloat162 w2 = *reinterpret_cast<const __nv_bfloat162*>(w_row + k);
++                const float2 wf = __bfloat1622float2(w2);
++                acc += sh_x[k] * wf.x + sh_x[k + 1] * wf.y;
++            }
+         }
+         for (int off = 16; off > 0; off >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, off);
+         if (lane == 0) row_out[vid] = __float2bfloat16(acc);
+diff --git a/zig/src/families/flashnext/cuda_dflash.zig b/zig/src/families/flashnext/cuda_dflash.zig
+index 4ea5c8626..91369c4d1 100644
+--- a/zig/src/families/flashnext/cuda_dflash.zig
++++ b/zig/src/families/flashnext/cuda_dflash.zig
+@@ -97,6 +97,11 @@ pub const Slot = struct {
+     v_row0: usize = 0,
+     v_rows: usize = 0,
+     v_pos0: i64 = 0,
++    last_pos: i64 = -1,
++    last_len: u8 = 0,
++    last_drafts: [BLOCK - 1]u32 = @splat(0),
++    bias_id: [256]u32 = @splat(std.math.maxInt(u32)),
++    bias_val: [256]f32 = @splat(0.0),
+ };
+ 
+ pub const Req = struct {
+diff --git a/zig/src/families/flashnext/cuda_dflash_load.zig b/zig/src/families/flashnext/cuda_dflash_load.zig
+index 7ea49058f..7d94ffaa1 100644
+--- a/zig/src/families/flashnext/cuda_dflash_load.zig
++++ b/zig/src/families/flashnext/cuda_dflash_load.zig
+@@ -51,6 +51,34 @@ const Loader = struct {
+         return p;
+     }
+ 
++    fn linearMaybeMxfp8(l: *Loader, names: []const []const u8, rows: []const usize, kk: usize, fp8: bool) !cuda.qmmf.Weight {
++        if (!fp8) return l.linear(names, rows, kk);
++        var total_n: usize = 0;
++        for (rows) |r| total_n += r;
++        if (total_n == 0 or kk == 0 or kk % cuda.qmmf.group != 0) return error.DrafterTensorShape;
++        try l.stacked.resize(l.gpa, total_n * kk);
++        var r0: usize = 0;
++        for (names, rows) |name, r| {
++            const bytes = try l.read(name, r * kk * 2);
++            const dst = l.stacked.items[r0 * kk ..][0 .. r * kk];
++            for (dst, 0..) |*d, i| d.* = std.mem.readInt(u16, bytes[i * 2 ..][0..2], .little);
++            r0 += r;
++        }
++        const npad = cuda.mxfp8.padded(total_n);
++        const codes_len = npad * kk;
++        const scales_len = codes_len / 32;
++        const codes = try l.gpa.alloc(u8, codes_len);
++        defer l.gpa.free(codes);
++        const scales = try l.gpa.alloc(u8, scales_len);
++        defer l.gpa.free(scales);
++        try @import("cuda_quant_remix.zig").packMxfp8Slice(l.gpa, l.stacked.items, codes, scales, total_n, kk);
++        const codes_ptr = try l.take(codes_len);
++        try l.w.upload(codes_ptr - l.w.ptr, codes);
++        const scales_ptr = try l.take(scales_len);
++        try l.w.upload(scales_ptr - l.w.ptr, scales);
++        return cuda.mxfp8.weight(codes_ptr, scales_ptr, total_n, kk);
++    }
++
+     fn linear(l: *Loader, names: []const []const u8, rows: []const usize, kk: usize) !cuda.qmmf.Weight {
+         var total_n: usize = 0;
+         for (rows) |r| total_n += r;
+@@ -217,6 +245,7 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     const knobs = try @import("cuda_dflash_draw.zig").Knobs.load();
+     const log_n = try @import("sys").environment.read(u64, "TF_FLASHNEXT_DFLASH2_LOG", 0);
+     const prof_on = try @import("sys").environment.read(bool, "TF_FLASHNEXT_DFLASH2_PROF", false);
++    const fp8_layers = try @import("sys").environment.read(bool, "TF_FLASHNEXT_DFLASH2_FP8", true);
+     const slot_tilt_on = try @import("sys").environment.read(bool, "TF_FLASHNEXT_SLOT_TILT", true);
+ 
+     const path = try std.fs.path.join(gpa, &.{ dir, "model.safetensors" });
+@@ -237,13 +266,24 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     try addEntries(names.allocator(), text, size - 8 - hlen, &ents);
+ 
+     const d = e.driver;
+-    // Upper bound on packed BF16 weights + small norm/conv tensors + 256-byte alignments.
+-    const layer_lin_bytes: u64 = (cuda.nvfp4.padded(df.QKV) * D +
+-        cuda.nvfp4.padded(2 * KVW) * D +
+-        cuda.nvfp4.padded(D) * D +
+-        cuda.nvfp4.padded(2 * FF) * D +
+-        cuda.nvfp4.padded(D) * FF +
+-        2 * cuda.nvfp4.padded(df.DYN_W) * D) * 2;
++    // Exact upper bound on packed MXFP8/BF16 weights + small norm/conv tensors + 256-byte alignments.
++    const mxfp8LayerBytes = struct {
++        fn of(n: usize, k: usize) u64 {
++            const c = cuda.mxfp8.padded(n) * k;
++            return std.mem.alignForward(u64, c, 256) + std.mem.alignForward(u64, c / 32, 256);
++        }
++    }.of;
++    const layer_lin_bytes: u64 = if (fp8_layers)
++        mxfp8LayerBytes(df.QKV, D) + mxfp8LayerBytes(2 * KVW, D) + mxfp8LayerBytes(D, D) +
++            mxfp8LayerBytes(2 * FF, D) + mxfp8LayerBytes(D, FF) +
++            2 * std.mem.alignForward(u64, cuda.nvfp4.padded(df.DYN_W) * D * 2, 256)
++    else
++        (cuda.nvfp4.padded(df.QKV) * D +
++            cuda.nvfp4.padded(2 * KVW) * D +
++            cuda.nvfp4.padded(D) * D +
++            cuda.nvfp4.padded(2 * FF) * D +
++            cuda.nvfp4.padded(D) * FF +
++            2 * cuda.nvfp4.padded(df.DYN_W) * D) * 2;
+     const layer_small_bytes: u64 = (2 * D + 2 * df.HD + 2 * 2 * 2 * D) * 2 + 16 * 256;
+     const total_w: u64 = df.LAYERS * (layer_lin_bytes + layer_small_bytes) +
+         (cuda.nvfp4.padded(D) * 5 * D + cuda.nvfp4.padded(df.RANK) * D + 2 * D) * 2 + 32 * 256;
+@@ -289,13 +329,13 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+         const qn = try layerName(&nb[1], i, "self_attn.q_proj.weight");
+         const kn = try layerName(&nb[2], i, "self_attn.k_proj.weight");
+         const vn = try layerName(&nb[3], i, "self_attn.v_proj.weight");
+-        lw.qkv = try l.linear(&.{ qn, kn, vn }, &.{ D, KVW, KVW }, D);
+-        lw.kv = try l.linear(&.{ kn, vn }, &.{ KVW, KVW }, D);
+-        lw.o = try l.linear(&.{try layerName(&nb[1], i, "self_attn.o_proj.weight")}, &.{D}, D);
++        lw.qkv = try l.linearMaybeMxfp8(&.{ qn, kn, vn }, &.{ D, KVW, KVW }, D, fp8_layers);
++        lw.kv = try l.linearMaybeMxfp8(&.{ kn, vn }, &.{ KVW, KVW }, D, fp8_layers);
++        lw.o = try l.linearMaybeMxfp8(&.{try layerName(&nb[1], i, "self_attn.o_proj.weight")}, &.{D}, D, fp8_layers);
+         const gn = try layerName(&nb[1], i, "mlp.gate_proj.weight");
+         const un = try layerName(&nb[2], i, "mlp.up_proj.weight");
+-        lw.gu = try l.linear(&.{ gn, un }, &.{ FF, FF }, D);
+-        lw.down = try l.linear(&.{try layerName(&nb[1], i, "mlp.down_proj.weight")}, &.{D}, FF);
++        lw.gu = try l.linearMaybeMxfp8(&.{ gn, un }, &.{ FF, FF }, D, fp8_layers);
++        lw.down = try l.linearMaybeMxfp8(&.{try layerName(&nb[1], i, "mlp.down_proj.weight")}, &.{D}, FF, fp8_layers);
+         lw.a_proj = try l.linear(&.{try layerName(&nb[1], i, "attention_conv.kernel_projection.weight")}, &.{df.DYN_W}, D);
+         lw.m_proj = try l.linear(&.{try layerName(&nb[1], i, "mlp_conv.kernel_projection.weight")}, &.{df.DYN_W}, D);
+     }
+@@ -436,7 +476,7 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     dr.gh = hbSlice(hb.bytes, off_h_gh, f32, df.MAX_M * df.RANK);
+ 
+     try e.stream.synchronize();
+-    std.log.info("flashnext: DFlash2 drafter loaded (BF16, tap={s}, 5 layers, mask={d}, context=1M)", .{ @tagName(dr.tap_mode), df.MASK });
++    std.log.info("flashnext: DFlash2 drafter loaded ({s}, tap={s}, 5 layers, mask={d}, context=1M)", .{ if (fp8_layers) "MXFP8" else "BF16", @tagName(dr.tap_mode), df.MASK });
+     dr.async_state = try dflash_async.AsyncState.init(
+         d,
+         &e.batch_k,
+diff --git a/zig/src/families/flashnext/cuda_dflash_select.zig b/zig/src/families/flashnext/cuda_dflash_select.zig
+index df4cfd966..ee8e135db 100644
+--- a/zig/src/families/flashnext/cuda_dflash_select.zig
++++ b/zig/src/families/flashnext/cuda_dflash_select.zig
+@@ -6,6 +6,34 @@ const CW = df.CW;
+ const RANK = df.RANK;
+ const TOPK = df.TOPK;
+ 
++pub fn drafterBiasOn() bool {
++    return @import("sys").environment.read(bool, "TF_FLASHNEXT_DRAFTER_BIAS", true) catch true;
++}
++
++fn biasAdd(slot: *df.Slot, tok: u32, delta: f32) void {
++    const h: usize = @intCast((tok *% 2654435761) & 255);
++    for (0..8) |probe| {
++        const idx = (h + probe) & 255;
++        if (slot.bias_id[idx] == tok or slot.bias_id[idx] == std.math.maxInt(u32)) {
++            slot.bias_id[idx] = tok;
++            slot.bias_val[idx] = std.math.clamp(slot.bias_val[idx] + delta, -2.5, 2.5);
++            return;
++        }
++    }
++    slot.bias_id[h] = tok;
++    slot.bias_val[h] = std.math.clamp(delta, -2.5, 2.5);
++}
++
++fn biasGet(slot: *const df.Slot, tok: u32) f32 {
++    const h: usize = @intCast((tok *% 2654435761) & 255);
++    for (0..8) |probe| {
++        const idx = (h + probe) & 255;
++        if (slot.bias_id[idx] == tok) return slot.bias_val[idx];
++        if (slot.bias_id[idx] == std.math.maxInt(u32)) return 0.0;
++    }
++    return 0.0;
++}
++
+ const Cand = struct { v: f32, id: u32 };
+ 
+ fn bf(x: u16) f32 {
+@@ -13,9 +41,24 @@ fn bf(x: u16) f32 {
+ }
+ 
+ /// Select `BLOCK - 1 = 7` drafts for stream `i` across `M = S * BLOCK` rows.
+-pub fn select(dr: *const df.Drafter, i: usize, M: usize, q: df.Req) void {
++pub fn select(dr: *df.Drafter, i: usize, M: usize, q: df.Req) void {
+     _ = M;
+     const out = q.out.?;
++    const slot_ptr: ?*df.Slot = if (drafterBiasOn() and q.slot < dr.slots.items.len) &dr.slots.items[q.slot] else null;
++    if (slot_ptr) |sp| {
++        if (q.pos <= sp.last_pos) {
++            sp.last_len = 0;
++            @memset(&sp.bias_id, std.math.maxInt(u32));
++            @memset(&sp.bias_val, 0.0);
++        } else if (sp.last_len > 0) {
++            const d_acc = q.pos - sp.last_pos - 1;
++            if (d_acc >= 0 and d_acc < sp.last_len) {
++                for (&sp.bias_val) |*v| v.* *= 0.992;
++                biasAdd(sp, q.anchor, 0.55);
++                biasAdd(sp, sp.last_drafts[@intCast(d_acc)], -0.55);
++            }
++        }
++    }
+     var prev: usize = if (q.anchor < df.VOCAB) q.anchor else 0;
+     const keyed = draw.Keyed.of(q.sampling, dr.knobs.noise);
+     for (1..df.BLOCK) |t| {
+@@ -55,7 +98,8 @@ pub fn select(dr: *const df.Drafter, i: usize, M: usize, q: df.Req) void {
+             var dot: f32 = 0;
+             for (pg, Sc) |a, b| dot += a * bf(b);
+             const tilt: f64 = if (dr.slot_tilt_on) @as(f64, @floatFromInt(dr.slot_tilt[t - 1][dr.tilt_bucket[c[m].id]])) / 16.0 else 0.0;
+-            sc[m] = @floatCast(@as(f64, c[m].v) + dr.knobs.edge * @as(f64, dot) + tilt);
++            const b_adj: f64 = if (slot_ptr) |sp| @floatCast(biasGet(sp, c[m].id)) else 0.0;
++            sc[m] = @floatCast(@as(f64, c[m].v) + dr.knobs.edge * @as(f64, dot) + tilt + b_adj);
+             if (keyed == null and sc[m] > sc[best]) best = m;
+         }
+         const temp = dr.knobs.beta orelse dr.temp;
+@@ -82,6 +126,11 @@ pub fn select(dr: *const df.Drafter, i: usize, M: usize, q: df.Req) void {
+         if (q.probs) |p| p[t - 1] = 1.0 / z;
+         prev = c[best].id;
+     }
++    if (slot_ptr) |sp| {
++        sp.last_pos = q.pos;
++        sp.last_len = @intCast(df.BLOCK - 1);
++        for (0..df.BLOCK - 1) |k| sp.last_drafts[k] = out[k];
++    }
+ }
+ 
+ test "flashnext dflash: selector skips out-of-vocab IDs and clamps bad anchor" {
+@@ -107,6 +156,8 @@ test "flashnext dflash: selector skips out-of-vocab IDs and clamps bad anchor" {
+     }
+     var dr: df.Drafter = undefined;
+     dr.temp = 1.0;
++    dr.slot_tilt_on = false;
++    dr.slots = .empty;
+     dr.knobs = .{};
+     dr.cand = cand;
+     dr.gh = gh;
+diff --git a/zig/src/families/flashnext/cuda_quant_remix.zig b/zig/src/families/flashnext/cuda_quant_remix.zig
+index f249dfd67..e2967e288 100644
+--- a/zig/src/families/flashnext/cuda_quant_remix.zig
++++ b/zig/src/families/flashnext/cuda_quant_remix.zig
+@@ -47,7 +47,7 @@ pub fn freeExtra(key: u64) void {
+ }
+ 
+ pub fn maybeRerank(k: anytype, stream: cuda.Stream, x: u64, w: cuda.qmmf.Weight, out: u64, n: usize) !void {
+-    if (n == 0 or w.mode != .mxfp8 or !headRerankOn()) return;
++    if (n == 0 or w.mode != .mxfp8 or w.k == 0 or w.k > 2048 or (w.k & 1) != 0 or !headRerankOn()) return;
+     var bf16_ptr: u64 = 0;
+     {
+         lockHead();
+@@ -65,7 +65,7 @@ pub fn maybeRerank(k: anytype, stream: cuda.Stream, x: u64, w: cuda.qmmf.Weight,
+     a.add(@as(c_int, @intCast(n)));
+     a.add(@as(c_int, @intCast(w.n)));
+     a.add(@as(c_int, @intCast(w.k)));
+-    try cuda.launch.launch(k.head_rerank, .{ .grid = .{ .x = @intCast(n) }, .block = .{ .x = 256 } }, stream, &a);
++    try cuda.launch.launch(k.head_rerank, .{ .grid = .{ .x = @intCast(n) }, .block = .{ .x = 512 } }, stream, &a);
+ }
+ 
+ inline fn bf16ToF32(bits: u16) f32 {
+@@ -133,6 +133,34 @@ fn quantizeRowsMxfp8(bytes: []const u8, raw_codes: []u8, raw_scales: []u8, r0: u
+     }
+ }
+ 
++pub fn packMxfp8Slice(gpa: std.mem.Allocator, stacked: []const u16, codes: []u8, scales: []u8, n: usize, k: usize) !void {
++    if (n == 0 or k == 0 or k % 64 != 0 or stacked.len != n * k) return error.UnexpectedTensor;
++    const raw_codes = try gpa.alloc(u8, n * k);
++    defer gpa.free(raw_codes);
++    const raw_scales = try gpa.alloc(u8, n * (k / 32));
++    defer gpa.free(raw_scales);
++    const raw_bytes = std.mem.sliceAsBytes(stacked);
++    const workers: usize = std.math.clamp(n / 128, @as(usize, 1), @as(usize, 8));
++    if (workers <= 1) {
++        quantizeRowsMxfp8(raw_bytes, raw_codes, raw_scales, 0, n, k);
++    } else {
++        var threads: [8]std.Thread = undefined;
++        var spawned: usize = 0;
++        errdefer for (threads[0..spawned]) |th| th.join();
++        const step = (n + workers - 1) / workers;
++        for (0..workers) |w| {
++            const r0 = w * step;
++            const r1 = @min(n, r0 + step);
++            if (r0 >= r1) break;
++            threads[w] = try std.Thread.spawn(.{}, quantizeRowsMxfp8, .{ raw_bytes, raw_codes, raw_scales, r0, r1, k });
++            spawned += 1;
++        }
++        for (threads[0..spawned]) |th| th.join();
++    }
++    cuda.mxfp8.packCodes(codes, raw_codes, n, k);
++    cuda.mxfp8.packScales(scales, raw_scales, n, k);
++}
++
+ pub fn mxfp8FromBf16Bytes(gpa: std.mem.Allocator, driver: *const cuda.Driver, bytes: []const u8, n: usize, k: usize) !projection.Projection {
+     if (n == 0 or k == 0 or k % 64 != 0 or bytes.len != n * k * 2) return error.UnexpectedTensor;
+     const raw_codes = try gpa.alloc(u8, n * k);
+diff --git a/zig/src/families/flashnext/cuda_window_graph.zig b/zig/src/families/flashnext/cuda_window_graph.zig
+index 70452d6c3..8d43a731f 100644
+--- a/zig/src/families/flashnext/cuda_window_graph.zig
++++ b/zig/src/families/flashnext/cuda_window_graph.zig
+@@ -24,7 +24,7 @@ pub fn enabled() bool {
+ 
+ /// TF_FLASHNEXT_WINDOW_GRAPH_PARITY=1: retain both whole-accept state/spare pointer directions.
+ pub fn retainSettleGraphs() bool {
+-    return @import("sys").environment.read(bool, "TF_FLASHNEXT_WINDOW_GRAPH_PARITY", false) catch false;
++    return @import("sys").environment.read(bool, "TF_FLASHNEXT_WINDOW_GRAPH_PARITY", true) catch true;
+ }
+ 
+ /// attnRows' host values for rows ending at `ends` in a `cap`-token cache: dense chunks, the score grid (0: none).
+@@ -188,6 +188,17 @@ pub const SharedKey = struct {
+             h.fixed(1);
+             h.values(&[_]u64{ t.out, @intCast(t.cap), @intCast(@as(u32, @bitCast(t.mode))), @intCast(t.row0), if (t.async_hook) |ah| @intFromPtr(ah.ctx) else 0 });
+         }
++        if (retainSettleGraphs()) {
++            var parity: u64 = 0;
++            outer: for (lanes) |l| if (l.keep) |keep| if (l.seq.state.len != 0) {
++                for (keep.layers) |layer| {
++                    if (layer.state_out == 0) continue;
++                    parity = @intFromBool(l.seq.state[0].ptr < layer.state_out);
++                    break :outer;
++                }
++            };
++            h.fixed(parity);
++        }
+         return .{ .lanes = @intCast(lanes.len), .rows = @intCast(rows), .attn = attn, .shape = h.shape.final(), .moving = h.moving.final() };
+     }
+ };
+@@ -224,6 +235,15 @@ pub const RollbackKey = struct {
+         for (seq.conv) |b| h.values(&[_]u64{b.ptr});
+         for (seq.state) |b| h.values(&[_]u64{b.ptr});
+         h.keep(&d.keep);
++        if (retainSettleGraphs() and seq.state.len != 0) {
++            var parity: u64 = 0;
++            for (d.keep.layers) |layer| {
++                if (layer.state_out == 0) continue;
++                parity = @intFromBool(seq.state[0].ptr < layer.state_out);
++                break;
++            }
++            h.fixed(parity);
++        }
+         return .{ .keep = @intCast(keep), .shape = h.shape.final(), .moving = h.moving.final() };
+     }
+ };
+diff --git a/zig/src/families/flashnext/cuda_window_graph_test.zig b/zig/src/families/flashnext/cuda_window_graph_test.zig
+index d3138c063..77f1414e5 100644
+--- a/zig/src/families/flashnext/cuda_window_graph_test.zig
++++ b/zig/src/families/flashnext/cuda_window_graph_test.zig
+@@ -333,13 +333,15 @@ test "window graph parity: both settle directions replay identical payload bytes
+     const name = "TF_FLASHNEXT_WINDOW_GRAPH_PARITY";
+     _ = env.unsetenv(name);
+     defer _ = env.unsetenv(name);
++    try t.expect(wg.retainSettleGraphs());
++    try t.expectEqual(@as(c_int, 0), env.setenv(name, "0", 1));
+     try t.expect(!wg.retainSettleGraphs());
+     const off = try runSettles();
+     try t.expectEqual([4]u64{ 6, 1, 0, 4 }, off.counts);
+     try t.expectEqual([5]usize{ 5, 1, 4, 1, 5 }, off.fake);
+     try t.expectEqual(@as(usize, 1), off.held);
+ 
+-    try t.expectEqual(@as(c_int, 0), env.setenv(name, "1", 1));
++    _ = env.unsetenv(name);
+     try t.expect(wg.retainSettleGraphs());
+     const on = try runSettles();
+     try t.expectEqual([4]u64{ 6, 2, 2, 0 }, on.counts);
+diff --git a/zig/src/platform/environment.zig b/zig/src/platform/environment.zig
+index c4275921c..09225d5e4 100644
+--- a/zig/src/platform/environment.zig
++++ b/zig/src/platform/environment.zig
+@@ -274,7 +274,7 @@ const stock_rules = [_]Rule{
+     .{ .name = "TF_HY4_DRAFT_BITS", .scope = .metal, .kind = .u32, .only = &.{ 4, 8, 16 }, .forms = "4, 8 or 16 (Hy4-flash's DFly2 linears quantized at load; default 16, BF16)" },
+     .{ .name = "TF_FLASHNEXT_PROMPT_BF16", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_WINDOW_GRAPH", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+-    .{ .name = "TF_FLASHNEXT_WINDOW_GRAPH_PARITY", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
++    .{ .name = "TF_FLASHNEXT_WINDOW_GRAPH_PARITY", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_LANE_PARTS", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_KEEP_INPASS", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_FIRST_EARLY", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+diff --git a/zig/src/platform/environment_flashnext_test.zig b/zig/src/platform/environment_flashnext_test.zig
+index 902415935..9c57c606c 100644
+--- a/zig/src/platform/environment_flashnext_test.zig
++++ b/zig/src/platform/environment_flashnext_test.zig
+@@ -39,7 +39,7 @@ test "Flash Next strict env: the table holds all 74 settings: 41 switches, 18 in
+         try t.expect(std.mem.startsWith(u8, r.name, "TF_FLASHNEXT_") or std.mem.startsWith(u8, r.name, "FZ_") or std.mem.eql(u8, r.name, "TENSORFOLD_CHECKPOINT_SHA256"));
+         counts[@backingInt(group(r))] += 1;
+     };
+-    try t.expectEqual([4]usize{ 47, 18, 7, 9 }, counts);
++    try t.expectEqual([4]usize{ 49, 18, 7, 9 }, counts);
+ }
+ 
+ test "Flash Next strict env: unset reads the caller default and every row keeps its blank contract" {
+@@ -223,6 +223,8 @@ const moved = [_]Moved{
+     .{ .name = "TF_FLASHNEXT_HEAD_FP8", .good = "1", .bad = "2" },
+     .{ .name = "TF_FLASHNEXT_HEAD_RERANK", .good = "1", .bad = "2" },
+     .{ .name = "TF_FLASHNEXT_SLOT_TILT", .good = "1", .bad = "2" },
++    .{ .name = "TF_FLASHNEXT_DFLASH2_FP8", .good = "1", .bad = "2" },
++    .{ .name = "TF_FLASHNEXT_DRAFTER_BIAS", .good = "1", .bad = "2" },
+     .{ .name = "TF_FLASHNEXT_PLE_IO", .good = "pread", .bad = "direct" },
+     .{ .name = "TENSORFOLD_CHECKPOINT_SHA256", .good = "abababababababababababababababababababababababababababababababab", .bad = "ab\nab" },
+     .{ .name = "TENSORFOLD_PREFILL_SHARE", .good = "0.5", .bad = "1.5" },
+diff --git a/zig/src/platform/environment_safe_rules.zig b/zig/src/platform/environment_safe_rules.zig
+index 01ce8cb5a..c60552a87 100644
+--- a/zig/src/platform/environment_safe_rules.zig
++++ b/zig/src/platform/environment_safe_rules.zig
+@@ -54,4 +54,6 @@ pub const rules = [_]Rule{
+     .{ .name = "TF_FLASHNEXT_HEAD_FP8", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; quantize lm_head BF16->MXFP8 at load)" },
+     .{ .name = "TF_FLASHNEXT_HEAD_RERANK", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; FR-B2-07 Top-64 BF16 lm_head rerank when HEAD_FP8=1)" },
+     .{ .name = "TF_FLASHNEXT_SLOT_TILT", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; W6-Z01 448 B per-slot DFlash2 logit tilt)" },
++    .{ .name = "TF_FLASHNEXT_DFLASH2_FP8", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; quantize DFlash2 5 transformer layers to MXFP8 at load)" },
++    .{ .name = "TF_FLASHNEXT_DRAFTER_BIAS", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; Opus W10-D02 online sparse drafter bias)" },
+ };
+diff --git a/zig/src/platform/environment_valid_cases.zig b/zig/src/platform/environment_valid_cases.zig
+index 29e9061a2..ab9c4ea70 100644
+--- a/zig/src/platform/environment_valid_cases.zig
++++ b/zig/src/platform/environment_valid_cases.zig
+@@ -499,6 +499,10 @@ pub const valid = [_]Case{
+     .{ .name = "TF_FLASHNEXT_HEAD_FP8", .raw = "1", .n = 1 },
+     .{ .name = "TF_FLASHNEXT_HEAD_RERANK", .raw = "0", .n = 0 },
+     .{ .name = "TF_FLASHNEXT_SLOT_TILT", .raw = "1", .n = 1 },
++    .{ .name = "TF_FLASHNEXT_DFLASH2_FP8", .raw = "0", .n = 0 },
++    .{ .name = "TF_FLASHNEXT_DFLASH2_FP8", .raw = "1", .n = 1 },
++    .{ .name = "TF_FLASHNEXT_DRAFTER_BIAS", .raw = "0", .n = 0 },
++    .{ .name = "TF_FLASHNEXT_DRAFTER_BIAS", .raw = "1", .n = 1 },
+     .{ .name = "TENSORFOLD_CUDA_KERNELS", .raw = "native", .n = 0 },
+     .{ .name = "TF_GLM_WORLD", .raw = "0", .n = 0 },
+     .{ .name = "TF_GLM_WORLD", .raw = "1", .n = 1 },
+-- 
+2.43.0
+

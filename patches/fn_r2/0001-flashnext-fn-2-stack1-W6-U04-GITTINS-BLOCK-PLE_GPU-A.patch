@@ -9,7 +9,10 @@ Subject: [PATCH 1/4] flashnext(fn-2/stack1): W6-U04 GITTINS-BLOCK + PLE_GPU
 - Port GDN fused/late tuning scaffolding (TF_FLASHNEXT_GDN_SPLIT_V, TF_FLASHNEXT_GDN_FUSED_LATE=0 on sm_120, Track A fn_gdn_rows minRows kept over sv8 which regressed -16.6% PF32k) + FP8_LB1=0 on >=96 SMs.
 
 Tags: W6-U04
-Credits: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab), z-lab/dflash, RadixArk/Qwen4-35B-A3B-Dflash2
+
+Based-on: ashhart/TensorFold (7eb5b8891675382e039226dce914f67642433e85)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, tonyd2wild, sojufx
 ---
  docs/environment-names.md                     |   9 +
  zig/kernels/cuda/flashnext_gdn_fused.cuh      | 161 +++---

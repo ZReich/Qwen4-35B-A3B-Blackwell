@@ -1,0 +1,418 @@
+{
+  "milestone": "M-FP2-B4-SM120",
+  "title": "Frontier Phase-2 Batch 4 sm_120 Screening & Climbing Loop (<= 300.00 W)",
+  "headline_pillar_order": "1x C1 FIRST",
+  "outcome": "ALL_CANDIDATES_KILLED_BASELINE_VERIFIED",
+  "hardware": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition (sm_120, 188 SMs, 95.59 GiB GDDR7, 300.00 W TDP cap, GPU 0 TP=1)",
+  "baseline": {
+    "label": "FN-2+",
+    "image": "tensorfold-qwen4:fn-sm120-r2",
+    "image_id": "1a707dc10f13",
+    "commit": "a6d86e3bb6a9a55d41353391a1fe3bed2639f096",
+    "promoted_reference_abba": {
+      "C1_256": 282.12,
+      "C1_1024": 300.14,
+      "PF32k": 12958.22,
+      "agentic_geo_all": 600.5,
+      "hard20": "19/20",
+      "exact_flips": 0
+    }
+  },
+  "promoted_patch_bundle": {
+    "patches_dir": "patches/frontier_p2_sm120/",
+    "kept_patches": 0,
+    "reason": "All Priority 1, Priority 2 (incl. Wave 8 statepure_fp4), and Priority 4 code candidates failed >=1 promotion gate (1x C1, Hard-20 >= 19/20, or PF32k) and were cleanly reverted back to a6d86e3bb6. Runtime flag TF_FLASHNEXT_CHUNK_SOLO=16384 was rejected at 32k by Challenger 4-leg A-B-B-A (+0.44% PF32k, B1 < A1 within thermal drift, -0.06% 1x C1, +3.06 GiB VRAM) and is not recommended at 32k; its single-direction 256k Needle prefill observation (+8.06% PF, +7.11 GiB VRAM) remains un-ABBA'd."
+  },
+  "baseline_verification_a6d86e3bb6": {
+    "screening_baseline_256_default": {
+      "label": "BASE_8K",
+      "C1_256": 283.69,
+      "S1_256": 228.37,
+      "C2_256": 424.76,
+      "C3_256": 530.50,
+      "S2_256": 285.94,
+      "DEC_GEO_256": 334.29,
+      "C1_SHA": "efed6c0bdc46",
+      "PF32k": 13394.22,
+      "PF32k_runs": [13438.43, 13350.02],
+      "peak_vram_mib": 62726,
+      "nvml_power_w": 299.97,
+      "math_10": "10/10",
+      "code_5": "5/5",
+      "hard20": "19/20",
+      "hard20_acc_pct": 95.0,
+      "hard20_failures": ["C6_lru_ttl_cache"]
+    },
+    "full_6_pillar_1024_serve_config": "--context 262144 --parallel 4 --max-tokens 32768 --kv-cache fp8 --drafter /models/Qwen4-35B-A3B-Dflash2 --prompt-cache-gib 8, TENSORFOLD_MEMORY_RESERVE_GIB=4",
+    "decode_1024_reps3": {
+      "C1": 303.45,
+      "S1": 237.48,
+      "C2": 447.11,
+      "C3": 556.92,
+      "S2": 307.02,
+      "DEC_GEO": 353.36,
+      "C1_SHA": "a3db978785ba"
+    },
+    "prefill_cold_reps3": {
+      "16384": {"tok_s": 12684.74, "prompt_tokens": 16447, "runs": [12806.98, 12681.95, 12684.74]},
+      "32768": {"tok_s": 12598.92, "prompt_tokens": 32827, "runs": [12613.68, 12598.92, 12588.52]},
+      "65536": {"tok_s": 12301.17, "prompt_tokens": 65601, "runs": [12341.76, 12301.17, 12277.91]},
+      "131072": {"tok_s": 11624.19, "prompt_tokens": 131136, "runs": [11634.85, 11624.19, 11584.96]}
+    },
+    "agentic_copy_reps3_warm": {
+      "geo_all": 636.1,
+      "geo_raw": 559.0,
+      "geo_json": 723.8,
+      "agg_tps": 643.1,
+      "total_ct": 2410,
+      "total_dt": 3.75,
+      "categories": {
+        "code_refactor": 887.1,
+        "edit_file_json": 728.3,
+        "write_file_json": 719.4,
+        "diff_patch": 352.2
+      }
+    },
+    "needles": {
+      "n135k": {
+        "prompt_tokens": 135279,
+        "prefill_seconds": 12.177,
+        "prefill_tok_s": 11108.48,
+        "decode_tok_s": 151.94,
+        "found": true
+      },
+      "n256k": {
+        "prompt_tokens": 256550,
+        "prefill_seconds": 25.445,
+        "prefill_tok_s": 10081.90,
+        "decode_tok_s": 100.15,
+        "found": true
+      }
+    },
+    "nvml_verify": {
+      "samples": 226,
+      "avg_power_w": 243.03,
+      "max_power_w": 306.29,
+      "tdp_cap_w": 300.00,
+      "peak_vram_mib": 69156,
+      "peak_vram_gib": 67.54
+    }
+  },
+  "opt_in_prefill_finding": {
+    "flag": "TF_FLASHNEXT_CHUNK_SOLO=16384",
+    "disposition": "REJECTED_AT_32K_ABBA_NOISE_256K_UNABBAD",
+    "challenger_4leg_abba_32k": {
+      "serve_config": "FN-2+ (--context 262144 --parallel 4 --max-tokens 32768 --kv-cache fp8 --drafter /models/Qwen4-35B-A3B-Dflash2 --prompt-cache-gib 8, TENSORFOLD_MEMORY_RESERVE_GIB=4)",
+      "legs_pf32k": {"A1_8192": 13544.81, "B1_16384": 13538.02, "B2_16384": 13375.34, "A2_8192": 13250.69},
+      "pf32k_a_mean": 13397.75,
+      "pf32k_b_mean": 13456.68,
+      "pf32k_delta_pct": 0.44,
+      "note_pf32k": "B1 < A1 within monotonic thermal drift (13544.81 -> 13538.02 -> 13375.34 -> 13250.69); noise, rejected at 32k.",
+      "legs_c1_256": {"A1_8192": 279.93, "B1_16384": 281.68, "B2_16384": 281.53, "A2_8192": 283.62},
+      "c1_256_a_mean": 281.77,
+      "c1_256_b_mean": 281.61,
+      "c1_256_delta_pct": -0.06,
+      "c1_sha": "efed6c0bdc46",
+      "exact_flips": 0,
+      "dec_geo_a_mean": 333.10,
+      "dec_geo_b_mean": 332.84,
+      "dec_geo_delta_pct": -0.08,
+      "vram_32k_a_mean_mib": 64658,
+      "vram_32k_b_mean_mib": 67790,
+      "vram_32k_delta_mib": 3132,
+      "vram_32k_delta_gib": 3.06
+    },
+    "decode_256_verify_16k": {
+      "label": "VERIFY_16K",
+      "serve_config": "--context 262144 --parallel 4 --max-tokens 32768 --kv-cache fp8 --drafter /models/Qwen4-35B-A3B-Dflash2 --prompt-cache-gib 8",
+      "C1": 284.05,
+      "S1": 229.23,
+      "C2": 424.08,
+      "C3": 534.06,
+      "S2": 287.81,
+      "DEC_GEO": 335.40,
+      "C1_SHA": "efed6c0bdc46"
+    },
+    "single_direction_base_16k_vs_8k_artifact": {
+      "label": "BASE_16K",
+      "PF32k": 13681.26,
+      "PF32k_single_direction_delta_pct": 2.14,
+      "PF64k": 13292.97,
+      "peak_vram_mib": 69908,
+      "nvml_power_w": 299.92,
+      "status": "OVERTURNED_BY_4LEG_ABBA"
+    },
+    "needle_256k_fp8kv": {
+      "abba_status": "UN_ABBAD_SINGLE_DIRECTION_ONLY",
+      "prompt_tokens": 256550,
+      "prefill_seconds": 23.548,
+      "prefill_tok_s": 10894.07,
+      "prefill_delta_pct_vs_8k": 8.06,
+      "decode_tok_s": 113.87,
+      "found": true,
+      "peak_vram_mib": 76440,
+      "peak_vram_gib": 74.65,
+      "vram_overhead_gib_vs_8k": 7.11,
+      "note": "Single-direction observation only (+8.06% PF, +7.11 GiB VRAM vs 8k); requires 4-leg A-B-B-A at 256k before any promotion."
+    }
+  },
+  "screening_queue_results": {
+    "priority_1_dflash_and_head": [
+      {
+        "id": "W6-Z01",
+        "name": "SLOT-TILT",
+        "env": "TF_FLASHNEXT_DFLASH_SLOT_TILT",
+        "status": "KILLED",
+        "reason": "1x C1 regressed -7.23% (263.19 vs 283.69) due to calibration/tilt overhead despite 0 exact flips",
+        "C1_256": 263.19,
+        "S1_256": 240.51,
+        "C2_256": 402.21,
+        "C3_256": 510.08,
+        "S2_256": 279.21,
+        "DEC_GEO_256": 325.00,
+        "C1_SHA": "efed6c0bdc46",
+        "exact_flips": 0,
+        "power_w": 272.79,
+        "peak_vram_mib": 60826
+      },
+      {
+        "id": "DFlash2-maybeRerank",
+        "name": "DFlash2 Draft Logits Head Rerank (M=7)",
+        "env": "TF_FLASHNEXT_DFLASH_RERANK=1",
+        "status": "KILLED",
+        "reason": "1x C1 regressed -1.65% (279.01 vs 283.69); draft rerank latency exceeded acceptance benefit",
+        "C1_256": 279.01,
+        "S1_256": 226.02,
+        "C2_256": 416.29,
+        "C3_256": 530.44,
+        "S2_256": 283.32,
+        "DEC_GEO_256": 330.53,
+        "C1_SHA": "efed6c0bdc46",
+        "exact_flips": 0,
+        "power_w": 266.18,
+        "peak_vram_mib": 60812
+      },
+      {
+        "id": "W7-NEON-08-RoleA",
+        "name": "DFLASH-TEACHER-TIEBREAK (HEAD_RERANK=0, sigma=0.16)",
+        "env": "TF_FLASHNEXT_HEAD_RERANK=0 TF_FLASHNEXT_DFLASH_TIEBREAK=1",
+        "status": "KILLED",
+        "reason": "Hard-20 regressed 19/20 -> 17/20 (P10_xor_cycle, C2_expr_eval_pow_unary fail) and C2/C3 halved (198.11 / 270.93)",
+        "C1_256": 285.24,
+        "S1_256": 226.84,
+        "C2_256": 198.11,
+        "C3_256": 270.93,
+        "S2_256": 306.53,
+        "DEC_GEO_256": 254.35,
+        "C1_SHA": "efed6c0bdc46",
+        "hard20": "17/20",
+        "hard20_failures": ["P10_xor_cycle", "C2_expr_eval_pow_unary", "C6_lru_ttl_cache"],
+        "power_w": 278.81,
+        "peak_vram_mib": 61974
+      },
+      {
+        "id": "W7-NEON-08-RoleB",
+        "name": "DFLASH-TEACHER-TIEBREAK (HEAD_RERANK=1, sigma=0.15)",
+        "env": "TF_FLASHNEXT_HEAD_RERANK=1 TF_FLASHNEXT_DFLASH_TIEBREAK=1",
+        "status": "KILLED",
+        "reason": "1x C1 regressed (276.33 vs 283.69), C2/C3 halved (193.44 / 264.87), Hard-20 regressed 19/20 -> 16/20 (P02, C2, C4, C6 fail)",
+        "C1_256": 276.33,
+        "S1_256": 228.01,
+        "C2_256": 193.44,
+        "C3_256": 264.87,
+        "S2_256": 281.40,
+        "DEC_GEO_256": 246.41,
+        "C1_SHA": "efed6c0bdc46",
+        "hard20": "16/20",
+        "hard20_failures": ["P02_derangement_constrained", "C2_expr_eval_pow_unary", "C4_regex_star_dot_plus", "C6_lru_ttl_cache"],
+        "power_w": 282.75,
+        "peak_vram_mib": 62950
+      }
+    ],
+    "priority_2_gdn_fp4_and_wave8": [
+      {
+        "id": "GDN-Shot2-out_fp4",
+        "name": "GDN in_proj BF16 + out_proj NVFP4 (with nvfp4.Prompt)",
+        "env": "TF_FLASHNEXT_GDN_MODE=out_fp4",
+        "status": "KILLED",
+        "reason": "Hard-20 17/20 < 19/20 (P05_binom_mod, P10_xor_cycle, C6 fail); 1x C1 regressed to 261.43 (-7.85%)",
+        "C1_256": 261.43,
+        "S1_256": 236.16,
+        "C2_256": 441.21,
+        "C3_256": 519.34,
+        "S2_256": 322.05,
+        "DEC_GEO_256": 340.19,
+        "PF32k": 13434.30,
+        "C1_SHA": "7bf10cab41b7",
+        "hard20": "17/20",
+        "hard20_failures": ["P05_binom_mod", "P10_xor_cycle", "C6_lru_ttl_cache"],
+        "power_w": 266.60,
+        "peak_vram_mib": 64562
+      },
+      {
+        "id": "GDN-Shot1-vz_fp4_out_bf16",
+        "name": "GDN Q,K,b,a+out BF16 + V,Z NVFP4",
+        "env": "TF_FLASHNEXT_GDN_MODE=vz_fp4_out_bf16",
+        "status": "KILLED",
+        "reason": "Hard-20 16/20 < 19/20 (Math 12/12, Code 4/8: C2, C4, C5, C6 fail); 1x C1 regressed to 271.09 (-4.44%), PF32k 12,797.22",
+        "C1_256": 271.09,
+        "S1_256": 253.42,
+        "C2_256": 416.45,
+        "C3_256": 518.57,
+        "S2_256": 302.50,
+        "DEC_GEO_256": 339.17,
+        "PF32k": 12797.22,
+        "C1_SHA": "644325ed7ea7",
+        "hard20": "16/20",
+        "hard20_failures": ["C2_expr_eval_pow_unary", "C4_regex_star_dot_plus", "C5_min_window_subseq", "C6_lru_ttl_cache"]
+      },
+      {
+        "id": "W8-NEON-08-statepure_fp4",
+        "name": "Wave 8 STATEPURE-FP4 (K,V,b,a BF16; Q,Z,out_proj NVFP4)",
+        "env": "TF_FLASHNEXT_GDN_MODE=statepure_fp4",
+        "status": "KILLED",
+        "reason": "Hard-20 16/20 < 19/20 (P02, C2, C4, C6 fail); 1x C1 regressed to 277.78 (-2.08%), PF32k 12,638.97",
+        "C1_256": 277.78,
+        "S1_256": 220.33,
+        "C2_256": 384.15,
+        "C3_256": 486.16,
+        "S2_256": 309.77,
+        "DEC_GEO_256": 323.46,
+        "PF32k": 12638.97,
+        "C1_SHA": "a804bec8391b",
+        "hard20": "16/20",
+        "hard20_failures": ["P02_derangement_constrained", "C2_expr_eval_pow_unary", "C4_regex_star_dot_plus", "C6_lru_ttl_cache"],
+        "power_w": 283.27,
+        "peak_vram_mib": 64062
+      },
+      {
+        "id": "GDN-Shot3-w5_fp8g",
+        "name": "W5-NEON-08 + 1x64 FP8G (Q,K,out FP8G; V,Z NVFP4; b,a+L0/1/2/38 BF16)",
+        "env": "TF_FLASHNEXT_GDN_MODE=w5_fp8g",
+        "status": "KILLED",
+        "reason": "Hard-20 17/20 < 19/20 (P02, C2, C6 fail); 1x C1 regressed to 276.83 (-2.42%), PF32k 12,557.31",
+        "C1_256": 276.83,
+        "S1_256": 236.19,
+        "C2_256": 440.48,
+        "C3_256": 518.33,
+        "S2_256": 297.72,
+        "DEC_GEO_256": 338.50,
+        "PF32k": 12557.31,
+        "C1_SHA": "c50f391ecc48",
+        "hard20": "17/20",
+        "hard20_failures": ["P02_derangement_constrained", "C2_expr_eval_pow_unary", "C6_lru_ttl_cache"],
+        "power_w": 275.77,
+        "peak_vram_mib": 63866
+      }
+    ],
+    "priority_3_cluster_mcast": [
+      {
+        "id": "W6-D02",
+        "name": "CLUSTER-MCAST",
+        "status": "CONFIRMED_KILL",
+        "reason": "Explorer 2 + code verification confirmed reuse R = 1.00 <= 1.15 already achieved by fp8_experts.cu:100-131 + experts.cu:149-225 T=16 and qmmf.zig:51 BM=16; sm_120 lacks TMA cluster multicast."
+      }
+    ],
+    "priority_4_prefill_and_long_context": [
+      {
+        "id": "W7-P01",
+        "name": "WIDTH-HORIZON",
+        "env": "TF_FLASHNEXT_WIDTH_HORIZON=1",
+        "status": "FAST_KILLED",
+        "reason": "PF32k regressed -3.27% (12,956.10 vs 13,394.22) and PF64k regressed -5.09% (12,616.74 vs 13,292.97)",
+        "PF32k": 12956.10,
+        "PF64k": 12616.74,
+        "power_w": 299.98,
+        "peak_vram_mib": 65166
+      },
+      {
+        "id": "188-SM-PF-Tile-Sweep",
+        "name": "CHUNK_SOLO=16384 + FUSED_ROWS=256 + HCN_DOWN_MT=1..4",
+        "status": "NOT_KEPT",
+        "reason": "All mt=1..4 at FUSED_ROWS=256 scored 13,244.43 / 13,491.68 / 13,596.93 / 13,577.82 tok/s, all below default FUSED_ROWS=768 + auto pickDown (13,681.26 tok/s)",
+        "PF32k_by_mt": {"1": 13244.43, "2": 13491.68, "3": 13596.93, "4": 13577.82}
+      },
+      {
+        "id": "W6-P02",
+        "name": "Prefill Dual-Path EXL3",
+        "status": "DEFERRED_TO_M_QUANT",
+        "reason": "Not applicable to FP8 checkpoint; defer to M-Quant EXL3-4.25bpw track."
+      },
+      {
+        "id": "W7-P02_W7-L01_W7-L02",
+        "name": "W7-P02 / W7-L01 / W7-L02",
+        "status": "CONFIRMED_KILL_ON_SM120_FP8",
+        "reason": "Incompatible with sm_120 FP8 prefill architecture and fp8 KV path per Explorer 2 analysis."
+      },
+      {
+        "id": "W6-P01",
+        "name": "FLAT-DECAY / Chunk-WY",
+        "status": "ANALYTICAL_KILL_WITHOUT_CHUNK_WY",
+        "reason": "fn_gdn_rows (flashnext_batch.cu:165-220) and flashnext_gdn_chain (flashnext_gdn.cu:32-60) compute continuous per-token exp(a_log*softplus(a+dt_bias)) with --fmad=false sequential accumulation for 0-flip exact equivalence; flat decay violates continuous GDN gate dynamics, and full Chunk-WY requires a separate exactness-audited kernel milestone."
+      }
+    ]
+  },
+  "verification_gates_on_reverted_a6d86e3bb6": {
+    "env_names": "PASS (867 variables read, 0 problems)",
+    "pr_check_base_1fce48c016": "PASS (0 error(s), 3 warning(s) inherited)",
+    "python_unit_tests": "PASS (27/27 tests in 12.964s: test_exact_receipt.py, test_perf_receipt.py, test_memory_receipts.py)",
+    "zig_host_tests": "PASS (test-flashnext-{batch,dflash,window,warm,draw}-host + test-flashnext-batch-host -Doptimize=ReleaseFast)",
+    "ptxas_7sm_audit": "PASS on sm_120/sm_121a for FlashNext/router/FP8-expert units (0 B spills on sm_120 & sm_121a across flashnext_{gdn,batch,hc,attn,hcf,hcn,fexp,mtp,dflash}, route_rows, fp8_experts, experts_rows, qmm_prefill; 0 B stack & 0 B spills across all 7 SMs sm_80..sm_121a on flashnext_{gdn,hc,attn,hcn,fexp,mtp}, route_rows, fp8_experts, experts_rows; flashnext_dflash has 40 B stack / 0 B spills on df_ctx_kv & df_block_qkv across all 7 SMs). Pre-existing untouched a6d86e3bb6 items: flashnext_batch fn_shift_window has 32 B stack / 0 B spills across all 7 SMs, fn_gdn_chain_tpr{,_h8} 64 B stack / 0 B spills on sm_80..sm_90, and fn_qsa_select{,_lanes} 8 B stack / 4 B spill stores / 4 B spill loads on sm_100 & sm_103; flashnext_hcf & qmm_prefill spill only on sm_80..sm_90 (0/0/0 B on sm_100..sm_121a); legacy qmmf (2/124 kernels: 24/40/40 B on sm_120/sm_121a), prompt16 (2/8 bf16 kernels: 16/64/32 B), and flashnext_fact (1/2 kernels: 64/84/60 B) retain pre-existing upstream frames.",
+    "exactness_parity_matrix": {
+      "r1_16k_vs_r2_8k": "6/6 (incl. p6_pad3072 pt=7928)",
+      "plain_vs_draft": "2/2 (persisted in fn_scripts/results_b4/exact_capture.json)",
+      "warm_pad3072": "1/1",
+      "s4_parallel": "4/4",
+      "flips": 0
+    },
+    "compute_sanitizer_memcheck": {
+      "command": "compute-sanitizer --tool memcheck --target-processes all --error-exitcode 1 /opt/tensorfold/native/bin/tensorfold-native serve ... --alias Qwen4-35B-A3B-FP8 --drafter ... --context 32768 --parallel 4 --kv-cache fp8 --prompt-cache-gib 4 (symlinked at /usr/local/bin/tensorfold-native; graceful SIGTERM to child tensorfold-native PID + docker wait)",
+      "status": "PASS",
+      "requests": "4x concurrent HTTP 200 [(200, '17'), (200, '34'), (200, '51'), (200, '68')]",
+      "error_summary": "========= ERROR SUMMARY: 0 errors",
+      "exit_code": 0,
+      "log_artifact": "fn_scripts/results_b4/memcheck.log",
+      "log_lines": 88,
+      "log_bytes": 6287,
+      "nvml_samples": 52,
+      "nvml_avg_w": 76.90,
+      "nvml_max_w": 151.16,
+      "nvml_limit_w": 300.0,
+      "nvml_max_vram_mib": 60928
+    }
+  },
+  "ready_to_append_ledger_jsonl": [
+    {
+      "ts_utc": "2026-12-06T16:58:00Z",
+      "milestone": "M-FP2-B4-SM120",
+      "silicon": "sm_120",
+      "gpu": "RTX_PRO_6000_Blackwell_MaxQ_300W",
+      "commit": "a6d86e3bb6a9a55d41353391a1fe3bed2639f096",
+      "image": "tensorfold-qwen4:fn-sm120-r2",
+      "event": "baseline_verified_all_candidates_killed",
+      "c1_1x_256": 283.69,
+      "c1_1x_1024": 303.45,
+      "s1_1x_1024": 237.48,
+      "c2_1024": 447.11,
+      "c3_1024": 556.92,
+      "s2_1024": 307.02,
+      "dec_geo_1024": 353.36,
+      "pf16k": 12684.74,
+      "pf32k": 12598.92,
+      "pf64k": 12301.17,
+      "pf131k": 11624.19,
+      "agentic_geo_all": 636.1,
+      "needle_135k": "PASS",
+      "needle_256k": "PASS",
+      "hard20": "19/20",
+      "exact_flips": 0,
+      "chunk_solo_16384_abba_32k_pf_pct": 0.44,
+      "chunk_solo_16384_abba_32k_c1_pct": -0.06,
+      "chunk_solo_16384_abba_32k_vram_delta_gib": 3.06,
+      "chunk_solo_16384_disposition": "REJECTED_AT_32K_NOISE_256K_UNABBAD",
+      "chunk_solo_16384_needle_256k_pf_unabbad": 10894.07,
+      "kept_code_patches": 0,
+      "killed_candidates": ["W6-Z01", "DFlash2-maybeRerank", "W7-NEON-08-RoleA", "W7-NEON-08-RoleB", "GDN-out_fp4", "GDN-vz_fp4_out_bf16", "W8-NEON-08-statepure_fp4", "GDN-w5_fp8g", "W6-D02", "W7-P01", "FUSED_ROWS=256+HCN_DOWN_MT=1..4", "W6-P01", "CHUNK_SOLO=16384@32k"]
+    }
+  ]
+}

@@ -134,7 +134,7 @@ def run_decode_suite(
 
 def make_salted_prefill_prompt(target_tokens: int, salt: str) -> str:
     unit = "Telemetry frame records thermal flux across turbine blade sections. "
-    approx_chars = max(64, int(target_tokens * 3))
+    approx_chars = max(64, int(target_tokens * 5))
     body = (unit * (approx_chars // len(unit) + 1))[:approx_chars]
     return f"SALT_{salt}: {body}\n\nReply with one word: OK."
 

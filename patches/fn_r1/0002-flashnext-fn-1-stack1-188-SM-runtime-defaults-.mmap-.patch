@@ -7,10 +7,9 @@ Subject: [PATCH 2/6] flashnext(fn-1/stack1): 188-SM runtime defaults (.mmap
 Keep CH=16 after CH=64 regressed C1 225.2->212.1 tok/s; .mmap + TABLE_WARM=1 beat .pread on PF32k (+97.7 tok/s).
 Split cuda_prompt/cuda_lanes helpers under 600-line pr_check gate.
 
-Attribution:
-- ashhart/TensorFold (Apache-2.0/MIT)
-- devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (Apache-2.0, adapted from MiaAI-Lab)
-- RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b2187)
+Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash
 Co-authored-by: Zach Reichert <ZReich@users.noreply.github.com>
 ---
  zig/src/families/flashnext/cuda_lanes.zig     | 110 +-----------------

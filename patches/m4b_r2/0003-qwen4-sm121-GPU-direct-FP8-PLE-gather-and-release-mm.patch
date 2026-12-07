@@ -4,6 +4,8 @@ Date: Sun, 6 Dec 2026 00:56:37 +0000
 Subject: [PATCH 3/4] qwen4(sm121): GPU-direct FP8 PLE gather and release mmap
  (FR-B1-S22)
 
+Based-on: ashhart/TensorFold (20cf98c026e8b692bb06ce5c2c873e5f524b5df3)
+Credit: Qwen/Qwen4-35B-A3B-FP8 (@Alibaba_Qwen), HybridQuant (arXiv:2611.38968)
 ---
  docs/environment-names.md                    |  1 +
  zig/build/cuda_kernels.zig                   |  1 +

@@ -4,6 +4,9 @@ Date: Sat, 5 Dec 2026 16:09:36 +0000
 Subject: [PATCH 2/8] qwen4: mixed-precision EXL3/FP8/NVFP4 admission, qlinear,
  EXP-054/072a/032, PLE, MTP
 
+Based-on: ashhart/TensorFold (e1e2c1efb)
+Inspired-by: turboderp-org/exllamav3, MiaAI-Lab/exl3-fast-quant
+Credit: fish2lab (llama.cpp#33685), SealKV (arXiv:2612.02036), HybridQuant (arXiv:2611.38968), Bench Lab (arXiv:2611.15671)
 ---
  zig/kernels/cuda/qwen4_hc.cu                  |  32 ++
  zig/src/families/qwen4/cuda_gpu.zig           |  56 +++-

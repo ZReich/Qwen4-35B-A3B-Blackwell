@@ -4,6 +4,9 @@ Date: Sat, 5 Dec 2026 20:14:10 +0000
 Subject: [PATCH 09/10] qwen4: port M3-R1 (qmmf, 1-warp route, Chunk-WY, 2048
  prefill) + logprobs + qwen4-probe
 
+Based-on: ashhart/TensorFold (e1e2c1efb)
+Inspired-by: turboderp-org/exllamav3, MiaAI-Lab/exl3-fast-quant
+Credit: fish2lab (llama.cpp#33685), SealKV (arXiv:2612.02036), HybridQuant (arXiv:2611.38968), Bench Lab (arXiv:2611.15671)
 ---
  docs/environment-names.md                     |   4 +
  docs/environment.md                           |   4 +

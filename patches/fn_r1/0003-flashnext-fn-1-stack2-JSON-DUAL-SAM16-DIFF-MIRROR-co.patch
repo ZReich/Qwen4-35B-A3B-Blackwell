@@ -7,10 +7,9 @@ Subject: [PATCH 3/6] flashnext(fn-1/stack2): JSON-DUAL-SAM16 + DIFF-MIRROR
 Agentic Copy GEO_ALL 291.8->341.0 tok/s (+16.9%), GEO_RAW=417.7, GEO_JSON=278.3;
 PLAIN_C1 121.8->123.5, PF32k 12,115.6->12,592.9 tok/s; 0/4 EXACT_SMOKE flips; Canary 13/13 (P02=212).
 
-Attribution:
-- ashhart/TensorFold (Apache-2.0/MIT)
-- devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (Apache-2.0, adapted from MiaAI-Lab)
-- RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b2187)
+Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash
 Co-authored-by: Zach Reichert <ZReich@users.noreply.github.com>
 ---
  docs/environment-names.md                     |   4 +

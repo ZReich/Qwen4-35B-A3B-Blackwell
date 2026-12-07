@@ -1,0 +1,116 @@
+{
+  "milestone": "M-FP2-B5-SM120",
+  "title": "Frontier Phase-2 Batch 5 sm_120 Screening, Climbing & Verification Report (<= 300.00 W)",
+  "headline_pillar_order": "1x C1 FIRST",
+  "outcome": "PROMOTED_4_COMMITS_VERIFIED_ABBA",
+  "hardware": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition (sm_120, 188 SMs, 95.59 GiB GDDR7, 300.00 W TDP cap, GPU 0 TP=1)",
+  "baseline": {
+    "label": "FN-2+ (Batch 4 verified)",
+    "image": "tensorfold-qwen4:fn-sm120-r2",
+    "image_id": "1a707dc10f13",
+    "commit": "a6d86e3bb6a9a55d41353391a1fe3bed2639f096"
+  },
+  "promoted": {
+    "label": "FN-B5-SM120",
+    "branch": "frontier-p2-b5-sm120",
+    "image": "tensorfold-qwen4:fn-sm120-b5",
+    "image_id": "sha256:0280a384a7c8ca5a78f614a9350fa7dde02ce21eabe04d45afb25069fbacea75",
+    "commit": "1c96900d2d93c7438169f28f69341589e227ae58",
+    "commits": [
+      {
+        "sha": "965432733dda872214fe18d57356d42813503c63",
+        "title": "flashnext(fn-b5/s1): port MQ3B2 DFLASH2_FP8=1 + PARITY=1 SharedKey + uint4/512-th head_rerank",
+        "patch": "patches/frontier_p2_b5_sm120/0001-flashnext-fn-b5-s1-port-MQ3B2-DFLASH2_FP8-1-PARITY-1.patch"
+      },
+      {
+        "sha": "2917e69d98e5daec504167d5fd70cdbd81750981",
+        "title": "feat(flashnext): port Opus W10-D02 online sparse drafter bias (default on)",
+        "patch": "patches/frontier_p2_b5_sm120/0002-feat-flashnext-port-Opus-W10-D02-online-sparse-draft.patch"
+      },
+      {
+        "sha": "65debb641ed9aca75b67d6d448aeb1679d324e24",
+        "title": "feat(flashnext): preserve settle parity in RollbackKey graph cache",
+        "patch": "patches/frontier_p2_b5_sm120/0003-feat-flashnext-preserve-settle-parity-in-RollbackKey.patch"
+      },
+      {
+        "sha": "1c96900d2d93c7438169f28f69341589e227ae58",
+        "title": "fix(flashnext): preserve DFlash2 bias in noteVerify, clear on restart, and log MXFP8",
+        "patch": "patches/frontier_p2_b5_sm120/0004-fix-flashnext-preserve-DFlash2-bias-in-noteVerify-cl.patch"
+      }
+    ],
+    "patches_dir": "patches/frontier_p2_b5_sm120/",
+    "serve_config": "--context 262144 --parallel 4 --max-tokens 32768 --kv-cache fp8 --drafter /models/Qwen4-35B-A3B-Dflash2 --prompt-cache-gib 8, TENSORFOLD_MEMORY_RESERVE_GIB=4"
+  },
+  "opus_w10_d02_isolated_ab": {
+    "comparison": "TF_FLASHNEXT_DRAFTER_BIAS=0 vs 1 on 1c96900d2d",
+    "dflash2_round_diffs": "96/120",
+    "token_flips": "0/16",
+    "slot_reuse_short_long_short_match": true,
+    "hard20_bias1": "19/20",
+    "C1_1x_256": {"A_mean": 290.53, "B_mean": 293.11, "delta_pct": 0.89},
+    "C1_1x_1024": {"A_mean": 311.75, "B_mean": 330.65, "delta_pct": 6.06},
+    "DEC_GEO_256": {"A_mean": 345.51, "B_mean": 348.48, "delta_pct": 0.86},
+    "DEC_GEO_1024": {"A_mean": 359.39, "B_mean": 376.90, "delta_pct": 4.87},
+    "agentic_reps1_geo_all": {"A_mean": 618.80, "B_mean": 616.25, "delta_pct": -0.41},
+    "nvml": {"samples": 490, "avg_W": 169.85, "max_W": 302.92, "power_limit_W": 300.0}
+  },
+  "abba_4leg_verification": {
+    "order": ["a1", "b1", "b2", "a2"],
+    "decode_256_reps2": {
+      "C1_1x": {"A_legs": [274.69, 283.11], "A_mean": 278.90, "B_legs": [290.77, 291.48], "B_mean": 291.12, "delta_pct": 4.38, "C1_SHA": "efed6c0bdc46"},
+      "S1_1x": {"A_legs": [224.45, 229.13], "A_mean": 226.79, "B_legs": [240.05, 240.22], "B_mean": 240.13, "delta_pct": 5.88},
+      "C2": {"A_legs": [408.53, 423.51], "A_mean": 416.02, "B_legs": [436.38, 438.73], "B_mean": 437.56, "delta_pct": 5.18},
+      "C3": {"A_legs": [518.44, 530.59], "A_mean": 524.52, "B_legs": [555.54, 559.99], "B_mean": 557.76, "delta_pct": 6.34},
+      "S2": {"A_legs": [277.51, 288.06], "A_mean": 282.78, "B_legs": [286.66, 287.83], "B_mean": 287.25, "delta_pct": 1.58},
+      "DEC_GEO": {"A_legs": [324.96, 334.68], "A_mean": 329.82, "B_legs": [344.47, 345.90], "B_mean": 345.19, "delta_pct": 4.66}
+    },
+    "decode_1024_reps1": {
+      "C1_1x": {"A_legs": [303.22, 298.48], "A_mean": 300.85, "B_legs": [328.50, 328.87], "B_mean": 328.69, "delta_pct": 9.25, "C1_SHA": "a3db978785ba"},
+      "S1_1x": {"A_legs": [237.40, 237.20], "A_mean": 237.30, "B_legs": [250.28, 250.47], "B_mean": 250.38, "delta_pct": 5.51},
+      "C2": {"A_legs": [446.80, 436.02], "A_mean": 441.41, "B_legs": [492.12, 487.61], "B_mean": 489.87, "delta_pct": 10.98},
+      "C3": {"A_legs": [549.95, 545.96], "A_mean": 547.96, "B_legs": [578.13, 570.86], "B_mean": 574.50, "delta_pct": 4.84},
+      "S2": {"A_legs": [306.36, 305.66], "A_mean": 306.01, "B_legs": [312.85, 314.00], "B_mean": 313.43, "delta_pct": 2.42},
+      "DEC_GEO": {"A_legs": [352.19, 348.65], "A_mean": 350.42, "B_legs": [374.01, 372.79], "B_mean": 373.40, "delta_pct": 6.56}
+    },
+    "prefill_cold_reps2": {
+      "16384": {"prompt_tokens": 16448, "A_legs": [13359.67, 12894.21], "A_mean": 13126.94, "B_legs": [12971.67, 12870.24], "B_mean": 12920.95, "delta_pct": -1.57, "steady_state_rep2": {"A2": 12828.34, "B_mean": 12865.01, "delta_pct": 0.29}},
+      "32768": {"prompt_tokens": 32828, "A_legs": [13210.45, 12778.91], "A_mean": 12994.68, "B_legs": [12868.75, 12733.32], "B_mean": 12801.03, "delta_pct": -1.49, "steady_state_rep2": {"A2": 12751.81, "B_mean": 12777.01, "delta_pct": 0.20}},
+      "65536": {"prompt_tokens": 65602, "A_legs": [12987.05, 12448.58], "A_mean": 12717.81, "B_legs": [12528.66, 12410.36], "B_mean": 12469.51, "delta_pct": -1.95, "steady_state_rep2": {"A2": 12411.45, "B_mean": 12439.52, "delta_pct": 0.23}},
+      "131072": {"prompt_tokens": 131137, "A_legs": [12140.49, 11695.04], "A_mean": 11917.76, "B_legs": [11740.09, 11657.52], "B_mean": 11698.81, "delta_pct": -1.84, "steady_state_rep2": {"A2": 11661.89, "B_mean": 11664.00, "delta_pct": 0.02}}
+    },
+    "agentic_copy_reps2": {
+      "geo_all": {"A_legs": [624.3, 619.4], "A_mean": 621.85, "B_legs": [625.4, 625.3], "B_mean": 625.35, "delta_pct": 0.56},
+      "geo_raw": {"A_legs": [541.3, 538.6], "A_mean": 539.95, "B_legs": [541.7, 541.3], "B_mean": 541.50, "delta_pct": 0.29},
+      "geo_json": {"A_legs": [720.0, 712.3], "A_mean": 716.15, "B_legs": [722.1, 722.3], "B_mean": 722.20, "delta_pct": 0.84},
+      "agg_tps": {"A_legs": [635.1, 629.7], "A_mean": 632.40, "B_legs": [636.8, 636.6], "B_mean": 636.70, "delta_pct": 0.68},
+      "b_categories": {
+        "b1": {"code_refactor": 820.7, "edit_file_json": 741.6, "write_file_json": 703.2, "diff_patch": 357.6},
+        "b2": {"code_refactor": 820.4, "edit_file_json": 741.7, "write_file_json": 703.4, "diff_patch": 357.2}
+      }
+    }
+  },
+  "quality_and_needles_b5": {
+    "math_10": "10/10",
+    "code_5": "5/5",
+    "hard20": "19/20",
+    "hard20_acc_pct": 95.0,
+    "hard20_math": "12/12",
+    "hard20_code": "7/8",
+    "hard20_failures": ["C6_lru_ttl_cache"],
+    "needle_135k": {"prompt_tokens": 135279, "prefill_seconds": 12.144, "prefill_tok_s": 11138.45, "decode_tok_s": 146.64, "found": true},
+    "needle_256k": {"prompt_tokens": 256550, "prefill_seconds": 25.411, "prefill_tok_s": 10095.62, "decode_tok_s": 101.37, "found": true}
+  },
+  "gates": {
+    "exactness": {"r1_vs_r2": "6/6", "r1_vs_b4": "6/6", "plain_vs_draft": "2/2", "warm_pad3072": "1/1", "s4_parallel": "4/4", "flips": 0},
+    "ptxas_7sm": {
+      "archs": ["sm_80", "sm_86", "sm_89", "sm_90", "sm_100a", "sm_120a", "sm_121a"],
+      "modified_kernels": {"fn_head_rerank_top64": "0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads across all 7 SMs"}
+    },
+    "pr_check_base_a6d86e3bb6": "0 error(s), 3 warning(s); 13 changed files; lean 153 vs 153 (0 new)",
+    "env_names": "869 variables read, 0 problems",
+    "zig_env_flashnext_test": "15/15 Flash Next strict env OK",
+    "zig_build_host_tests": "16/16 steps succeeded; 88/88 + 43/43 + 45/45 host tests passed",
+    "compute_sanitizer_memcheck": {"exit_code": 0, "error_summary": "0 errors", "http_4x_concurrent": [[200, "17"], [200, "34"], [200, "51"], [200, "68"]]},
+    "nvml_stage5": {"samples": 722, "avg_W": 210.48, "max_W": 308.64, "power_limit_W": 300.0, "temp_range_C": [39, 87], "max_vram_MiB": 70012}
+  }
+}

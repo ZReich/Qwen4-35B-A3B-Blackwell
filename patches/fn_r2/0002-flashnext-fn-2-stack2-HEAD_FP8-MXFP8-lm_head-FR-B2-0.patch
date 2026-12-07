@@ -9,7 +9,10 @@ Subject: [PATCH 2/4] flashnext(fn-2/stack2): HEAD_FP8 MXFP8 lm_head + FR-B2-07
 - Wire cuda_projection.nvfp4 helper for PR #6554 pre-quantized checkpoint parity.
 
 Tags: FR-B2-07, PR #6554
-Credits: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab)
+
+Based-on: ashhart/TensorFold (7eb5b8891675382e039226dce914f67642433e85)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, tonyd2wild, sojufx
 ---
  zig/kernels/cuda/flashnext_batch.cu           |   3 +
  zig/kernels/cuda/flashnext_head_rerank.cuh    | 121 +++++++++++

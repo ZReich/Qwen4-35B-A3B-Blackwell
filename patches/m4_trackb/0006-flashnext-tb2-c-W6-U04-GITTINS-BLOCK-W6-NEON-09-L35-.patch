@@ -4,7 +4,9 @@ Date: Sun, 6 Dec 2026 09:01:34 +0000
 Subject: [PATCH 6/7] flashnext(tb2-c): W6-U04 GITTINS-BLOCK + W6-NEON-09
  L35-ASYNC-DFLASH
 
-Credits: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab), RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, Astra 6.2, Gemini 4 Neon, Opus 5.5, Grok 4.7.
+Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, HybridQuant (arXiv:2611.38968)
 ---
  docs/environment-names.md                     |  2 +
  zig/src/families/flashnext/cuda_batch.zig     |  1 +

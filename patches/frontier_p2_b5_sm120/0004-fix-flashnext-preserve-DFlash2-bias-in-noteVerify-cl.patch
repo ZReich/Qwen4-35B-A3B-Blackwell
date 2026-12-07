@@ -1,0 +1,127 @@
+From 1c96900d2d93c7438169f28f69341589e227ae58 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 21:37:02 +0000
+Subject: [PATCH 4/4] fix(flashnext): preserve DFlash2 bias in noteVerify,
+ clear on restart, and log MXFP8
+
+Based-on: ashhart/TensorFold (a6d86e3bb6a9a55d41353391a1fe3bed2639f096)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, MiaAI-Lab, turboderp-org/exllamav3
+---
+ zig/src/families/flashnext/cuda_dflash.zig    | 10 ++-
+ .../families/flashnext/cuda_dflash_load.zig   |  2 +-
+ .../families/flashnext/cuda_dflash_select.zig | 63 +++++++++++++++++++
+ 3 files changed, 73 insertions(+), 2 deletions(-)
+
+diff --git a/zig/src/families/flashnext/cuda_dflash.zig b/zig/src/families/flashnext/cuda_dflash.zig
+index d5d20d870f..7e8db3d12b 100644
+--- a/zig/src/families/flashnext/cuda_dflash.zig
++++ b/zig/src/families/flashnext/cuda_dflash.zig
+@@ -303,12 +303,20 @@ pub const Drafter = struct {
+         const s = try dr.slot(i);
+         s.from = @intCast(from);
+         s.v_rows = 0;
++        s.last_pos = -1;
++        s.last_len = 0;
++        s.last_drafts = @splat(0);
++        s.bias_id = @splat(std.math.maxInt(u32));
++        s.bias_val = @splat(0.0);
+     }
+ 
+     pub fn noteVerify(dr: *Drafter, i: u32, row0: usize, rows: usize, pos0: usize, first: bool) !void {
+         if (first) dr.verifies += 1;
+         const s = try dr.slot(i);
+-        s.* = .{ .ring = s.ring, .from = s.from, .v_step = dr.verifies, .v_row0 = row0, .v_rows = rows, .v_pos0 = @intCast(pos0) };
++        s.v_step = dr.verifies;
++        s.v_row0 = row0;
++        s.v_rows = rows;
++        s.v_pos0 = @intCast(pos0);
+         dr.async_ready = dr.async_on;
+     }
+ 
+diff --git a/zig/src/families/flashnext/cuda_dflash_load.zig b/zig/src/families/flashnext/cuda_dflash_load.zig
+index 6b81404124..c1e147584d 100644
+--- a/zig/src/families/flashnext/cuda_dflash_load.zig
++++ b/zig/src/families/flashnext/cuda_dflash_load.zig
+@@ -478,7 +478,7 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     dr.gh = hbSlice(hb.bytes, off_h_gh, f32, df.MAX_M * df.RANK);
+ 
+     try e.stream.synchronize();
+-    std.log.info("flashnext: DFlash2 drafter loaded (BF16, tap={s}, 5 layers, mask={d}, context=1M)", .{ @tagName(dr.tap_mode), df.MASK });
++    std.log.info("flashnext: DFlash2 drafter loaded ({s}, tap={s}, 5 layers, mask={d}, context=1M)", .{ if (fp8_layers) "MXFP8" else "BF16", @tagName(dr.tap_mode), df.MASK });
+     return dr;
+ }
+ 
+diff --git a/zig/src/families/flashnext/cuda_dflash_select.zig b/zig/src/families/flashnext/cuda_dflash_select.zig
+index c6b4ce974f..4787763b7e 100644
+--- a/zig/src/families/flashnext/cuda_dflash_select.zig
++++ b/zig/src/families/flashnext/cuda_dflash_select.zig
+@@ -181,3 +181,66 @@ test "flashnext dflash: selector skips out-of-vocab IDs and clamps bad anchor" {
+         try std.testing.expectEqual(@as(f64, 0.0), probs[k]);
+     }
+ }
++
++test "flashnext dflash: noteVerify preserves bias state and restart clears slot reuse" {
++    const a = std.testing.allocator;
++    const M: usize = df.BLOCK;
++    const book = try a.alloc(u16, df.VOCAB * RANK);
++    defer a.free(book);
++    @memset(book, 0);
++    const gh = try a.alloc(f32, M * RANK);
++    defer a.free(gh);
++    @memset(gh, 0);
++    const cand = try a.alloc(i32, M * CW);
++    defer a.free(cand);
++    const neg_inf: i32 = @bitCast(-std.math.inf(f32));
++    for (0..M) |r| {
++        const blk = cand[r * CW ..][0..CW];
++        @memset(blk[0..TOPK], 0x7fffffff);
++        @memset(blk[TOPK..CW], neg_inf);
++        blk[0] = 10;
++        blk[TOPK + 0] = @bitCast(@as(f32, 2.0));
++        blk[1] = 11;
++        blk[TOPK + 1] = @bitCast(@as(f32, 1.8));
++    }
++    var dr: df.Drafter = undefined;
++    dr.gpa = a;
++    dr.temp = 1.0;
++    dr.verifies = 0;
++    dr.async_on = false;
++    dr.async_ready = false;
++    dr.slots = .empty;
++    defer dr.slots.deinit(a);
++    try dr.slots.append(a, .{ .ring = .{ .d = undefined, .ptr = 1, .len = 0 } });
++    dr.knobs = .{};
++    dr.cand = cand;
++    dr.gh = gh;
++    dr.pred = book;
++    dr.succ = book;
++    var out: [df.BLOCK - 1]u32 = undefined;
++
++    // Round 1 at pos=10 proposes token 10.
++    select(&dr, 0, M, .{ .slot = 0, .pos = 10, .n = 0, .anchor = 5, .out = &out });
++    try std.testing.expectEqual(@as(u32, 10), out[0]);
++    try std.testing.expectEqual(@as(i64, 10), dr.slots.items[0].last_pos);
++
++    // noteVerify must preserve last_pos / last_len / last_drafts while updating verify metadata.
++    try dr.noteVerify(0, 2, 4, 10, true);
++    try std.testing.expectEqual(@as(u64, 1), dr.slots.items[0].v_step);
++    try std.testing.expectEqual(@as(i64, 10), dr.slots.items[0].last_pos);
++    try std.testing.expectEqual(@as(u8, df.BLOCK - 1), dr.slots.items[0].last_len);
++
++    // Round 2 at pos=11 (0 accepted, rejected token 10, accepted anchor 11) flips preference to token 11.
++    select(&dr, 0, M, .{ .slot = 0, .pos = 11, .n = 1, .anchor = 11, .out = &out });
++    try std.testing.expectEqual(@as(u32, 11), out[0]);
++    try std.testing.expect(biasGet(&dr.slots.items[0], 11) > 0.0);
++    try std.testing.expect(biasGet(&dr.slots.items[0], 10) < 0.0);
++
++    // restart() on slot reuse must clear bias even when the new request starts at pos > old last_pos.
++    try dr.restart(0, 50);
++    try std.testing.expectEqual(@as(i64, -1), dr.slots.items[0].last_pos);
++    try std.testing.expectEqual(@as(u8, 0), dr.slots.items[0].last_len);
++    try std.testing.expectEqual(@as(f32, 0.0), biasGet(&dr.slots.items[0], 11));
++    select(&dr, 0, M, .{ .slot = 0, .pos = 50, .n = 0, .anchor = 5, .out = &out });
++    try std.testing.expectEqual(@as(u32, 10), out[0]);
++}
+-- 
+2.43.0
+

@@ -57,15 +57,17 @@ class TestTier3Combinations(unittest.TestCase):
             "type": "function",
             "function": {
                 "name": "write_file",
-                "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}},
+                "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]},
             },
         }]
         r = self.client.chat(
-            [{"role": "user", "content": "Write helper"}],
+            [{"role": "user", "content": "Write a 1-line Python function add(a, b) to src/helper.py."}],
             model=self.model,
             tools=tools,
             tool_choice="required",
             stream=True,
+            max_tokens=256,
+            reasoning_effort="none",
         )
         self.assertEqual(r.finish_reason, "tool_calls")
         self.assertEqual(len(r.tool_calls), 1)
@@ -93,10 +95,10 @@ class TestTier3Combinations(unittest.TestCase):
         self.assertEqual(len({r.token_sha256 for r in reps}), 1)
 
     def test_comb_06_completions_token_ids_plus_detokenize_parity(self) -> None:
-        prompt_text = "Reply OK."
+        prompt_text = self.client.apply_template([{"role": "user", "content": "Say OK."}], reasoning_effort="none")["prompt"]
         toks = self.client.tokenize(prompt=prompt_text, add_special_tokens=False)["tokens"]
         r = self.client.completions(toks, model=self.model, max_tokens=16, temperature=0.0, seed=9, return_token_ids=True)
-        self.assertEqual(r.content.strip(), "OK")
+        self.assertEqual(r.content.strip().rstrip("."), "OK")
         self.assertEqual(self.client.detokenize(toks)["prompt"], prompt_text)
 
     def test_comb_07_agentic_copy_plus_thinking_off_plus_draft_true(self) -> None:

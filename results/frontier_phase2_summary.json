@@ -1,0 +1,552 @@
+{
+  "phase": "Frontier Phase 2 (M-FP2-B4 + M-FP2-B5 + Wave 13 Triage)",
+  "status": "COMPLETE_UNANIMOUS_GATE_PASS",
+  "headline_pillar_order": "1x C1 FIRST",
+  "hard_critical_path_gpu_lock": {
+    "active": true,
+    "rule": "ZERO M-FP2-B6 or Wave 13+ side GPU climbs until M4C (Spark EXL3 + unified convergence) and M5 (Graduation + Parity + Publishing) are certified complete. Wave 13 items remain strictly a passive curated backlog.",
+    "locks_free": [
+      "server1:gpu0.lock",
+      "spark-1:spark1.lock",
+      "spark-2:spark2.lock"
+    ]
+  },
+  "promoted_deliverables": {
+    "sm_120": {
+      "milestone": "M-FP2-B5-SM120",
+      "baseline_milestone": "M-FP2-B4-SM120 (0 kept patches, a6d86e3bb6 verified)",
+      "hardware": "server1 GPU 0 — NVIDIA RTX PRO 6000 Blackwell Max-Q (sm_120, 188 SMs, 95.59 GiB GDDR7, <= 300.00 W NVML cap)",
+      "docker_image": "tensorfold-qwen4:fn-sm120-b5",
+      "image_sha256": "sha256:0280a384a7c8ca5a78f614a9350fa7dde02ce21eabe04d45afb25069fbacea75",
+      "base_commit": "a6d86e3bb6a9a55d41353391a1fe3bed2639f096",
+      "promoted_commit": "1c96900d2d93c7438169f28f69341589e227ae58",
+      "commits": [
+        "965432733dda872214fe18d57356d42813503c63",
+        "2917e69d98e5daec504167d5fd70cdbd81750981",
+        "65debb641ed9aca75b67d6d448aeb1679d324e24",
+        "1c96900d2d93c7438169f28f69341589e227ae58"
+      ],
+      "patches_dir": "patches/frontier_p2_b5_sm120/",
+      "abba_results_1x_c1_first": {
+        "c1_1x_256_tok_s": {
+          "base": 278.9,
+          "promoted": 291.12,
+          "delta_pct": 4.38,
+          "a_legs": [
+            274.69,
+            283.11
+          ],
+          "b_legs": [
+            290.77,
+            291.48
+          ],
+          "sha": "efed6c0bdc46",
+          "challenger_2": 291.39,
+          "reviewer_2": 292.05
+        },
+        "c1_1x_1024_tok_s": {
+          "base": 300.85,
+          "promoted": 328.69,
+          "delta_pct": 9.25,
+          "a_legs": [
+            303.22,
+            298.48
+          ],
+          "b_legs": [
+            328.5,
+            328.87
+          ],
+          "sha": "a3db978785ba",
+          "challenger_2": 330.01,
+          "reviewer_2": 329.8
+        },
+        "s1_1x_256_tok_s": {
+          "base": 226.79,
+          "promoted": 240.13,
+          "delta_pct": 5.88
+        },
+        "s1_1x_1024_tok_s": {
+          "base": 237.3,
+          "promoted": 250.38,
+          "delta_pct": 5.51
+        },
+        "c2_256_tok_s": {
+          "base": 416.02,
+          "promoted": 437.56,
+          "delta_pct": 5.18
+        },
+        "c2_1024_tok_s": {
+          "base": 441.41,
+          "promoted": 489.87,
+          "delta_pct": 10.98
+        },
+        "c3_256_tok_s": {
+          "base": 524.52,
+          "promoted": 557.76,
+          "delta_pct": 6.34
+        },
+        "c3_1024_tok_s": {
+          "base": 547.96,
+          "promoted": 574.5,
+          "delta_pct": 4.84
+        },
+        "s2_256_tok_s": {
+          "base": 282.78,
+          "promoted": 287.25,
+          "delta_pct": 1.58
+        },
+        "s2_1024_tok_s": {
+          "base": 306.01,
+          "promoted": 313.43,
+          "delta_pct": 2.42
+        },
+        "dec_geo_256_tok_s": {
+          "base": 329.82,
+          "promoted": 345.19,
+          "delta_pct": 4.66,
+          "reviewer_2": 346.51
+        },
+        "dec_geo_1024_tok_s": {
+          "base": 350.42,
+          "promoted": 373.4,
+          "delta_pct": 6.56,
+          "reviewer_2": 375.2
+        },
+        "opus_w10_d02_isolated_ab": {
+          "c1_256_delta_pct": 0.89,
+          "c1_1024_delta_pct": 6.06,
+          "draft_diffs_worker": "96/120",
+          "draft_diffs_reviewer": "105/120",
+          "draft_diffs_challenger": "88/120",
+          "flips": "0/16"
+        },
+        "prefill_steady_state_rep2": {
+          "pf16k": {
+            "base": 12828.34,
+            "promoted": 12865.01,
+            "delta_pct": 0.29
+          },
+          "pf32k": {
+            "base": 12751.81,
+            "promoted": 12777.01,
+            "delta_pct": 0.2
+          },
+          "pf64k": {
+            "base": 12411.45,
+            "promoted": 12439.52,
+            "delta_pct": 0.23
+          },
+          "pf131k": {
+            "base": 11661.89,
+            "promoted": 11664.0,
+            "delta_pct": 0.02
+          }
+        },
+        "agentic": {
+          "geo_all": 625.35,
+          "delta_pct": 0.56,
+          "geo_raw": 541.5,
+          "geo_json": 722.2,
+          "agg": 636.7,
+          "reviewer_2_geo_all": 635.3
+        }
+      },
+      "quality_and_safety": {
+        "hard20": "19/20 (95.0%: Math 10/10, Code 5/5; 12/12 Math, 7/8 Code; only baseline C6_lru_ttl_cache fails)",
+        "exact_flips": 0,
+        "exact_matrix": "r1_vs_r2=6/6, r1_vs_b4=6/6, plain_vs_draft=2/2, warm_pad3072=1/1, s4_parallel=4/4; Challenger 2 0/14 incl. slot-reuse",
+        "needles": {
+          "135k": "PASS (11138.45 PF / 146.64 dec, gilded-prism-4557)",
+          "256k": "PASS (10095.62 PF / 101.37 dec, gilded-prism-4557)"
+        },
+        "ptxas_7sm": "0/0/0 B stack/spills on fn_head_rerank_top64 across sm_80, sm_86, sm_89, sm_90, sm_100a, sm_120a, sm_121a",
+        "compute_sanitizer_memcheck": "MEMCHECK_EXIT_CODE=0, ERROR SUMMARY: 0 errors (4x concurrent HTTP 200)",
+        "zig_host_tests": "16/16 steps PASS (114/114 total: 43/43 dflash-host + 45/45 warm-host + 26/26 contract-host; corrects 88/88 typo at frontier_p2_b5_sm120.json:112)",
+        "nvml_power": "avg 210.48 W (limit 300.00 W, max_vram_MiB 70012)"
+      },
+      "verifiers": {
+        "auditor_2": "CLEAN (f6556306)",
+        "reviewer_2": "APPROVE (c77e29d8)",
+        "challenger_2": "CONFIRM (2d015165)"
+      },
+      "lock_state": "gpu0.lock FREE"
+    },
+    "sm_121": {
+      "milestones": [
+        "M-FP2-B4-SM121",
+        "M-FP2-B5-SM121"
+      ],
+      "hardware": "spark-1 & spark-2 — NVIDIA DGX Spark GB10 (sm_121, 48 SMs, 121.6 GiB UMA, 273 GB/s)",
+      "b4_image": "tensorfold-qwen4:fp2-b4-sm121",
+      "b4_image_sha256": "sha256:7cba726bcac3353518fdf8026946c9756f7e1e59145b36b38a8d70e2e0c39820",
+      "b4_commit": "dc566502426da509977ad5ec79b24016a937f8f0",
+      "b4_patches_dir": "patches/frontier_p2_sm121/",
+      "b5_image": "tensorfold-qwen4:fp2-b5-sm121",
+      "b5_image_sha256": "sha256:9019e5195d3d6a01067df6354ff72f660017d22604d99a5fb0615dc2c36997d3",
+      "b5_base_commit": "dc566502426da509977ad5ec79b24016a937f8f0",
+      "b5_intermediate_commit": "2838b88294bd7ca9bd58d2164f70b1981f8c52d4",
+      "b5_promoted_commit": "510e67aece4ab18f1e749eb1fc87ab857e0e1d5b",
+      "b5_patches_dir": "patches/frontier_p2_sm121_b5/",
+      "b4_abba_results_1x_c1_first": {
+        "c1_1x_climb_bench_tok_s": {
+          "base_2989cc40d": 65.79,
+          "promoted_dc5665024": 67.81,
+          "delta_pct": 3.08,
+          "a_legs": [
+            65.06,
+            66.52
+          ],
+          "b_legs": [
+            68.32,
+            67.31
+          ],
+          "sha": "efed6c0bdc46"
+        },
+        "c1_1x_streams_code_ps": {
+          "base": 55.2,
+          "promoted": 55.5,
+          "delta_pct": 0.55
+        },
+        "c1_1x_streams_prose_ps": {
+          "base": 52.8,
+          "promoted": 54.15,
+          "delta_pct": 2.56
+        },
+        "dec_geo_tok_s": {
+          "base": 77.11,
+          "promoted": 77.97,
+          "delta_pct": 1.1
+        }
+      },
+      "b5_abba_results_1x_c1_first": {
+        "c1_1x_climb_bench_tok_s": {
+          "base_b4": 67.98,
+          "promoted_b5": 68.33,
+          "delta_vs_b4_pct": 0.52,
+          "cum_delta_vs_2989cc40d_pct": 3.86,
+          "a_legs": [
+            67.5,
+            68.46
+          ],
+          "b_legs": [
+            68.49,
+            68.18
+          ],
+          "sha": "efed6c0bdc46",
+          "reviewer": 68.71,
+          "challenger_spark2_abba": "68.255 vs 66.91 (+2.02%)"
+        },
+        "c1_1x_streams_prose_ps": {
+          "base": 53.33,
+          "promoted": 54.55,
+          "delta_pct": 2.28
+        },
+        "c1_1x_streams_code_ps": {
+          "base": 54.53,
+          "promoted": 54.15,
+          "delta_pct": -0.7
+        },
+        "s1_1x_tok_s": {
+          "base": 56.86,
+          "promoted": 57.7,
+          "delta_pct": 1.48
+        },
+        "c2_tok_s": {
+          "base": 93.99,
+          "promoted": 99.18,
+          "delta_pct": 5.52
+        },
+        "c3_tok_s": {
+          "base": 118.65,
+          "promoted": 123.62,
+          "delta_pct": 4.19
+        },
+        "dec_geo_tok_s": {
+          "base": 77.87,
+          "promoted": 79.66,
+          "delta_pct": 2.3,
+          "reviewer": 80.1
+        },
+        "streams_4x_prose_total": {
+          "base": 184.76,
+          "promoted": 194.1,
+          "delta_pct": 5.05
+        },
+        "streams_4x_code_total": {
+          "base": 193.89,
+          "promoted": 195.95,
+          "delta_pct": 1.06
+        },
+        "prefill_tok_s": {
+          "16k": 4508.88,
+          "32k": 4438.33,
+          "64k": 4350.08,
+          "131k": 4096.25
+        },
+        "agentic": {
+          "geo_all": 139.23,
+          "geo_raw": 121.44,
+          "geo_json": 159.58,
+          "agg": 141.93
+        },
+        "opus_w10_d02_isolated_ab": {
+          "c1_1x": "69.05 vs 68.99 (+0.09%)",
+          "c2": "100.51 vs 97.38",
+          "c3": "124.27 vs 121.34",
+          "draft_diffs_worker": "106/152",
+          "draft_diffs_challenger": "99/124",
+          "flips": 0
+        }
+      },
+      "quality_and_safety": {
+        "hard20": "19/20 (95.0%: Math 10/10, Code 5/5; only baseline C6_lru_ttl_cache fails)",
+        "exact_flips": 0,
+        "exact_matrix": "exact.py 6/6 (572) + --pad 3072 6/6 (523); Challenger 0 flips across 4x13 adversarial matrix",
+        "needles": {
+          "135k": "PASS (3807.03 PF / 34.91 dec, gilded-prism-4557)",
+          "262k": "PASS (3461.69 PF / 25.73 dec, gilded-prism-4557)"
+        },
+        "ptxas_7sm": "0/0/0 B stack/spills on fn_head_rerank_top64 across sm_80..sm_121a (Auditor byte-exact fatbin/SASS match); B4 0/0/0 B across 179 fatbins / 1,784 functions",
+        "compute_sanitizer_memcheck": "ERROR SUMMARY: 0 errors, exit 0 (S=1 + C=4)"
+      },
+      "verifiers_b4": {
+        "reviewer": "APPROVE (0625fa9c)",
+        "challenger": "CONFIRM (848779d5)",
+        "auditor": "CLEAN (bd112dcb)"
+      },
+      "verifiers_b5": {
+        "reviewer": "APPROVE (9111c0d9)",
+        "challenger": "CONFIRM (e6f6c324)",
+        "auditor": "CLEAN (7603eac1)"
+      },
+      "lock_state": "spark1.lock & spark2.lock FREE"
+    }
+  },
+  "empirical_kill_ledger_phase2": {
+    "sm_120_batch4": [
+      {
+        "id": "W6-Z01 SLOT-TILT",
+        "reason": "1x C1 regressed -7.23% (263.19 vs 283.69) on sm_120 (kept on sm_121 only)"
+      },
+      {
+        "id": "DFlash2 maybeRerank (M=7)",
+        "reason": "1x C1 regressed -1.65% (279.01 vs 283.69)"
+      },
+      {
+        "id": "W7-NEON-08 RoleA/RoleB",
+        "reason": "Hard-20 collapsed 19/20 -> 17/20 and 16/20; C2/C3 halved (198/271)"
+      },
+      {
+        "id": "GDN_FP4 (out_fp4, vz_fp4_out_bf16, w5_fp8g) & W8-NEON-08 statepure_fp4",
+        "reason": "All 4 regressed 1x C1 (-2.08%..-7.85%) and failed Hard-20 (16..17/20 < 19/20)"
+      },
+      {
+        "id": "W6-D02 CLUSTER-MCAST",
+        "reason": "Confirmed R=1.00 <= 1.15 already achieved in fp8_experts.cu; sm_120 lacks TMA mcast"
+      },
+      {
+        "id": "W7-P01 WIDTH-HORIZON",
+        "reason": "PF32k -3.27% (12,956.10), PF64k -5.09% (12,616.74)"
+      },
+      {
+        "id": "FUSED_ROWS=256 + HCN_DOWN_MT=1..4",
+        "reason": "All mt=1..4 scored 13,244..13,597 < 13,681.26 default FUSED_ROWS=768"
+      },
+      {
+        "id": "TF_FLASHNEXT_CHUNK_SOLO=16384 @ 32K",
+        "reason": "Rejected by 4-leg A-B-B-A (+0.44% PF32k thermal noise, -0.06% 1x C1, +3.06 GiB VRAM; 256K Needle +8.06% remains UN_ABBAD_SINGLE_DIRECTION_ONLY)"
+      },
+      {
+        "id": "W6-P01 / W7-P02 / W7-L01 / W7-L02",
+        "reason": "Killed/skipped on sm_120 FP8; W6-P02 deferred to EXL3"
+      }
+    ],
+    "sm_121_batch4": [
+      {
+        "id": "P1-A0 (out_fp4)",
+        "reason": "1x C1 62.50 (<65.85), Hard-20 14/20"
+      },
+      {
+        "id": "P1-C (boundary_mxfp8_fp4)",
+        "reason": "Hard-20 16/20 (P02 regression)"
+      },
+      {
+        "id": "W7-NEON-08 (FP8 & P1-B0)",
+        "reason": "Broke exactness (200+ flips, nodraft != serial), Hard-20 17/20"
+      },
+      {
+        "id": "W5-PARAREAL-GDN",
+        "reason": "18.4-19.9% slow-decay heads (prod_384 > 0.5); Parareal S_final_rel_err 2.07..10.64"
+      },
+      {
+        "id": "W7-P01 WIDTH-HORIZON",
+        "reason": "1x C1 65.17, 135k Needle PF -1.4%"
+      },
+      {
+        "id": "P1-B0 + OUT_COMP=1/2 + top10_bf16 + bnd8_bf16",
+        "reason": "Base P1-B0 73.16 (17/20); OUT_COMP=2 hit 18/20 at 63.26 (-4%); OUT_COMP=1/top10/bnd8 hit 15..16/20 (<19/20 gate)"
+      },
+      {
+        "id": "Analytical kills",
+        "reason": "W6-D02, W5-NEON-10 (60 MiB > 10.69 MiB SMEM), W6-P02, W7-L02, Opus W9-Z02, Grok/Astra/Opus W10-Z01, W10-NEON-07, Opus W11-Z02"
+      }
+    ],
+    "batch5_sm120_and_sm121": [
+      {
+        "id": "GITTINS_ALPHA=0.065 / GITTINS=0 CONFIDENCE=0.30",
+        "reason": "1x C1 regressed (282.34 / 267.97 vs 287.81)"
+      },
+      {
+        "id": "GDN_QUANT=mxfp8 & mxfp8_out & W11-NEON-07",
+        "reason": "Hard-20 16..17/20 (13..16/20 in MQ3B2), 5/6 exact flips"
+      },
+      {
+        "id": "Opus W8-P02 (.f16 accum)",
+        "reason": "Microbench 1.004x (< 1.70x gate)"
+      },
+      {
+        "id": "Opus W8-P01 (7001 MHz memclock)",
+        "reason": "PF regressed -8.3%"
+      },
+      {
+        "id": "Opus W11-D01 HARQ-CHASE & Opus W11-D02 NEELY-VQ",
+        "reason": "CPU replay -2.63..-5.60% tau; +0.44% C1 / +0.13% C3"
+      },
+      {
+        "id": "Opus W9-D01 / W11-NEON-09 / W8-NEON-09 TreeVerify",
+        "reason": "3-4/6 flips at first_diff_idx=5, Hard-20 16/20, <289.05"
+      },
+      {
+        "id": "W12-NEON-10 Stage A (4096/8192 NVFP4 V_hot)",
+        "reason": "sm_120 1x C1 dropped 290.67 -> 282.11 (-8.56); sm_121 offline tau sim +1.17..+2.60% (<+3% gate)"
+      },
+      {
+        "id": "W8 GITTINS_BUCKET=1..3",
+        "reason": "C3 regressed 519.83..534.02 vs 555.61"
+      },
+      {
+        "id": "W11-NEON-12 LPT & W10-NEON-12 Wavefront",
+        "reason": "PF32k -1.21% (LPT) / -2.85% + 307.96 W spike (Wavefront)"
+      },
+      {
+        "id": "W9-NEON-11 Affine GDN & W8A8 fp8_experts",
+        "reason": "0.805x (2.083 vs 1.678 ms) and 0.701x (1.173 vs 0.823 ms)"
+      },
+      {
+        "id": "W9-NEON-12 / W10-NEON-11 / W12-NEON-11 kind::mxf4",
+        "reason": "rel_err 0.096..0.1287 vs 0.0220 F8_E4M3"
+      },
+      {
+        "id": "W10-NEON-13 (KV_DCNULL=1) & W11-NEON-13 (LLOYD_V)",
+        "reason": "Falsified in MQ3B2 (Hard-20 13/20..14/20); FP8 KV 19/20 retained"
+      },
+      {
+        "id": "W12-NEON-07 (uint4 row-looped OUT_COMP=2 on Spark)",
+        "reason": "Hit 1x C1 = 80.75 tok/s (+16.94%, 0/0/0 B spills, exact 6/6+6/6) but Hard-20 16/20 < 19/20 without F_y calibration (rescued in Wave 13 backlog as W13-NEON-07)"
+      },
+      {
+        "id": "Opus W12-P02 TF_CUDA_SCHED=blocking",
+        "reason": "1x C1 regressed -5.40% (68.91 -> 65.19) on Spark (yield -0.46% kept off by default)"
+      }
+    ]
+  },
+  "passive_wave13_backlog_after_m4c_m5": {
+    "policy": "STRICTLY PASSIVE BACKLOG AFTER M4C + M5 (Hard Critical-Path GPU Lock: ZERO M-FP2-B6 or Wave 13+ GPU climbs until M4C & M5 finish).",
+    "source": "Wave 13 4/4 (56 ideas across wave_13_{neon,grok47,astra62,opus55}.md audited read-only in teamwork_explorer_w13/handoff.md)",
+    "top_ranked_candidates": [
+      {
+        "id": "W13-NEON-07 (MARGIN-GAIN-LOCK)",
+        "target": "M4C Spark / f88fe8266 Rescue",
+        "ev": "Zero-cost offline F_y + floored Top-2 margin-gradient covariance + HC/o_norm gain lock (no C_half) to lift 80.75 tok/s 1x C1 kernel from 16/20 -> 19/20"
+      },
+      {
+        "id": "Opus W13-D02 (SNELL-WAVE)",
+        "target": "M4C Spark EXL3 & FP8 Decode",
+        "ev": "Conditional 4+4 staged verify on BLOCK=8 DFlash2 (0 flips, 0 B VRAM, cuts |U(8)| -> |U(4)| on ~65-75% rounds)"
+      },
+      {
+        "id": "W13-NEON-13 (ROPE-OCTAVE-RADEMACHER-SEALKV3, half=32 fix)",
+        "target": "M4C / MQ3B3 <=24 GiB KV",
+        "ev": "Strict 32-RoPE-pair + 192-unrotated-dim split (+0 B VRAM, +0 FLOPs) targeting 18/20 -> 19/20 inside <=24 GiB (+ Opus W13-L01 fallback)"
+      },
+      {
+        "id": "W13-NEON-11 (WOODBURY-GDN256)",
+        "target": "M4C Prefill (PF32k)",
+        "ev": "4x64=256 Tensor-Core Woodbury replacing sequential fn_gdn_rows (18.51% of PF32k), +12-15% PF32k exact at p90(alpha)>=0.9991"
+      },
+      {
+        "id": "Opus W13-Q02 (NEWTON-VITERBI)",
+        "target": "MQ3C (Post-M5 EXL3-3090-v2)",
+        "ev": "0-ALU projected Newton-KL + Viterbi re-encode targeting 35-45% KL drop at <=2.2 bpw"
+      },
+      {
+        "id": "W13-NEON-12 (W4A6/W6A4 mxf8f6f4)",
+        "target": "M4C Prefill (96/128 GiB only)",
+        "ev": "+9% PF32k standalone (~16K sm_120 / ~5.6K sm_121 stacked with NEON-11), gated on <5m e3m2 x e2m1 microbench"
+      }
+    ],
+    "wave13_hard_kills_22": [
+      "W13-NEON-09",
+      "W13-NEON-10",
+      "Opus W13-D01",
+      "Grok W13-Z01",
+      "Grok W13-Z02",
+      "Grok W13-D02",
+      "Astra W13-D01",
+      "Opus W13-P01",
+      "Opus W13-P02",
+      "Grok W13-P01",
+      "Grok W13-P02",
+      "Astra W13-P01",
+      "Astra W13-P02",
+      "Grok W13-Q01",
+      "Grok W13-Q02",
+      "Astra W13-Q01",
+      "Astra W13-Q02",
+      "W13-NEON-06 (decode speed)",
+      "Astra W13-L01",
+      "Grok W13-L01",
+      "Grok W13-L02",
+      "W13-NEON-05 (128 KiB LUT claim)"
+    ]
+  },
+  "mandatory_attribution_checklist_m4c_m5": {
+    "policy_surfaces": [
+      "CREDITS.md: explicit row with Author / X handle / GitHub handle / URL / License / exact piece used or adapted",
+      "README.md: prominent 'Credits & Community Attribution' section + inline credit where each adopted trick/patch is described",
+      "Git commits & patch headers: standard trailers (Credit:, Inspired-by:, Based-on:, Co-authored-by:) + preserved upstream license headers",
+      "X / social drafts (results/redstapler_x_reply_draft.md): tag/credit relevant X handles & repos alongside 1x-first numbers"
+    ],
+    "required_entities": [
+      "ashhart/TensorFold (@ashxhart)",
+      "devopsfortunato",
+      "MiaAI-Lab (@MiaAI_lab)",
+      "RadixArk",
+      "turboderp",
+      "@0xironyAditya (arXiv:2611.15671)",
+      "tonyd2wild (TF_FLASHNEXT_TABLE_WARM=1)",
+      "sojufx + Pett_K (@Pett_K)",
+      "SSHdotCodes",
+      "LowKey88",
+      "robbert229",
+      "seppia",
+      "ISTA-DASLab",
+      "Grawnch",
+      "z-lab/dflash",
+      "Qwen/Qwen4-35B-A3B-FP8",
+      "Minseok Shin (arXiv:2611.38968)",
+      "SealKV (arXiv:2612.02036)"
+    ],
+    "p2_credits_status": {
+      "patches_frontier_p2_sm121_CREDITS.md": "Present (credits TensorFold, devopsfortunato/MiaAI-Lab, Qwen, RadixArk, z-lab/dflash, Frontier)",
+      "patches_frontier_p2_b5_sm120_CREDITS.md": "Present (credits TensorFold, devopsfortunato/MiaAI-Lab, Qwen, RadixArk, z-lab/dflash, Track C MQ3B2, Frontier)",
+      "patches_frontier_p2_sm121_b5_CREDITS.md": "Present (credits TensorFold, devopsfortunato/MiaAI-Lab, Qwen, RadixArk, z-lab/dflash, Track A/C B5 & Opus W10-D02, Frontier)",
+      "gaps_for_m4c_m5": [
+        "Root CREDITS.md needs X handles (@ashxhart, @0xironyAditya, @MiaAI_lab, @Pett_K, etc.), exact RadixArk/ExLlamaV3 license verification, and rows for M4C/M5 community tricks (tonyd2wild TF_FLASHNEXT_TABLE_WARM=1, sojufx+Pett_K, SSHdotCodes, LowKey88, robbert229, seppia, ISTA-DASLab, Grawnch).",
+        "Root README.md needs a prominent 'Credits & Community Attribution' section plus inline credits next to each adopted optimization.",
+        "M4C/M5 commits & patch exports must carry Credit:/Inspired-by:/Based-on: trailers.",
+        "M5 results/redstapler_x_reply_draft.md must lead with 1x C1 and tag/credit all relevant X handles & repos."
+      ]
+    }
+  }
+}

@@ -1,0 +1,180 @@
+{
+  "milestone": "M-FP2-B5-SM120",
+  "silicon": "sm_120",
+  "base_commit": "a6d86e3bb6a9a55d41353391a1fe3bed2639f096",
+  "final_commit": "1c96900d2d93c7438169f28f69341589e227ae58",
+  "entries": [
+    {
+      "id": "Stage1_MQ3B2_CrossPollination",
+      "stage": "1",
+      "category": "Decode + Graph + Rerank",
+      "status": "KEEP",
+      "commit": "965432733d",
+      "metrics": {"exact_flips": "0/6", "hard20": "19/20"},
+      "reason": "DFLASH2_FP8=1 + PARITY=1 SharedKey + 512-th/uint4/floor_v fn_head_rerank_top64 improved 1x C1 with 0 flips and 19/20 Hard-20 (+2.84%/+2.98% alongside 65debb641e with DRAFTER_BIAS=0)."
+    },
+    {
+      "id": "GITTINS_ALPHA_0.065",
+      "stage": "1",
+      "category": "Speculative Control",
+      "status": "KILL",
+      "metrics": {"C1_256": 282.34, "exact_flips": "0/6"},
+      "reason": "Regressed 1x C1 vs 287.81 (-5.47 tok/s)."
+    },
+    {
+      "id": "GITTINS_0_CONFIDENCE_0.30",
+      "stage": "1",
+      "category": "Speculative Control",
+      "status": "KILL",
+      "metrics": {"C1_256": 267.97, "exact_flips": "0/6"},
+      "reason": "Regressed 1x C1 vs 287.81 (-19.84 tok/s)."
+    },
+    {
+      "id": "W11-NEON-07_GDN_QUANT_mxfp8",
+      "stage": "1B",
+      "category": "GDN Quant",
+      "status": "KILL",
+      "metrics": {"C1_256": 292.51, "PF32k": 12589.08, "exact_flips": "5/6", "hard20": "17/20"},
+      "reason": "Failed Hard-20 (>=19/20 bar) and exactness (5/6 flips). Reverted cleanly."
+    },
+    {
+      "id": "W11-NEON-07_GDN_QUANT_mxfp8_out",
+      "stage": "1B",
+      "category": "GDN Quant",
+      "status": "KILL",
+      "metrics": {"C1_256": 295.53, "exact_flips": "5/6", "hard20": "16/20"},
+      "reason": "Failed Hard-20 (16/20) and exactness (5/6 flips) even with in_proj_qkvzba BF16; keeps sm_120 FP8 GDN exact BF16."
+    },
+    {
+      "id": "Opus_W8-P02_F16_ACCUM",
+      "stage": "2_pregate",
+      "category": "Prefill Microbench",
+      "status": "KILL",
+      "metrics": {"speedup_vs_f32_accum": 1.004},
+      "reason": "Failed >= +15% gate (1.004x); mma.f16 accum yields zero meaningful throughput uplift on sm_120."
+    },
+    {
+      "id": "Opus_W8-P01_MEMCLOCK_7001",
+      "stage": "2_pregate",
+      "category": "Power / Clocks",
+      "status": "KILL",
+      "metrics": {"PF32k_delta_pct": -8.3},
+      "reason": "Reducing GDDR7 clock regressed prefill throughput by -8.3%."
+    },
+    {
+      "id": "Opus_W11-D01_HARQ_CHASE",
+      "stage": "2_cpugate",
+      "category": "Speculative Replay",
+      "status": "KILL",
+      "metrics": {"tau_delta_pct": "-2.63..-5.60"},
+      "reason": "Negative counterfactual tau delta (< +5% gate)."
+    },
+    {
+      "id": "Opus_W11-D02_NEELY_VQ",
+      "stage": "2_cpugate",
+      "category": "Speculative Control",
+      "status": "KILL",
+      "metrics": {"C1_est_pct": 0.44, "C3_est_pct": 0.13},
+      "reason": "Negligible simulated headroom (< +1%)."
+    },
+    {
+      "id": "Opus_W10-D02_DRAFTER_BIAS",
+      "stage": "2A_iter2_remediated",
+      "category": "Speculative Decode",
+      "status": "KEEP",
+      "commit": "2917e69d98 + 1c96900d2d",
+      "metrics": {
+        "dflash2_round_diffs": "96/120",
+        "C1_256_bias0_vs_bias1": [290.53, 293.11],
+        "C1_256_delta_pct": 0.89,
+        "C1_1024_bias0_vs_bias1": [311.75, 330.65],
+        "C1_1024_delta_pct": 6.06,
+        "DEC_GEO_256_delta_pct": 0.86,
+        "DEC_GEO_1024_delta_pct": 4.87,
+        "exact_flips": "0/16",
+        "hard20": "19/20"
+      },
+      "reason": "Initial 2917e69d98 was dead at runtime (noteVerify struct literal wiped Slot bias fields; 0/120 diffs). Remediated in 1c96900d2d (noteVerify preserves bias fields, restart() clears on slot reuse); isolated 4-leg A-B-B-A proved 96/120 active draft diffs, 0/16 flips, 19/20 Hard-20, +0.89% 1x C1 @256 and +6.06% 1x C1 @1024."
+    },
+    {
+      "id": "Opus_W9-D01_and_W11-NEON-09_TreeVerify",
+      "stage": "2B",
+      "category": "2-Branch Tree Verify",
+      "status": "KILL",
+      "metrics": {"s2_edit_C1": 268.80, "s2_splice_C1": 286.35, "exact_flips": "3/6"},
+      "reason": "Deterministic rep-dependent divergence at first_diff_idx=5 across FnTreeArgs path (unchanged under PLE_GPU=0, GRAPH_TAIL=0, GDN_FUSED=0) and <289.05 C1; killed at <=5m timebox and reverted cleanly."
+    },
+    {
+      "id": "RollbackKey_Settle_Parity",
+      "stage": "2C",
+      "category": "CUDA Graph Cache",
+      "status": "KEEP",
+      "commit": "65debb641e",
+      "metrics": {"exact_flips": "0/6"},
+      "reason": "Preserving settle pointer parity in RollbackKey graph bucket avoids alternating settle-pointer cache thrashing with 0 flips."
+    },
+    {
+      "id": "W12-NEON-10_StageA_Vhot",
+      "stage": "2C",
+      "category": "L2 NVFP4 Drafter Head",
+      "status": "KILL",
+      "metrics": {"C1_256": 282.11, "DEC_GEO_256": 339.78, "df2_block_ms": 0.52, "exact_flips": "0/6", "hard20": "19/20"},
+      "reason": "Cut DFlash2 block time 0.90 -> 0.52 ms, but 89.21% V_hot coverage degraded draft tau and dropped 1x C1 -8.56 tok/s (290.67 -> 282.11); reverted cleanly."
+    },
+    {
+      "id": "W11-NEON-12_Stage3_LPT",
+      "stage": "3A",
+      "category": "MoE Prefill Sort",
+      "status": "KILL",
+      "metrics": {"PF32k": 13323.10, "baseline_PF32k": 13486.20, "delta_pct": -1.21, "ptxas_7sm": "0/0/0 B"},
+      "reason": "Descending-count LPT plan_offsets_lpt wired into cuda_moe_native regressed PF32k -1.21% on 300 W sm_120 due to sort overhead & spatial cache disruption; reverted cleanly."
+    },
+    {
+      "id": "W10-NEON-12_Wavefront",
+      "stage": "3A",
+      "category": "2-Chunk Wavefront Prefill",
+      "status": "KILL",
+      "metrics": {"PF32k": 13101.61, "baseline_PF32k": 13486.20, "delta_pct": -2.85, "nvml_max_W": 307.96, "parity_7k": "exact", "hard20": "19/20"},
+      "reason": "Bit-exact across chunks (18925-tok parity PASS) and 19/20 Hard-20, but concurrent GDN||MoE hit the 300 W TDP wall (307.96 W spike) and lowered SM clocks, regressing PF32k -2.85%; reverted cleanly."
+    },
+    {
+      "id": "W8A8_fp8_experts_m16n8k32",
+      "stage": "3_microbench",
+      "category": "MoE Prefill MMA",
+      "status": "KILL",
+      "metrics": {"ms_per_call": 1.173, "baseline_ms_per_call": 0.823, "speedup": 0.701},
+      "reason": "Standalone GPU 0 microbench showed runtime BF16->E4M3 quant + weight B-fragment shuffle + per-tile rescale ALU cost 1.173 ms vs 0.823 ms W8A16 (0.701x)."
+    },
+    {
+      "id": "W9-NEON-11_MacroAffine_GDN",
+      "stage": "3_microbench",
+      "category": "GDN Parallel Scan",
+      "status": "KILL",
+      "metrics": {"ms_per_call": 2.083, "baseline_ms_per_call": 1.678, "speedup": 0.805, "state_rel_err": 1.429e-6},
+      "reason": "Passed numerical stability gate (7.71e-7 Python / 1.43e-6 CUDA on real checkpoint A_log/dt_bias), but 2.33x scalar work + 3x state traffic made 3-kernel MB=12 scan 0.805x slower than baseline fn_gdn_rows (1.678 ms)."
+    },
+    {
+      "id": "W9-NEON-12_W10-NEON-11_W12-NEON-11_NVFP4_Prefill",
+      "stage": "3_pregate_and_eval",
+      "category": "FP4 Prefill Requant",
+      "status": "DEFER_KILLED_FOR_B5",
+      "metrics": {"w8a8_per128_rel_err": 0.0220, "w4a8_nvfp4_rel_err": 0.0960, "w4a4_nvfp4_rel_err": 0.1287},
+      "reason": "Offline error check on heavy-tailed activations showed W4A4/W4A8 introduces 4.4-5.8x larger L2 error than E4M3; Qwen4-35B-A3B-FP8 weights are already F8_E4M3 so packing NVFP4 duplicates/bloats ~18 GiB weights + risks Batch 4's Hard-20 <19/20 GDN/MoE regression pattern without verified quality parity."
+    },
+    {
+      "id": "W8_Gittins_Canonical_Buckets",
+      "stage": "3B",
+      "category": "CUDA Graph SharedKey",
+      "status": "KILL",
+      "metrics": {"b0_C3": 555.61, "b0_DEC_GEO": 346.28, "b1_b3_C3": "519.83..534.02", "b1_b3_DEC_GEO": "339.84..345.34"},
+      "reason": "Snapping Gittins depth to canonical {1,3,7}/{3,7} still yielded 61-66 SharedKey captures while hurting draft tau on C3 (-3.9%) and DEC_GEO; reverted cleanly."
+    },
+    {
+      "id": "Stage4_sealkv3_DCNULL_LLOYDV",
+      "stage": "4",
+      "category": "4b KV Compression",
+      "status": "HELD_BY_CROSS_POLLINATION",
+      "reason": "MQ3B2 Round C3 falsified W10-NEON-13 (13/20) and W11-NEON-13 LLOYD_V (13/20); FP8 KV default (19/20) retained per parent directive."
+    }
+  ]
+}

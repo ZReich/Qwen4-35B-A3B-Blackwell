@@ -1,0 +1,312 @@
+{
+  "all_passed": true,
+  "platform": "sm120",
+  "power_limit_w": 300.0,
+  "max_context": 262144,
+  "require_exact_cand": true,
+  "model": "Qwen4-35B-A3B-FP8",
+  "max_model_len": 262144,
+  "decode": {
+    "C1": 236.66,
+    "C2": 403.53,
+    "C3": 519.05,
+    "S1": 202.78,
+    "S2": 270.93,
+    "DEC_GEO": 306.92,
+    "C1_SHA": "f45c2ff123f7",
+    "C1_TOKEN_SHA256": "bfbe5647bcaaa0d1f1bc47c74fd5a96cd2b1a7fd64fb41c65280426ff3d59b4b",
+    "P1": 169.53,
+    "P2": 334.0,
+    "P3": 460.28,
+    "S3": 444.26,
+    "T3": 374.14,
+    "climb_geo": 327.67
+  },
+  "agentic": {
+    "GEO_ALL": 256.02,
+    "GEO_RAW": 238.11,
+    "GEO_JSON": 275.28,
+    "AGG": 271.77,
+    "cats": {
+      "code_refactor": 312.97,
+      "edit_file_json": 270.71,
+      "write_file_json": 279.94,
+      "diff_patch": 181.16
+    },
+    "all_valid": true,
+    "tasks": {
+      "code_refactor_py": {
+        "category": "code_refactor",
+        "tps": 372.74,
+        "sha": "6c1b5811da6c",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "code_refactor_zig": {
+        "category": "code_refactor",
+        "tps": 262.78,
+        "sha": "3be75ffc5e00",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "edit_file_json_py": {
+        "category": "edit_file_json",
+        "tps": 258.49,
+        "sha": "9406b18aa9b5",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "edit_file_json_zig": {
+        "category": "edit_file_json",
+        "tps": 283.5,
+        "sha": "80712cb82c87",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "write_file_json_py": {
+        "category": "write_file_json",
+        "tps": 271.7,
+        "sha": "0b5387022f1c",
+        "esc_nl": 2,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "write_file_json_zig": {
+        "category": "write_file_json",
+        "tps": 288.43,
+        "sha": "597b50c20bc8",
+        "esc_nl": 1,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "diff_patch_py": {
+        "category": "diff_patch",
+        "tps": 196.24,
+        "sha": "062eb81d50c6",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "diff_patch_zig": {
+        "category": "diff_patch",
+        "tps": 167.24,
+        "sha": "f4a83eb704c7",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      }
+    }
+  },
+  "prefill": {
+    "buckets": {
+      "16384": {
+        "prompt_tokens": 13314,
+        "cached_tokens": 15,
+        "sec": 1.051,
+        "tok_s": 12653.2,
+        "ok_text": "OK"
+      },
+      "32768": {
+        "prompt_tokens": 26566,
+        "cached_tokens": 15,
+        "sec": 2.083,
+        "tok_s": 12746.7,
+        "ok_text": "OK"
+      },
+      "65536": {
+        "prompt_tokens": 53069,
+        "cached_tokens": 15,
+        "sec": 4.2216,
+        "tok_s": 12567.4,
+        "ok_text": "OK"
+      },
+      "131072": {
+        "prompt_tokens": 106077,
+        "cached_tokens": 15,
+        "sec": 8.8043,
+        "tok_s": 12046.7,
+        "ok_text": "OK"
+      }
+    },
+    "prefill_geo": 12500.5
+  },
+  "prompt_reuse": {
+    "cold_cached": 0,
+    "turn_ratios": [
+      0.9609,
+      0.9786,
+      0.979
+    ],
+    "min_ratio": 0.9609,
+    "passed": true
+  },
+  "needles": [
+    {
+      "target_tokens": 4096,
+      "depth": 0.5,
+      "passkey": "LAB-KEY-242489-4096",
+      "prompt_tokens": 1735,
+      "recalled": true,
+      "response": "LAB-KEY-242489-4096",
+      "ttft_ms": 204.57,
+      "turn1_cached": 15,
+      "passed": true,
+      "turn2_recalled": true,
+      "turn2_prompt_tokens": 1771,
+      "turn2_cached_tokens": 1730,
+      "turn2_reuse_ratio": 0.9768
+    },
+    {
+      "target_tokens": 16384,
+      "depth": 0.5,
+      "passkey": "LAB-KEY-406246-16384",
+      "prompt_tokens": 6802,
+      "recalled": true,
+      "response": "LAB-KEY-406246-16384",
+      "ttft_ms": 625.3,
+      "turn1_cached": 15,
+      "passed": true,
+      "turn2_recalled": true,
+      "turn2_prompt_tokens": 6839,
+      "turn2_cached_tokens": 6797,
+      "turn2_reuse_ratio": 0.9939
+    },
+    {
+      "target_tokens": 135000,
+      "depth": 0.5,
+      "passkey": "LAB-KEY-CADA98-135000",
+      "prompt_tokens": 55731,
+      "recalled": true,
+      "response": "LAB-KEY-CADA98-135000",
+      "ttft_ms": 4592.48,
+      "turn1_cached": 15,
+      "passed": true,
+      "turn2_recalled": true,
+      "turn2_prompt_tokens": 55766,
+      "turn2_cached_tokens": 55726,
+      "turn2_reuse_ratio": 0.9993
+    },
+    {
+      "target_tokens": 256000,
+      "depth": 0.5,
+      "passkey": "LAB-KEY-862F89-256000",
+      "prompt_tokens": 105646,
+      "recalled": true,
+      "response": "LAB-KEY-862F89-256000",
+      "ttft_ms": 8970.55,
+      "turn1_cached": 15,
+      "passed": true,
+      "turn2_recalled": true,
+      "turn2_prompt_tokens": 105684,
+      "turn2_cached_tokens": 105641,
+      "turn2_reuse_ratio": 0.9996
+    }
+  ],
+  "math": {
+    "passed": 10,
+    "total": 10
+  },
+  "code": {
+    "passed": 5,
+    "total": 5
+  },
+  "hard20": {
+    "math_passed": 12,
+    "math_total": 12,
+    "code_passed": 7,
+    "code_total": 8,
+    "total_passed": 19,
+    "total": 20,
+    "acc_pct": 95.0
+  },
+  "exp224": {
+    "ans": "679",
+    "early_cancelled": true,
+    "reasoning_effort": "medium",
+    "wall_s": 1.4401,
+    "branches": [
+      {
+        "ans": "679",
+        "tokens": 407,
+        "aborted": false
+      },
+      {
+        "ans": "679",
+        "tokens": 394,
+        "aborted": false
+      },
+      {
+        "ans": "2716",
+        "tokens": 1,
+        "aborted": true
+      }
+    ]
+  },
+  "exactness": {
+    "passed": true,
+    "checks": {
+      "draft_flag_match": true,
+      "speculative_counts_match": true,
+      "drafted_vs_plain_sha": true,
+      "repeatability_sha": true,
+      "solo_vs_concurrent_sha": true,
+      "token_ids_len_match": true,
+      "cold_vs_warm_cache": true,
+      "seed_control_diverges": true
+    },
+    "c1_sha": "f1a79ac05300",
+    "token_sha256": "f1a79ac05300f166db6f5bd53bae23d983aea00ec56412ea7cb8758dbc333df2"
+  },
+  "abba": null,
+  "candidate": null,
+  "telemetry": {
+    "passed": true,
+    "samples": 1,
+    "max_draw_w": 29.25,
+    "max_limit_w": 300.0,
+    "max_temp_c": 66.0,
+    "violations": []
+  },
+  "hygiene": {
+    "crlf_errors": [],
+    "privacy_errors": [],
+    "style_errors": []
+  },
+  "provenance": {
+    "git_commit": "86f911d076de79a27afec591342014279ef9241f",
+    "docker_image": "tensorfold-qwen4:m4c-unified-sm120-121",
+    "docker_image_sha256": "sha256:38d9e8a6b3cd6ebd4763d4144ed77410c1f80c50d996734e086e6ddc20367649",
+    "prompt_cache_gib": 8,
+    "kv_cache": "fp8",
+    "context": 262144,
+    "parallel": 4
+  },
+  "e2e_nvml_continuous": {
+    "samples": 1903,
+    "avg_power_w": 228.33,
+    "max_power_w": 305.91,
+    "power_limit_w": 300.0,
+    "peak_vram_mib": 70848,
+    "max_temp_c": 85
+  },
+  "pytest_tiers_1_to_4_live": {
+    "command": "python -m pytest tests/ -v --base-url http://127.0.0.1:8881 --platform sm120 --power-limit-w 300.0 -k \"not test_scenario_04\"",
+    "passed": 134,
+    "failed": 0,
+    "skipped": 2,
+    "deselected": 1,
+    "notes": "Initial full live run got 132 passed + 2 failures (test_comb_03 missing required schema keys, test_scenario_09 bad_qual comparing live server SHA vs mock server); fixed both and verified 2/2 PASS. test_scenario_04 deselected because it targets GPU 1 (:8882) under GPU-0-only lock policy."
+  }
+}

@@ -1,0 +1,7739 @@
+{
+  "schema": "m5_graduation_eval_v1",
+  "arm": "exl3_3090_v1_budget",
+  "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+  "image": "tensorfold-qwen4:fn-quant-sm120@sha256:0e139e649919c1e26a3486fdbb6470a1d05bb3a81f57aa3cdc21c0890c442088",
+  "commit": "a33061edacf9bcf147d18635db04f3f7e60382e3",
+  "drafter": "Qwen4-35B-A3B-Dflash2",
+  "env": {
+    "TF_FLASHNEXT_KV_CACHE": "sealkv3",
+    "TF_FLASHNEXT_KV_FP8_MASK": "1"
+  },
+  "base_url": "http://127.0.0.1:8882",
+  "temp": 0.0,
+  "seed": 1234,
+  "per_benchmark_settings": {
+    "aime24_aime25_gpqa": {
+      "enable_thinking": true,
+      "max_tokens": 32768
+    },
+    "lcb_full": {
+      "enable_thinking": true,
+      "max_tokens": 16384
+    },
+    "humaneval_plus_bfcl120_json40_diff40_needle256k": {
+      "enable_thinking": false,
+      "max_tokens": 8192
+    }
+  },
+  "overall_total": 805,
+  "overall_passed": 596,
+  "overall_pass_rate": 0.740373,
+  "overall_cap_count": 109,
+  "overall_cap_rate": 0.135404,
+  "benchmarks": {
+    "aime24": {
+      "benchmark": "aime24",
+      "total": 30,
+      "passed": 25,
+      "pass_rate": 0.833333,
+      "cap_count": 4,
+      "cap_rate": 0.133333,
+      "elapsed_s": 790.48,
+      "details": [
+        {
+          "id": "aime24_00",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 703,
+          "boxed": "204",
+          "pred": 204,
+          "gold": 204
+        },
+        {
+          "id": "aime24_01",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2651,
+          "boxed": "113",
+          "pred": 113,
+          "gold": 113
+        },
+        {
+          "id": "aime24_02",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 29889,
+          "boxed": "371",
+          "pred": 371,
+          "gold": 371
+        },
+        {
+          "id": "aime24_03",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 385
+        },
+        {
+          "id": "aime24_04",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 4854,
+          "boxed": "110",
+          "pred": 110,
+          "gold": 110
+        },
+        {
+          "id": "aime24_05",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1830,
+          "boxed": "104",
+          "pred": 104,
+          "gold": 104
+        },
+        {
+          "id": "aime24_06",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3186,
+          "boxed": "721",
+          "pred": 721,
+          "gold": 721
+        },
+        {
+          "id": "aime24_07",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1279,
+          "boxed": "25",
+          "pred": 25,
+          "gold": 25
+        },
+        {
+          "id": "aime24_08",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1678,
+          "boxed": "809",
+          "pred": 809,
+          "gold": 809
+        },
+        {
+          "id": "aime24_09",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 566,
+          "boxed": "26",
+          "pred": 26,
+          "gold": 116
+        },
+        {
+          "id": "aime24_10",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2632,
+          "boxed": "104",
+          "pred": 104,
+          "gold": 104
+        },
+        {
+          "id": "aime24_11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 22977,
+          "boxed": "294",
+          "pred": 294,
+          "gold": 294
+        },
+        {
+          "id": "aime24_12",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1397,
+          "boxed": "540",
+          "pred": 540,
+          "gold": 540
+        },
+        {
+          "id": "aime24_13",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 197
+        },
+        {
+          "id": "aime24_14",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5550,
+          "boxed": "480",
+          "pred": 480,
+          "gold": 480
+        },
+        {
+          "id": "aime24_15",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 681,
+          "boxed": "73",
+          "pred": 73,
+          "gold": 73
+        },
+        {
+          "id": "aime24_16",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2282,
+          "boxed": "468",
+          "pred": 468,
+          "gold": 468
+        },
+        {
+          "id": "aime24_17",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2192,
+          "boxed": "601",
+          "pred": 601,
+          "gold": 601
+        },
+        {
+          "id": "aime24_18",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3082,
+          "boxed": "23",
+          "pred": 23,
+          "gold": 23
+        },
+        {
+          "id": "aime24_19",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1209,
+          "boxed": "321",
+          "pred": 321,
+          "gold": 321
+        },
+        {
+          "id": "aime24_20",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3374,
+          "boxed": "211",
+          "pred": 211,
+          "gold": 211
+        },
+        {
+          "id": "aime24_21",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 315
+        },
+        {
+          "id": "aime24_22",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 236
+        },
+        {
+          "id": "aime24_23",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2416,
+          "boxed": "45",
+          "pred": 45,
+          "gold": 45
+        },
+        {
+          "id": "aime24_24",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 900,
+          "boxed": "33",
+          "pred": 33,
+          "gold": 33
+        },
+        {
+          "id": "aime24_25",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 25016,
+          "boxed": "80",
+          "pred": 80,
+          "gold": 80
+        },
+        {
+          "id": "aime24_26",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1127,
+          "boxed": "55",
+          "pred": 55,
+          "gold": 55
+        },
+        {
+          "id": "aime24_27",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2074,
+          "boxed": "699",
+          "pred": 699,
+          "gold": 699
+        },
+        {
+          "id": "aime24_28",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 11871,
+          "boxed": "127",
+          "pred": 127,
+          "gold": 127
+        },
+        {
+          "id": "aime24_29",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 17011,
+          "boxed": "902",
+          "pred": 902,
+          "gold": 902
+        }
+      ]
+    },
+    "aime25": {
+      "benchmark": "aime25",
+      "total": 30,
+      "passed": 24,
+      "pass_rate": 0.8,
+      "cap_count": 3,
+      "cap_rate": 0.1,
+      "elapsed_s": 869.17,
+      "details": [
+        {
+          "id": "aime25_00",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 644,
+          "boxed": "70",
+          "pred": 70,
+          "gold": 70
+        },
+        {
+          "id": "aime25_01",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5710,
+          "boxed": "588",
+          "pred": 588,
+          "gold": 588
+        },
+        {
+          "id": "aime25_02",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 875,
+          "boxed": "16",
+          "pred": 16,
+          "gold": 16
+        },
+        {
+          "id": "aime25_03",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1070,
+          "boxed": "117",
+          "pred": 117,
+          "gold": 117
+        },
+        {
+          "id": "aime25_04",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2993,
+          "boxed": "279",
+          "pred": 279,
+          "gold": 279
+        },
+        {
+          "id": "aime25_05",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 711,
+          "boxed": "504",
+          "pred": 504,
+          "gold": 504
+        },
+        {
+          "id": "aime25_06",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10449,
+          "boxed": "821",
+          "pred": 821,
+          "gold": 821
+        },
+        {
+          "id": "aime25_07",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1089,
+          "boxed": "77",
+          "pred": 77,
+          "gold": 77
+        },
+        {
+          "id": "aime25_08",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 17413,
+          "boxed": "62",
+          "pred": 62,
+          "gold": 62
+        },
+        {
+          "id": "aime25_09",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 15138,
+          "boxed": "81",
+          "pred": 81,
+          "gold": 81
+        },
+        {
+          "id": "aime25_10",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 8510,
+          "boxed": "259",
+          "pred": 259,
+          "gold": 259
+        },
+        {
+          "id": "aime25_11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3070,
+          "boxed": "510",
+          "pred": 510,
+          "gold": 510
+        },
+        {
+          "id": "aime25_12",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 23441,
+          "boxed": "204",
+          "pred": 204,
+          "gold": 204
+        },
+        {
+          "id": "aime25_13",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 60
+        },
+        {
+          "id": "aime25_14",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 735
+        },
+        {
+          "id": "aime25_15",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 922,
+          "boxed": "468",
+          "pred": 468,
+          "gold": 468
+        },
+        {
+          "id": "aime25_16",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 921,
+          "boxed": "49",
+          "pred": 49,
+          "gold": 49
+        },
+        {
+          "id": "aime25_17",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 7529,
+          "boxed": "162",
+          "pred": 162,
+          "gold": 82
+        },
+        {
+          "id": "aime25_18",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1282,
+          "boxed": "119",
+          "pred": 119,
+          "gold": 106
+        },
+        {
+          "id": "aime25_19",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 15790,
+          "boxed": "336",
+          "pred": 336,
+          "gold": 336
+        },
+        {
+          "id": "aime25_20",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1542,
+          "boxed": "293",
+          "pred": 293,
+          "gold": 293
+        },
+        {
+          "id": "aime25_21",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 559,
+          "boxed": "237",
+          "pred": 237,
+          "gold": 237
+        },
+        {
+          "id": "aime25_22",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 12416,
+          "boxed": "610",
+          "pred": 610,
+          "gold": 610
+        },
+        {
+          "id": "aime25_23",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1412,
+          "boxed": "150",
+          "pred": 150,
+          "gold": 149
+        },
+        {
+          "id": "aime25_24",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1590,
+          "boxed": "907",
+          "pred": 907,
+          "gold": 907
+        },
+        {
+          "id": "aime25_25",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2803,
+          "boxed": "113",
+          "pred": 113,
+          "gold": 113
+        },
+        {
+          "id": "aime25_26",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2483,
+          "boxed": "19",
+          "pred": 19,
+          "gold": 19
+        },
+        {
+          "id": "aime25_27",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 248
+        },
+        {
+          "id": "aime25_28",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5525,
+          "boxed": "104",
+          "pred": 104,
+          "gold": 104
+        },
+        {
+          "id": "aime25_29",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 18903,
+          "boxed": "240",
+          "pred": 240,
+          "gold": 240
+        }
+      ]
+    },
+    "gpqa": {
+      "benchmark": "gpqa",
+      "total": 198,
+      "passed": 151,
+      "pass_rate": 0.762626,
+      "cap_count": 30,
+      "cap_rate": 0.151515,
+      "elapsed_s": 4154.72,
+      "details": [
+        {
+          "id": "gpqa_000",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 159,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_001",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 702,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_002",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 135,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_003",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 3621,
+          "pred": "A",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_004",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 73,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_005",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 799,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_006",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 266,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_007",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 666,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_008",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 24598,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_009",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 228,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_010",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_011",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 297,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_012",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 25813,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_013",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 426,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_014",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 548,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_015",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1973,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_016",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 103,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_017",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 310,
+          "pred": "A",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_018",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1201,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_019",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 81,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_020",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 130,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_021",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 445,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_022",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 4715,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_023",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1567,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_024",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 962,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_025",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 835,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_026",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 211,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_027",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_028",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2924,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_029",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 296,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_030",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_031",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1092,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_032",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_033",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 4472,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_034",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 207,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_035",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 575,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_036",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 762,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_037",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 4309,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_038",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 164,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_039",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 70,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_040",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 94,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_041",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 255,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_042",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 917,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_043",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 372,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_044",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1659,
+          "pred": "D",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_045",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 712,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_046",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 253,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_047",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2716,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_048",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_049",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 56,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_050",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 250,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_051",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1023,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_052",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5483,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_053",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 4102,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_054",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 269,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_055",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 6063,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_056",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 14908,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_057",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 143,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_058",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 325,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_059",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 472,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_060",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 372,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_061",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 481,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_062",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 672,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_063",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3112,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_064",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_065",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 110,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_066",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 146,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_067",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 585,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_068",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 738,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_069",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_070",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 127,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_071",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_072",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 195,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_073",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 255,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_074",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_075",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_076",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 19672,
+          "pred": "A",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_077",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 917,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_078",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_079",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_080",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 169,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_081",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_082",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 986,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_083",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 59,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_084",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1460,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_085",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 5710,
+          "pred": "B",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_086",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 502,
+          "pred": "A",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_087",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 235,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_088",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_089",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 9428,
+          "pred": "A",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_090",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 6195,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_091",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 783,
+          "pred": "B",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_092",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 384,
+          "pred": "D",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_093",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 14538,
+          "pred": "B",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_094",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 6738,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_095",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 8672,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_096",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 94,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_097",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 23912,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_098",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_099",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_100",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 465,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_101",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_102",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5305,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_103",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 247,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_104",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 708,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_105",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 161,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_106",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 94,
+          "pred": "D",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_107",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 157,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_108",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10659,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_109",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10812,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_110",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 930,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_111",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 601,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_112",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 299,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_113",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 218,
+          "pred": "B",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_114",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 249,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_115",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_116",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 160,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_117",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 425,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_118",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_119",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 243,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_120",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 14074,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_121",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_122",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 356,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_123",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 180,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_124",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 97,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_125",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 685,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_126",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 11983,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_127",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_128",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3195,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_129",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 554,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_130",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_131",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2836,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_132",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 895,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_133",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 418,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_134",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 158,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_135",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 48,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_136",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 155,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_137",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 65,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_138",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 531,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_139",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_140",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 732,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_141",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 36,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_142",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 6387,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_143",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1433,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_144",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1212,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_145",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_146",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 164,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_147",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_148",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1136,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_149",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 535,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_150",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 194,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_151",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_152",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 365,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_153",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 185,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_154",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 147,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_155",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3007,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_156",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 87,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_157",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 477,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_158",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3914,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_159",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 7784,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_160",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 5408,
+          "pred": "C",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_161",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 158,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_162",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1416,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_163",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 178,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_164",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_165",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 124,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_166",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_167",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 162,
+          "pred": "D",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_168",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 4011,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_169",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 495,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_170",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1699,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_171",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 184,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_172",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 580,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_173",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 754,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_174",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 304,
+          "pred": "A",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_175",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 504,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_176",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1260,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_177",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 79,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_178",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2290,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_179",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1981,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_180",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_181",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 84,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_182",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2802,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_183",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 17061,
+          "pred": "D",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_184",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 31,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_185",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "pred": null,
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_186",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 10059,
+          "pred": "C",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_187",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 7358,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_188",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 450,
+          "pred": "B",
+          "gold": "B"
+        },
+        {
+          "id": "gpqa_189",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 276,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_190",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1316,
+          "pred": "C",
+          "gold": "C"
+        },
+        {
+          "id": "gpqa_191",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 86,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_192",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 114,
+          "pred": "A",
+          "gold": "A"
+        },
+        {
+          "id": "gpqa_193",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 212,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_194",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 822,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_195",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 106,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_196",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 289,
+          "pred": "D",
+          "gold": "D"
+        },
+        {
+          "id": "gpqa_197",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 459,
+          "pred": "D",
+          "gold": "D"
+        }
+      ]
+    },
+    "lcb60": {
+      "benchmark": "lcb60",
+      "total": 60,
+      "passed": 29,
+      "pass_rate": 0.483333,
+      "cap_count": 22,
+      "cap_rate": 0.366667,
+      "elapsed_s": 5465.49,
+      "details": [
+        {
+          "id": "abc387_b",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 200,
+          "passed": 2,
+          "total": 43,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc387_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3356,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc388_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 12713,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc388_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc389_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 167,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc389_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 59,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc389_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc389_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc390_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 294,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc390_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc391_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc391_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 150,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc391_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 253,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc393_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 266,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc393_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc394_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc394_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc395_f",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 14399,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc395_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 84,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc395_e",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5303,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc396_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 157,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc397_d",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 2830,
+          "passed": 2,
+          "total": 43,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc397_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 229,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc397_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2223,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc398_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 228,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc398_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 570,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc399_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc399_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 2,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc399_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 525,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc400_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 133,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "arc190_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc191_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc192_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc195_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3677",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1253,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3714",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1892,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n  File \"/tmp/tmpssr_yyyw/solution.py\", line 1, in <module>\n    class Solution:\n  File \"/tmp/tmpssr_yyyw/solution.py\", line 2, "
+        },
+        {
+          "id": "3751",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 3140,
+          "passed": 1,
+          "total": 42,
+          "failed_at": 1,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3754",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 2966,
+          "passed": 7,
+          "total": 42,
+          "failed_at": 7,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3762",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3709",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 278,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3779",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3771",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3768",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 103,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3781",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3786",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 14216,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3770",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3788",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1367,
+          "passed": 3,
+          "total": 34,
+          "failed_at": 3,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3801",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3809",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 203,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3793",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1357,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "3717",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3773",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 646,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3687",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n  File \"/tmp/tmp7hdwi1yz/solution.py\", line 1\n    Looking at this problem, the key observations are:\n            ^^\nSyntaxErro"
+        },
+        {
+          "id": "3743",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 12409,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3723",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 475,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3763",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 759,
+          "passed": 1,
+          "total": 42,
+          "failed_at": 1,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3692",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3778",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 202,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3799",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 440,
+          "passed": 35,
+          "total": 35
+        },
+        {
+          "id": "3765",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 322,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n  File \"/tmp/tmpjuibkpa1/solution.py\", line 1, in <module>\n    class Solution:\n  File \"/tmp/tmpjuibkpa1/solution.py\", line 2, "
+        }
+      ]
+    },
+    "lcb_full": {
+      "benchmark": "lcb_full",
+      "total": 175,
+      "passed": 83,
+      "pass_rate": 0.474286,
+      "cap_count": 71,
+      "cap_rate": 0.405714,
+      "elapsed_s": 5465.49,
+      "details": [
+        {
+          "id": "abc387_b",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 200,
+          "passed": 2,
+          "total": 43,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc387_f",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 13817,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc387_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 104,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc387_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3356,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc388_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 12713,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc388_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 158,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc388_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc388_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1055,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc388_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 40,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc388_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc388_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc389_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2870,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc389_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 167,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc389_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 59,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc389_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc389_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc389_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc390_e",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 11537,
+          "passed": 4,
+          "total": 42,
+          "failed_at": 4,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc390_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc390_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 223,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc390_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 294,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc390_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc390_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc390_c",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 498,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc391_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc391_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc391_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 150,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc391_e",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 9126,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc391_g",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10638,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc391_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 253,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc392_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 81,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc392_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc392_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 156,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc392_d",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1524,
+          "passed": 2,
+          "total": 42,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc392_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc392_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 381,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc393_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 266,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc393_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc393_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc393_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1475,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc393_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2253,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc394_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc394_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc394_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc394_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 54,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc394_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 41,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc394_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 362,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc394_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc395_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 593,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc395_f",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 14399,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc395_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 215,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc395_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 84,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc395_e",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5303,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc396_g",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 12366,
+          "passed": 36,
+          "total": 36
+        },
+        {
+          "id": "abc396_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1108,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc396_f",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 6804,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc396_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 157,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc396_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc396_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 619,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc396_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 96,
+          "passed": 45,
+          "total": 45
+        },
+        {
+          "id": "abc397_d",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 2830,
+          "passed": 2,
+          "total": 43,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc397_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc397_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 338,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc397_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc397_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc397_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 229,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc397_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2223,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc398_f",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1817,
+          "passed": 2,
+          "total": 43,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc398_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 228,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc398_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5634,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc398_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 570,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc398_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 161,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc398_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc399_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc399_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 2,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc399_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 88,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc399_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 525,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc399_f",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10984,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc399_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 240,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc400_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2000,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc400_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc400_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 91,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc400_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 133,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc400_e",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5269,
+          "passed": 5,
+          "total": 5
+        },
+        {
+          "id": "abc400_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 6,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc190_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc190_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc190_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc191_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc191_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 2,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc191_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc192_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc192_b",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc192_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc192_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc193_b",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc193_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc193_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 2,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc194_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc194_b",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc194_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc194_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc194_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc195_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc195_b",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc195_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 5,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc195_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 2,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc195_a",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 2840,
+          "passed": 1,
+          "total": 43,
+          "failed_at": 1,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc196_b",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 2,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc196_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc196_a",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 10420,
+          "passed": 4,
+          "total": 43,
+          "failed_at": 4,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc196_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3708",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1600,
+          "passed": 2,
+          "total": 34,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3677",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1253,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3720",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3674",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3731",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 241,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3714",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1892,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n  File \"/tmp/tmpssr_yyyw/solution.py\", line 1, in <module>\n    class Solution:\n  File \"/tmp/tmpssr_yyyw/solution.py\", line 2, "
+        },
+        {
+          "id": "3737",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3170,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3725",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 8895,
+          "passed": 9,
+          "total": 42,
+          "failed_at": 9,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3704",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 417,
+          "passed": 34,
+          "total": 34
+        },
+        {
+          "id": "3721",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 571,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3751",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 3140,
+          "passed": 1,
+          "total": 42,
+          "failed_at": 1,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3753",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 403,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3754",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 2966,
+          "passed": 7,
+          "total": 42,
+          "failed_at": 7,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3697",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3351,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3748",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 472,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3760",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2126,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3696",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3762",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3709",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 278,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3779",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3771",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3733",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 15393,
+          "passed": 3,
+          "total": 44,
+          "failed_at": 3,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3768",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 103,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3764",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 158,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3781",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3705",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5678,
+          "passed": 34,
+          "total": 34
+        },
+        {
+          "id": "3786",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 14216,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3722",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 14075,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3770",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3759",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2319,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3791",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1995,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3789",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3788",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1367,
+          "passed": 3,
+          "total": 34,
+          "failed_at": 3,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3750",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1164,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3795",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 498,
+          "passed": 4,
+          "total": 44,
+          "failed_at": 4,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3801",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3817",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 147,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3809",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 203,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3794",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 354,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3744",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5840,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3832",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 188,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3793",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1357,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "3717",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3773",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 646,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3777",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3747",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 68,
+          "passed": 0,
+          "total": 33,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n  File \"/tmp/tmp5079mkmt/solution.py\", line 1, in <module>\n    class Solution:\n  File \"/tmp/tmp5079mkmt/solution.py\", line 2, "
+        },
+        {
+          "id": "3687",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n  File \"/tmp/tmp7hdwi1yz/solution.py\", line 1\n    Looking at this problem, the key observations are:\n            ^^\nSyntaxErro"
+        },
+        {
+          "id": "3739",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1944,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3736",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 313,
+          "passed": 34,
+          "total": 34
+        },
+        {
+          "id": "3743",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 12409,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3701",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3723",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 475,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3763",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 759,
+          "passed": 1,
+          "total": 42,
+          "failed_at": 1,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3692",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3778",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 202,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3785",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 710,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3776",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3783",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 9165,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3799",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 440,
+          "passed": 35,
+          "total": 35
+        },
+        {
+          "id": "3784",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3811",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 172,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3805",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3765",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 322,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n  File \"/tmp/tmpjuibkpa1/solution.py\", line 1, in <module>\n    class Solution:\n  File \"/tmp/tmpjuibkpa1/solution.py\", line 2, "
+        }
+      ]
+    },
+    "humaneval_plus": {
+      "benchmark": "humaneval_plus",
+      "total": 164,
+      "passed": 145,
+      "pass_rate": 0.884146,
+      "cap_count": 1,
+      "cap_rate": 0.006098,
+      "elapsed_s": 140.39,
+      "details": [
+        {
+          "id": "HumanEval/0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 264,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/1",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 226,
+          "passed": 87,
+          "total": 87
+        },
+        {
+          "id": "HumanEval/2",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 146,
+          "passed": 974,
+          "total": 974
+        },
+        {
+          "id": "HumanEval/3",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 157,
+          "passed": 904,
+          "total": 904
+        },
+        {
+          "id": "HumanEval/4",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 343,
+          "passed": 788,
+          "total": 788
+        },
+        {
+          "id": "HumanEval/5",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 144,
+          "passed": 156,
+          "total": 156
+        },
+        {
+          "id": "HumanEval/6",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 200,
+          "passed": 69,
+          "total": 69
+        },
+        {
+          "id": "HumanEval/7",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 154,
+          "passed": 182,
+          "total": 182
+        },
+        {
+          "id": "HumanEval/8",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 163,
+          "passed": 1005,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/9",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 147,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 26, in <module>\n  File \"<cand>\", line 11, in rolling_max\nIndexError: list index out of range"
+        },
+        {
+          "id": "HumanEval/10",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 164,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 26, in <module>\n  File \"<cand>\", line 14, in make_palindrome\nNameError: name 'is_palindrome' is not defined. Did you mean: 'make_palindrome'?"
+        },
+        {
+          "id": "HumanEval/11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 192,
+          "passed": 408,
+          "total": 408
+        },
+        {
+          "id": "HumanEval/12",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 156,
+          "passed": 936,
+          "total": 936
+        },
+        {
+          "id": "HumanEval/13",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 141,
+          "passed": 991,
+          "total": 991
+        },
+        {
+          "id": "HumanEval/14",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 84,
+          "passed": 906,
+          "total": 906
+        },
+        {
+          "id": "HumanEval/15",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 145,
+          "passed": 137,
+          "total": 137
+        },
+        {
+          "id": "HumanEval/16",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 197,
+          "passed": 1005,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/17",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 297,
+          "passed": 220,
+          "total": 220
+        },
+        {
+          "id": "HumanEval/18",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 141,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/19",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 216,
+          "passed": 133,
+          "total": 133
+        },
+        {
+          "id": "HumanEval/20",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 342,
+          "passed": 1005,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/21",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 356,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/22",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 219,
+          "failed_at": 5,
+          "total": 956
+        },
+        {
+          "id": "HumanEval/23",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 53,
+          "passed": 967,
+          "total": 967
+        },
+        {
+          "id": "HumanEval/24",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 189,
+          "passed": 173,
+          "total": 173
+        },
+        {
+          "id": "HumanEval/25",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 202,
+          "passed": 146,
+          "total": 146
+        },
+        {
+          "id": "HumanEval/26",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 222,
+          "passed": 865,
+          "total": 865
+        },
+        {
+          "id": "HumanEval/27",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 93,
+          "passed": 976,
+          "total": 976
+        },
+        {
+          "id": "HumanEval/28",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 125,
+          "passed": 864,
+          "total": 864
+        },
+        {
+          "id": "HumanEval/29",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 107,
+          "passed": 998,
+          "total": 998
+        },
+        {
+          "id": "HumanEval/30",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 166,
+          "passed": 1003,
+          "total": 1003
+        },
+        {
+          "id": "HumanEval/31",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 195,
+          "passed": 167,
+          "total": 167
+        },
+        {
+          "id": "HumanEval/32",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 497,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 26, in <module>\n  File \"<cand>\", line 18, in find_zero\nNameError: name 'poly' is not defined"
+        },
+        {
+          "id": "HumanEval/33",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 254,
+          "passed": 965,
+          "total": 965
+        },
+        {
+          "id": "HumanEval/34",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 134,
+          "passed": 904,
+          "total": 904
+        },
+        {
+          "id": "HumanEval/35",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 97,
+          "passed": 940,
+          "total": 940
+        },
+        {
+          "id": "HumanEval/36",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "passed": 156,
+          "total": 156
+        },
+        {
+          "id": "HumanEval/37",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 355,
+          "passed": 977,
+          "total": 977
+        },
+        {
+          "id": "HumanEval/38",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 203,
+          "passed": 1099,
+          "total": 1099
+        },
+        {
+          "id": "HumanEval/39",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 253,
+          "passed": 12,
+          "total": 12
+        },
+        {
+          "id": "HumanEval/40",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 235,
+          "passed": 988,
+          "total": 988
+        },
+        {
+          "id": "HumanEval/41",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 235,
+          "passed": 83,
+          "total": 83
+        },
+        {
+          "id": "HumanEval/42",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 132,
+          "passed": 1002,
+          "total": 1002
+        },
+        {
+          "id": "HumanEval/43",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 211,
+          "passed": 983,
+          "total": 983
+        },
+        {
+          "id": "HumanEval/44",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 154,
+          "passed": 478,
+          "total": 478
+        },
+        {
+          "id": "HumanEval/45",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 101,
+          "passed": 1003,
+          "total": 1003
+        },
+        {
+          "id": "HumanEval/46",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 293,
+          "passed": 136,
+          "total": 136
+        },
+        {
+          "id": "HumanEval/47",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 240,
+          "passed": 1000,
+          "total": 1000
+        },
+        {
+          "id": "HumanEval/48",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 125,
+          "passed": 996,
+          "total": 996
+        },
+        {
+          "id": "HumanEval/49",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 183,
+          "passed": 990,
+          "total": 990
+        },
+        {
+          "id": "HumanEval/50",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 161,
+          "passed": 1100,
+          "total": 1100
+        },
+        {
+          "id": "HumanEval/51",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 166,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/52",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 166,
+          "passed": 425,
+          "total": 425
+        },
+        {
+          "id": "HumanEval/53",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 63,
+          "passed": 971,
+          "total": 971
+        },
+        {
+          "id": "HumanEval/54",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 328,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/55",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 246,
+          "passed": 50,
+          "total": 50
+        },
+        {
+          "id": "HumanEval/56",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 258,
+          "passed": 1012,
+          "total": 1012
+        },
+        {
+          "id": "HumanEval/57",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 260,
+          "passed": 979,
+          "total": 979
+        },
+        {
+          "id": "HumanEval/58",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 201,
+          "passed": 989,
+          "total": 989
+        },
+        {
+          "id": "HumanEval/59",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 271,
+          "passed": 179,
+          "total": 179
+        },
+        {
+          "id": "HumanEval/60",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 160,
+          "passed": 164,
+          "total": 164
+        },
+        {
+          "id": "HumanEval/61",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 262,
+          "passed": 1011,
+          "total": 1011
+        },
+        {
+          "id": "HumanEval/62",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 373,
+          "passed": 953,
+          "total": 953
+        },
+        {
+          "id": "HumanEval/63",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 247,
+          "passed": 70,
+          "total": 70
+        },
+        {
+          "id": "HumanEval/64",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 354,
+          "passed": 999,
+          "total": 999
+        },
+        {
+          "id": "HumanEval/65",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 312,
+          "passed": 987,
+          "total": 987
+        },
+        {
+          "id": "HumanEval/66",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 140,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/67",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 345,
+          "passed": 348,
+          "total": 348
+        },
+        {
+          "id": "HumanEval/68",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 417,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/69",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 219,
+          "passed": 1025,
+          "total": 1025
+        },
+        {
+          "id": "HumanEval/70",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 380,
+          "passed": 984,
+          "total": 984
+        },
+        {
+          "id": "HumanEval/71",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 368,
+          "passed": 1009,
+          "total": 1009
+        },
+        {
+          "id": "HumanEval/72",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 380,
+          "passed": 697,
+          "total": 697
+        },
+        {
+          "id": "HumanEval/73",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 341,
+          "passed": 970,
+          "total": 970
+        },
+        {
+          "id": "HumanEval/74",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 324,
+          "passed": 986,
+          "total": 986
+        },
+        {
+          "id": "HumanEval/75",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 574,
+          "passed": 97,
+          "total": 97
+        },
+        {
+          "id": "HumanEval/76",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 387,
+          "failed_at": 433,
+          "total": 907
+        },
+        {
+          "id": "HumanEval/77",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1004,
+          "passed": 173,
+          "total": 173
+        },
+        {
+          "id": "HumanEval/78",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 368,
+          "passed": 1013,
+          "total": 1013
+        },
+        {
+          "id": "HumanEval/79",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 273,
+          "passed": 202,
+          "total": 202
+        },
+        {
+          "id": "HumanEval/80",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 274,
+          "passed": 949,
+          "total": 949
+        },
+        {
+          "id": "HumanEval/81",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 530,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/82",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 309,
+          "passed": 978,
+          "total": 978
+        },
+        {
+          "id": "HumanEval/83",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 196,
+          "passed": 109,
+          "total": 109
+        },
+        {
+          "id": "HumanEval/84",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 368,
+          "passed": 216,
+          "total": 216
+        },
+        {
+          "id": "HumanEval/85",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 207,
+          "passed": 998,
+          "total": 998
+        },
+        {
+          "id": "HumanEval/86",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 678,
+          "passed": 1007,
+          "total": 1007
+        },
+        {
+          "id": "HumanEval/87",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 332,
+          "passed": 213,
+          "total": 213
+        },
+        {
+          "id": "HumanEval/88",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 517,
+          "passed": 1007,
+          "total": 1007
+        },
+        {
+          "id": "HumanEval/89",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 420,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/90",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 251,
+          "passed": 829,
+          "total": 829
+        },
+        {
+          "id": "HumanEval/91",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 209,
+          "failed_at": 130,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/92",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 388,
+          "passed": 1010,
+          "total": 1010
+        },
+        {
+          "id": "HumanEval/93",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 374,
+          "failed_at": 0,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/94",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 485,
+          "passed": 1009,
+          "total": 1009
+        },
+        {
+          "id": "HumanEval/95",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 372,
+          "passed": 524,
+          "total": 524
+        },
+        {
+          "id": "HumanEval/96",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 254,
+          "passed": 190,
+          "total": 190
+        },
+        {
+          "id": "HumanEval/97",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 337,
+          "failed_at": 16,
+          "total": 985
+        },
+        {
+          "id": "HumanEval/98",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 141,
+          "passed": 1007,
+          "total": 1007
+        },
+        {
+          "id": "HumanEval/99",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 380,
+          "passed": 715,
+          "total": 715
+        },
+        {
+          "id": "HumanEval/100",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 289,
+          "passed": 117,
+          "total": 117
+        },
+        {
+          "id": "HumanEval/101",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 218,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/102",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 170,
+          "passed": 952,
+          "total": 952
+        },
+        {
+          "id": "HumanEval/103",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 207,
+          "passed": 951,
+          "total": 951
+        },
+        {
+          "id": "HumanEval/104",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 247,
+          "passed": 1003,
+          "total": 1003
+        },
+        {
+          "id": "HumanEval/105",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 429,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/106",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 427,
+          "passed": 108,
+          "total": 108
+        },
+        {
+          "id": "HumanEval/107",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 307,
+          "passed": 177,
+          "total": 177
+        },
+        {
+          "id": "HumanEval/108",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 427,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/109",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 606,
+          "passed": 958,
+          "total": 958
+        },
+        {
+          "id": "HumanEval/110",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 566,
+          "passed": 1007,
+          "total": 1007
+        },
+        {
+          "id": "HumanEval/111",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 331,
+          "passed": 663,
+          "total": 663
+        },
+        {
+          "id": "HumanEval/112",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 208,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/113",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 260,
+          "passed": 986,
+          "total": 986
+        },
+        {
+          "id": "HumanEval/114",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 272,
+          "passed": 1012,
+          "total": 1012
+        },
+        {
+          "id": "HumanEval/115",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 260,
+          "passed": 806,
+          "total": 806
+        },
+        {
+          "id": "HumanEval/116",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 364,
+          "failed_at": 1,
+          "total": 730
+        },
+        {
+          "id": "HumanEval/117",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 267,
+          "passed": 1014,
+          "total": 1014
+        },
+        {
+          "id": "HumanEval/118",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 338,
+          "passed": 1013,
+          "total": 1013
+        },
+        {
+          "id": "HumanEval/119",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 420,
+          "passed": 660,
+          "total": 660
+        },
+        {
+          "id": "HumanEval/120",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 644,
+          "failed_at": 10,
+          "total": 1011
+        },
+        {
+          "id": "HumanEval/121",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 378,
+          "passed": 1005,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/122",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 395,
+          "failed_at": 171,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/123",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 326,
+          "passed": 143,
+          "total": 143
+        },
+        {
+          "id": "HumanEval/124",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 638,
+          "failed_at": 0,
+          "total": 1001
+        },
+        {
+          "id": "HumanEval/125",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 384,
+          "passed": 812,
+          "total": 812
+        },
+        {
+          "id": "HumanEval/126",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 343,
+          "passed": 1012,
+          "total": 1012
+        },
+        {
+          "id": "HumanEval/127",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 420,
+          "failed_at": 1,
+          "total": 588
+        },
+        {
+          "id": "HumanEval/128",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 230,
+          "passed": 1003,
+          "total": 1003
+        },
+        {
+          "id": "HumanEval/129",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 515,
+          "passed": 199,
+          "total": 199
+        },
+        {
+          "id": "HumanEval/130",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 990,
+          "passed": 125,
+          "total": 125
+        },
+        {
+          "id": "HumanEval/131",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "passed": 237,
+          "total": 237
+        },
+        {
+          "id": "HumanEval/132",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 2048,
+          "failed_at": 17,
+          "total": 1014
+        },
+        {
+          "id": "HumanEval/133",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 471,
+          "passed": 1010,
+          "total": 1010
+        },
+        {
+          "id": "HumanEval/134",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 433,
+          "failed_at": 3,
+          "total": 1001
+        },
+        {
+          "id": "HumanEval/135",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 284,
+          "passed": 975,
+          "total": 975
+        },
+        {
+          "id": "HumanEval/136",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 376,
+          "passed": 1009,
+          "total": 1009
+        },
+        {
+          "id": "HumanEval/137",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 354,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/138",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 269,
+          "passed": 121,
+          "total": 121
+        },
+        {
+          "id": "HumanEval/139",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 236,
+          "passed": 131,
+          "total": 131
+        },
+        {
+          "id": "HumanEval/140",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 323,
+          "passed": 1005,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/141",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 509,
+          "passed": 1026,
+          "total": 1026
+        },
+        {
+          "id": "HumanEval/142",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 241,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/143",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 478,
+          "passed": 1007,
+          "total": 1007
+        },
+        {
+          "id": "HumanEval/144",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 261,
+          "passed": 1011,
+          "total": 1011
+        },
+        {
+          "id": "HumanEval/145",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 482,
+          "failed_at": 0,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/146",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 474,
+          "passed": 995,
+          "total": 995
+        },
+        {
+          "id": "HumanEval/147",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 645,
+          "failed_at": 0,
+          "total": 119
+        },
+        {
+          "id": "HumanEval/148",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 348,
+          "passed": 982,
+          "total": 982
+        },
+        {
+          "id": "HumanEval/149",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 394,
+          "passed": 986,
+          "total": 986
+        },
+        {
+          "id": "HumanEval/150",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 221,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/151",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 309,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/152",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 257,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/153",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 377,
+          "passed": 203,
+          "total": 203
+        },
+        {
+          "id": "HumanEval/154",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 337,
+          "failed_at": 64,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/155",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 222,
+          "passed": 257,
+          "total": 257
+        },
+        {
+          "id": "HumanEval/156",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 381,
+          "passed": 220,
+          "total": 220
+        },
+        {
+          "id": "HumanEval/157",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 262,
+          "passed": 1011,
+          "total": 1011
+        },
+        {
+          "id": "HumanEval/158",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 257,
+          "passed": 907,
+          "total": 907
+        },
+        {
+          "id": "HumanEval/159",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 349,
+          "passed": 982,
+          "total": 982
+        },
+        {
+          "id": "HumanEval/160",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 259,
+          "passed": 452,
+          "total": 452
+        },
+        {
+          "id": "HumanEval/161",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 163,
+          "passed": 991,
+          "total": 991
+        },
+        {
+          "id": "HumanEval/162",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 264,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/163",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 472,
+          "reason": "timeout",
+          "total": 986
+        }
+      ]
+    },
+    "bfcl120": {
+      "benchmark": "bfcl120",
+      "total": 120,
+      "passed": 91,
+      "pass_rate": 0.758333,
+      "cap_count": 0,
+      "cap_rate": 0.0,
+      "elapsed_s": 72.38,
+      "details": [
+        {
+          "id": "simple_249",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 651,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "simple_94",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "calls": 1
+        },
+        {
+          "id": "simple_158",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "calls": 1
+        },
+        {
+          "id": "simple_164",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 68,
+          "calls": 1
+        },
+        {
+          "id": "simple_246",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 32,
+          "calls": 1
+        },
+        {
+          "id": "simple_228",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 43,
+          "calls": 1
+        },
+        {
+          "id": "simple_190",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 49,
+          "calls": 1
+        },
+        {
+          "id": "simple_122",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 43,
+          "calls": 1
+        },
+        {
+          "id": "simple_257",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 64,
+          "calls": 1
+        },
+        {
+          "id": "simple_292",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 81,
+          "calls": 1
+        },
+        {
+          "id": "simple_192",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 88,
+          "calls": 1
+        },
+        {
+          "id": "simple_305",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 115,
+          "calls": 1
+        },
+        {
+          "id": "simple_38",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 69,
+          "calls": 1
+        },
+        {
+          "id": "simple_338",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 60,
+          "calls": 1
+        },
+        {
+          "id": "simple_347",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 46,
+          "calls": 1
+        },
+        {
+          "id": "simple_364",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 55,
+          "calls": 1
+        },
+        {
+          "id": "simple_43",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 43,
+          "calls": 1
+        },
+        {
+          "id": "simple_217",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 73,
+          "calls": 1
+        },
+        {
+          "id": "simple_99",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 58,
+          "calls": 1
+        },
+        {
+          "id": "simple_53",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 33,
+          "calls": 1
+        },
+        {
+          "id": "multiple_122",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 63,
+          "calls": 1
+        },
+        {
+          "id": "multiple_75",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 63,
+          "calls": 1
+        },
+        {
+          "id": "multiple_54",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 58,
+          "calls": 1
+        },
+        {
+          "id": "multiple_159",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 56,
+          "calls": 1
+        },
+        {
+          "id": "multiple_195",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 54,
+          "calls": 1
+        },
+        {
+          "id": "multiple_61",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 62,
+          "calls": 1
+        },
+        {
+          "id": "multiple_127",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 66,
+          "calls": 1
+        },
+        {
+          "id": "multiple_69",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 85,
+          "calls": 1
+        },
+        {
+          "id": "multiple_119",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 102,
+          "calls": 1
+        },
+        {
+          "id": "multiple_115",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 92,
+          "calls": 1
+        },
+        {
+          "id": "multiple_198",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 45,
+          "calls": 1
+        },
+        {
+          "id": "multiple_156",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 60,
+          "calls": 1
+        },
+        {
+          "id": "multiple_154",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 46,
+          "calls": 1
+        },
+        {
+          "id": "multiple_191",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 103,
+          "calls": 1
+        },
+        {
+          "id": "multiple_47",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 60,
+          "calls": 1
+        },
+        {
+          "id": "multiple_193",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 46,
+          "calls": 1
+        },
+        {
+          "id": "multiple_83",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 48,
+          "calls": 1
+        },
+        {
+          "id": "multiple_174",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 43,
+          "calls": 1
+        },
+        {
+          "id": "multiple_88",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 48,
+          "calls": 1
+        },
+        {
+          "id": "multiple_181",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 63,
+          "calls": 1
+        },
+        {
+          "id": "parallel_102",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 389,
+          "calls": 0,
+          "expected": 2
+        },
+        {
+          "id": "parallel_187",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 118,
+          "calls": 1,
+          "expected": 3
+        },
+        {
+          "id": "parallel_94",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 171,
+          "calls": 2
+        },
+        {
+          "id": "parallel_55",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 95,
+          "calls": 2
+        },
+        {
+          "id": "parallel_131",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 167,
+          "calls": 0,
+          "expected": 3
+        },
+        {
+          "id": "parallel_46",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 197,
+          "calls": 4
+        },
+        {
+          "id": "parallel_192",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "parallel_91",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 168,
+          "calls": 3
+        },
+        {
+          "id": "parallel_144",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 128,
+          "calls": 4
+        },
+        {
+          "id": "parallel_77",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "calls": 2,
+          "expected": 4
+        },
+        {
+          "id": "parallel_65",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 490,
+          "calls": 4
+        },
+        {
+          "id": "parallel_150",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 115,
+          "calls": 2
+        },
+        {
+          "id": "parallel_9",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "parallel_88",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 56,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "parallel_18",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 197,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_65",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 122,
+          "calls": 1,
+          "expected": 3
+        },
+        {
+          "id": "parallel_multiple_156",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 219,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_143",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 142,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_128",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 196,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_98",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 129,
+          "calls": 2
+        },
+        {
+          "id": "parallel_multiple_35",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 122,
+          "calls": 0,
+          "expected": 2
+        },
+        {
+          "id": "parallel_multiple_86",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 112,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "parallel_multiple_112",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 282,
+          "calls": 4
+        },
+        {
+          "id": "parallel_multiple_154",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 210,
+          "mismatch_call": "predict_house_price",
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_117",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 270,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_5",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 80,
+          "calls": 2
+        },
+        {
+          "id": "parallel_multiple_119",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 164,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_101",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 214,
+          "calls": 4
+        },
+        {
+          "id": "parallel_multiple_63",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 256,
+          "calls": 4
+        },
+        {
+          "id": "parallel_multiple_115",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 173,
+          "calls": 3
+        },
+        {
+          "id": "live_simple_2-2-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 64,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_25-5-3",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 28,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "live_simple_231-122-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 132,
+          "mismatch_call": "reschedule_event",
+          "calls": 1
+        },
+        {
+          "id": "live_simple_156-95-13",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 30,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_91-52-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 26,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_249-131-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 33,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "live_simple_44-18-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 80,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_119-75-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 37,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_175-101-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 40,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_250-132-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 80,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_35-12-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 55,
+          "mismatch_call": "answer_string",
+          "calls": 1
+        },
+        {
+          "id": "live_simple_32-9-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 43,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_93-54-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 31,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_54-25-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 39,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_152-95-9",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 46,
+          "mismatch_call": "cmd_controller_execute",
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_568-155-8",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 65,
+          "mismatch_call": "Events_3_FindEvents",
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_457-145-8",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 48,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_136-52-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 41,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_770-171-3",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 48,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_333-132-23",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 98,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "live_multiple_291-130-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 80,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_615-159-8",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 65,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_247-111-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 98,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_918-191-6",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 91,
+          "mismatch_call": "get_service_providers",
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_45-18-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 50,
+          "mismatch_call": "product_search",
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_206-91-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 28,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_876-183-1",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "mismatch_call": "Travel_1_FindAttractions",
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_12-4-4",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 323,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "live_multiple_344-133-8",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 65,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "live_multiple_874-182-11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 48,
+          "calls": 1
+        },
+        {
+          "id": "live_parallel_14-10-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 84,
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_8-4-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 100,
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_13-9-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 29,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "live_parallel_5-2-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 84,
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_12-8-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 406,
+          "calls": 6
+        },
+        {
+          "id": "live_parallel_multiple_6-5-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 109,
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_multiple_13-11-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 154,
+          "mismatch_call": "estimate_derivative",
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_multiple_1-1-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 92,
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_multiple_10-9-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 60,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "live_parallel_multiple_4-3-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 107,
+          "calls": 2
+        },
+        {
+          "id": "irrelevance_2",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 293,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_127",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 55,
+          "calls": 1,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_133",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 34,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_70",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 366,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_177",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 52,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_72",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 337,
+          "calls": 1,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_191",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 169,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_235",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 614,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_119",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 29,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_117",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 699,
+          "calls": 0,
+          "expected": 0
+        }
+      ]
+    },
+    "json40": {
+      "benchmark": "json40",
+      "total": 40,
+      "passed": 40,
+      "pass_rate": 1.0,
+      "cap_count": 0,
+      "cap_rate": 0.0,
+      "elapsed_s": 9.86,
+      "details": [
+        {
+          "id": "json40_00",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 73,
+          "parsed": true
+        },
+        {
+          "id": "json40_01",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 74,
+          "parsed": true
+        },
+        {
+          "id": "json40_02",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 74,
+          "parsed": true
+        },
+        {
+          "id": "json40_03",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 74,
+          "parsed": true
+        },
+        {
+          "id": "json40_04",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "parsed": true
+        },
+        {
+          "id": "json40_05",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_06",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "parsed": true
+        },
+        {
+          "id": "json40_07",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "parsed": true
+        },
+        {
+          "id": "json40_08",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "parsed": true
+        },
+        {
+          "id": "json40_09",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_10",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_12",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_13",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_14",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_15",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_16",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "parsed": true
+        },
+        {
+          "id": "json40_17",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_18",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_19",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_20",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_21",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 79,
+          "parsed": true
+        },
+        {
+          "id": "json40_22",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_23",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_24",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_25",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 79,
+          "parsed": true
+        },
+        {
+          "id": "json40_26",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_27",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_28",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_29",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_30",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_31",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_32",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_33",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_34",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_35",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 101,
+          "parsed": true
+        },
+        {
+          "id": "json40_36",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_37",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 79,
+          "parsed": true
+        },
+        {
+          "id": "json40_38",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_39",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 102,
+          "parsed": true
+        }
+      ]
+    },
+    "diff40": {
+      "benchmark": "diff40",
+      "total": 40,
+      "passed": 29,
+      "pass_rate": 0.725,
+      "cap_count": 0,
+      "cap_rate": 0.0,
+      "elapsed_s": 19.87,
+      "details": [
+        {
+          "id": "diff40_00",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_00.py:1\nerror: pkg/mod_00.py: patch does not apply"
+        },
+        {
+          "id": "diff40_01",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_02",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_02.py:1\nerror: pkg/mod_02.py: patch does not apply"
+        },
+        {
+          "id": "diff40_03",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_04",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_05",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_05.py:1\nerror: pkg/mod_05.py: patch does not apply"
+        },
+        {
+          "id": "diff40_06",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_07",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_08",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_09",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_10",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_10.py:1\nerror: pkg/mod_10.py: patch does not apply"
+        },
+        {
+          "id": "diff40_11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_12",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_13",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_14",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_15",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_16",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_17",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_18",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_19",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_20",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_20.py:1\nerror: pkg/mod_20.py: patch does not apply"
+        },
+        {
+          "id": "diff40_21",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_22",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_23",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_23.py:1\nerror: pkg/mod_23.py: patch does not apply"
+        },
+        {
+          "id": "diff40_24",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_24.py:1\nerror: pkg/mod_24.py: patch does not apply"
+        },
+        {
+          "id": "diff40_25",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_26",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_27",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_28",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_29",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_30",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_30.py:1\nerror: pkg/mod_30.py: patch does not apply"
+        },
+        {
+          "id": "diff40_31",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_32",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_33",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_34",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_34.py:1\nerror: pkg/mod_34.py: patch does not apply"
+        },
+        {
+          "id": "diff40_35",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_35.py:1\nerror: pkg/mod_35.py: patch does not apply"
+        },
+        {
+          "id": "diff40_36",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_37",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_37.py:1\nerror: pkg/mod_37.py: patch does not apply"
+        },
+        {
+          "id": "diff40_38",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_39",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        }
+      ]
+    },
+    "needle256k": {
+      "benchmark": "needle256k",
+      "total": 8,
+      "passed": 8,
+      "pass_rate": 1.0,
+      "cap_count": 0,
+      "cap_rate": 0.0,
+      "elapsed_s": 304.2,
+      "details": [
+        {
+          "id": "needle_256k_00",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10,
+          "depth": 0.05
+        },
+        {
+          "id": "needle_256k_01",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 11,
+          "depth": 0.18
+        },
+        {
+          "id": "needle_256k_02",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 9,
+          "depth": 0.31
+        },
+        {
+          "id": "needle_256k_03",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10,
+          "depth": 0.44
+        },
+        {
+          "id": "needle_256k_04",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 11,
+          "depth": 0.57
+        },
+        {
+          "id": "needle_256k_05",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 9,
+          "depth": 0.7
+        },
+        {
+          "id": "needle_256k_06",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10,
+          "depth": 0.83
+        },
+        {
+          "id": "needle_256k_07",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10,
+          "depth": 0.95
+        }
+      ]
+    }
+  },
+  "nvml_telemetry": {
+    "power_limit_w": 285.0,
+    "restored_power_limit_w": 300.0,
+    "phases": {
+      "phase1_code_tools_needle": {
+        "samples": 1143,
+        "avg_power_w": 248.33,
+        "peak_power_w": 292.79,
+        "peak_vram_mib": 22942
+      },
+      "phase2a_aime_gpqa": {
+        "samples": 11669,
+        "avg_power_w": 254.75,
+        "peak_power_w": 291.81,
+        "peak_vram_mib": 22062
+      },
+      "phase2b_lcb": {
+        "samples": 10967,
+        "avg_power_w": 245.79,
+        "peak_power_w": 291.27,
+        "peak_vram_mib": 21928
+      }
+    },
+    "combined": {
+      "samples": 23779,
+      "avg_power_w": 250.31,
+      "peak_power_w": 292.79,
+      "over_300w_transient_samples": 0,
+      "peak_vram_mib": 22942,
+      "peak_vram_gib": 22.404,
+      "fits_24576_mib": true
+    }
+  },
+  "paired_mcnemar_disjoint_805": {
+    "total_paired": 805,
+    "n_10_degraded": 67,
+    "n_01_improved": 37,
+    "n_cc": 559,
+    "n_ww": 142,
+    "exact_p": 0.004233,
+    "n_10_rate": 0.08323,
+    "per_benchmark": {
+      "aime24": {
+        "total": 30,
+        "ref_passed": 25,
+        "cand_passed": 25,
+        "delta_passed": 0,
+        "n_10_degraded": 2,
+        "n_01_improved": 2,
+        "exact_p": 1.0
+      },
+      "aime25": {
+        "total": 30,
+        "ref_passed": 27,
+        "cand_passed": 24,
+        "delta_passed": -3,
+        "n_10_degraded": 5,
+        "n_01_improved": 2,
+        "exact_p": 0.453125
+      },
+      "bfcl120": {
+        "total": 120,
+        "ref_passed": 89,
+        "cand_passed": 91,
+        "delta_passed": 2,
+        "n_10_degraded": 9,
+        "n_01_improved": 11,
+        "exact_p": 0.823803
+      },
+      "diff40": {
+        "total": 40,
+        "ref_passed": 39,
+        "cand_passed": 29,
+        "delta_passed": -10,
+        "n_10_degraded": 11,
+        "n_01_improved": 1,
+        "exact_p": 0.006348
+      },
+      "gpqa": {
+        "total": 198,
+        "ref_passed": 160,
+        "cand_passed": 151,
+        "delta_passed": -9,
+        "n_10_degraded": 20,
+        "n_01_improved": 11,
+        "exact_p": 0.149613
+      },
+      "humaneval_plus": {
+        "total": 164,
+        "ref_passed": 151,
+        "cand_passed": 145,
+        "delta_passed": -6,
+        "n_10_degraded": 7,
+        "n_01_improved": 1,
+        "exact_p": 0.070312
+      },
+      "json40": {
+        "total": 40,
+        "ref_passed": 40,
+        "cand_passed": 40,
+        "delta_passed": 0,
+        "n_10_degraded": 0,
+        "n_01_improved": 0,
+        "exact_p": 1.0
+      },
+      "lcb_full": {
+        "total": 175,
+        "ref_passed": 87,
+        "cand_passed": 83,
+        "delta_passed": -4,
+        "n_10_degraded": 13,
+        "n_01_improved": 9,
+        "exact_p": 0.523467
+      },
+      "needle256k": {
+        "total": 8,
+        "ref_passed": 8,
+        "cand_passed": 8,
+        "delta_passed": 0,
+        "n_10_degraded": 0,
+        "n_01_improved": 0,
+        "exact_p": 1.0
+      }
+    },
+    "degraded_ids": [
+      "aime24:aime24_13",
+      "aime24:aime24_22",
+      "aime25:aime25_13",
+      "aime25:aime25_17",
+      "aime25:aime25_18",
+      "aime25:aime25_23",
+      "aime25:aime25_27",
+      "bfcl120:simple_249",
+      "bfcl120:parallel_131",
+      "bfcl120:parallel_192",
+      "bfcl120:parallel_88",
+      "bfcl120:parallel_multiple_65",
+      "bfcl120:parallel_multiple_154",
+      "bfcl120:live_multiple_568-155-8",
+      "bfcl120:live_multiple_876-183-1",
+      "bfcl120:irrelevance_72",
+      "diff40:diff40_00",
+      "diff40:diff40_02",
+      "diff40:diff40_05",
+      "diff40:diff40_10",
+      "diff40:diff40_20",
+      "diff40:diff40_23",
+      "diff40:diff40_24",
+      "diff40:diff40_30",
+      "diff40:diff40_34",
+      "diff40:diff40_35",
+      "diff40:diff40_37",
+      "gpqa:gpqa_003",
+      "gpqa:gpqa_017",
+      "gpqa:gpqa_027",
+      "gpqa:gpqa_044",
+      "gpqa:gpqa_064",
+      "gpqa:gpqa_074",
+      "gpqa:gpqa_075",
+      "gpqa:gpqa_078",
+      "gpqa:gpqa_085",
+      "gpqa:gpqa_091",
+      "gpqa:gpqa_093",
+      "gpqa:gpqa_098",
+      "gpqa:gpqa_099",
+      "gpqa:gpqa_101",
+      "gpqa:gpqa_121",
+      "gpqa:gpqa_139",
+      "gpqa:gpqa_164",
+      "gpqa:gpqa_166",
+      "gpqa:gpqa_180",
+      "gpqa:gpqa_183",
+      "humaneval_plus:HumanEval/22",
+      "humaneval_plus:HumanEval/93",
+      "humaneval_plus:HumanEval/97",
+      "humaneval_plus:HumanEval/116",
+      "humaneval_plus:HumanEval/122",
+      "humaneval_plus:HumanEval/127",
+      "humaneval_plus:HumanEval/147",
+      "lcb_full:abc387_b",
+      "lcb_full:abc390_c",
+      "lcb_full:abc392_g",
+      "lcb_full:abc394_c",
+      "lcb_full:arc195_a",
+      "lcb_full:3708",
+      "lcb_full:3714",
+      "lcb_full:3789",
+      "lcb_full:3788",
+      "lcb_full:3801",
+      "lcb_full:3747",
+      "lcb_full:3687",
+      "lcb_full:3692"
+    ],
+    "improved_ids": [
+      "aime24:aime24_18",
+      "aime24:aime24_23",
+      "aime25:aime25_06",
+      "aime25:aime25_22",
+      "bfcl120:simple_347",
+      "bfcl120:multiple_195",
+      "bfcl120:multiple_154",
+      "bfcl120:multiple_193",
+      "bfcl120:parallel_91",
+      "bfcl120:parallel_65",
+      "bfcl120:parallel_multiple_128",
+      "bfcl120:live_simple_91-52-0",
+      "bfcl120:live_simple_44-18-0",
+      "bfcl120:live_simple_32-9-0",
+      "bfcl120:live_parallel_12-8-0",
+      "diff40:diff40_09",
+      "gpqa:gpqa_008",
+      "gpqa:gpqa_015",
+      "gpqa:gpqa_021",
+      "gpqa:gpqa_025",
+      "gpqa:gpqa_042",
+      "gpqa:gpqa_090",
+      "gpqa:gpqa_094",
+      "gpqa:gpqa_102",
+      "gpqa:gpqa_131",
+      "gpqa:gpqa_157",
+      "gpqa:gpqa_182",
+      "humaneval_plus:HumanEval/75",
+      "lcb_full:abc387_f",
+      "lcb_full:abc395_f",
+      "lcb_full:abc396_g",
+      "lcb_full:abc396_f",
+      "lcb_full:3697",
+      "lcb_full:3748",
+      "lcb_full:3750",
+      "lcb_full:3793",
+      "lcb_full:3743"
+    ]
+  },
+  "paired_mcnemar": {
+    "total_paired": 865,
+    "n_10_degraded": 73,
+    "n_01_improved": 40,
+    "n_cc": 585,
+    "n_ww": 167,
+    "exact_p": 0.002456,
+    "n_10_rate": 0.084393,
+    "per_benchmark": {
+      "aime24": {
+        "total": 30,
+        "ref_passed": 25,
+        "cand_passed": 25,
+        "delta_passed": 0,
+        "n_10_degraded": 2,
+        "n_01_improved": 2,
+        "exact_p": 1.0
+      },
+      "aime25": {
+        "total": 30,
+        "ref_passed": 27,
+        "cand_passed": 24,
+        "delta_passed": -3,
+        "n_10_degraded": 5,
+        "n_01_improved": 2,
+        "exact_p": 0.453125
+      },
+      "bfcl120": {
+        "total": 120,
+        "ref_passed": 89,
+        "cand_passed": 91,
+        "delta_passed": 2,
+        "n_10_degraded": 9,
+        "n_01_improved": 11,
+        "exact_p": 0.823803
+      },
+      "diff40": {
+        "total": 40,
+        "ref_passed": 39,
+        "cand_passed": 29,
+        "delta_passed": -10,
+        "n_10_degraded": 11,
+        "n_01_improved": 1,
+        "exact_p": 0.006348
+      },
+      "gpqa": {
+        "total": 198,
+        "ref_passed": 160,
+        "cand_passed": 151,
+        "delta_passed": -9,
+        "n_10_degraded": 20,
+        "n_01_improved": 11,
+        "exact_p": 0.149613
+      },
+      "humaneval_plus": {
+        "total": 164,
+        "ref_passed": 151,
+        "cand_passed": 145,
+        "delta_passed": -6,
+        "n_10_degraded": 7,
+        "n_01_improved": 1,
+        "exact_p": 0.070312
+      },
+      "json40": {
+        "total": 40,
+        "ref_passed": 40,
+        "cand_passed": 40,
+        "delta_passed": 0,
+        "n_10_degraded": 0,
+        "n_01_improved": 0,
+        "exact_p": 1.0
+      },
+      "lcb60": {
+        "total": 60,
+        "ref_passed": 32,
+        "cand_passed": 29,
+        "delta_passed": -3,
+        "n_10_degraded": 6,
+        "n_01_improved": 3,
+        "exact_p": 0.507812
+      },
+      "lcb_full": {
+        "total": 175,
+        "ref_passed": 87,
+        "cand_passed": 83,
+        "delta_passed": -4,
+        "n_10_degraded": 13,
+        "n_01_improved": 9,
+        "exact_p": 0.523467
+      },
+      "needle256k": {
+        "total": 8,
+        "ref_passed": 8,
+        "cand_passed": 8,
+        "delta_passed": 0,
+        "n_10_degraded": 0,
+        "n_01_improved": 0,
+        "exact_p": 1.0
+      }
+    },
+    "degraded_ids": [
+      "aime24:aime24_13",
+      "aime24:aime24_22",
+      "aime25:aime25_13",
+      "aime25:aime25_17",
+      "aime25:aime25_18",
+      "aime25:aime25_23",
+      "aime25:aime25_27",
+      "bfcl120:simple_249",
+      "bfcl120:parallel_131",
+      "bfcl120:parallel_192",
+      "bfcl120:parallel_88",
+      "bfcl120:parallel_multiple_65",
+      "bfcl120:parallel_multiple_154",
+      "bfcl120:live_multiple_568-155-8",
+      "bfcl120:live_multiple_876-183-1",
+      "bfcl120:irrelevance_72",
+      "diff40:diff40_00",
+      "diff40:diff40_02",
+      "diff40:diff40_05",
+      "diff40:diff40_10",
+      "diff40:diff40_20",
+      "diff40:diff40_23",
+      "diff40:diff40_24",
+      "diff40:diff40_30",
+      "diff40:diff40_34",
+      "diff40:diff40_35",
+      "diff40:diff40_37",
+      "gpqa:gpqa_003",
+      "gpqa:gpqa_017",
+      "gpqa:gpqa_027",
+      "gpqa:gpqa_044",
+      "gpqa:gpqa_064",
+      "gpqa:gpqa_074",
+      "gpqa:gpqa_075",
+      "gpqa:gpqa_078",
+      "gpqa:gpqa_085",
+      "gpqa:gpqa_091",
+      "gpqa:gpqa_093",
+      "gpqa:gpqa_098",
+      "gpqa:gpqa_099",
+      "gpqa:gpqa_101",
+      "gpqa:gpqa_121",
+      "gpqa:gpqa_139",
+      "gpqa:gpqa_164",
+      "gpqa:gpqa_166",
+      "gpqa:gpqa_180",
+      "gpqa:gpqa_183",
+      "humaneval_plus:HumanEval/22",
+      "humaneval_plus:HumanEval/93",
+      "humaneval_plus:HumanEval/97",
+      "humaneval_plus:HumanEval/116",
+      "humaneval_plus:HumanEval/122",
+      "humaneval_plus:HumanEval/127",
+      "humaneval_plus:HumanEval/147",
+      "lcb60:abc387_b",
+      "lcb60:3714",
+      "lcb60:3788",
+      "lcb60:3801",
+      "lcb60:3687",
+      "lcb60:3692",
+      "lcb_full:abc387_b",
+      "lcb_full:abc390_c",
+      "lcb_full:abc392_g",
+      "lcb_full:abc394_c",
+      "lcb_full:arc195_a",
+      "lcb_full:3708",
+      "lcb_full:3714",
+      "lcb_full:3789",
+      "lcb_full:3788",
+      "lcb_full:3801",
+      "lcb_full:3747",
+      "lcb_full:3687",
+      "lcb_full:3692"
+    ],
+    "improved_ids": [
+      "aime24:aime24_18",
+      "aime24:aime24_23",
+      "aime25:aime25_06",
+      "aime25:aime25_22",
+      "bfcl120:simple_347",
+      "bfcl120:multiple_195",
+      "bfcl120:multiple_154",
+      "bfcl120:multiple_193",
+      "bfcl120:parallel_91",
+      "bfcl120:parallel_65",
+      "bfcl120:parallel_multiple_128",
+      "bfcl120:live_simple_91-52-0",
+      "bfcl120:live_simple_44-18-0",
+      "bfcl120:live_simple_32-9-0",
+      "bfcl120:live_parallel_12-8-0",
+      "diff40:diff40_09",
+      "gpqa:gpqa_008",
+      "gpqa:gpqa_015",
+      "gpqa:gpqa_021",
+      "gpqa:gpqa_025",
+      "gpqa:gpqa_042",
+      "gpqa:gpqa_090",
+      "gpqa:gpqa_094",
+      "gpqa:gpqa_102",
+      "gpqa:gpqa_131",
+      "gpqa:gpqa_157",
+      "gpqa:gpqa_182",
+      "humaneval_plus:HumanEval/75",
+      "lcb60:abc395_f",
+      "lcb60:3793",
+      "lcb60:3743",
+      "lcb_full:abc387_f",
+      "lcb_full:abc395_f",
+      "lcb_full:abc396_g",
+      "lcb_full:abc396_f",
+      "lcb_full:3697",
+      "lcb_full:3748",
+      "lcb_full:3750",
+      "lcb_full:3793",
+      "lcb_full:3743"
+    ]
+  },
+  "verdict": {
+    "status": "QUALITY_FAIL",
+    "is_budget_arm": true,
+    "budget_pass": false,
+    "budget_blockers": [
+      "Router Jaccard < 0.80",
+      "GDN 32k rel RMS > 0.15"
+    ],
+    "fail_reasons": [
+      "McNemar regression n_10=67 >= n_01+8 (45), p=0.004233",
+      "n_10/n=0.0832 > 0.05 on >=400 set",
+      "LCB-60 delta -3 < -2",
+      "AIME 24+25 delta -3 < -2",
+      "KLD_net 0.1287 > 0.10",
+      "Router Jaccard 0.7671 < 0.80",
+      "GDN 32k rel RMS 0.1898 > 0.15"
+    ],
+    "warn_reasons": [
+      "Same-Top-Token 87.39% < 88%",
+      "GDN 512 rel RMS 0.1892 > 0.02"
+    ]
+  },
+  "verdict_with_lcb60_in_mcnemar": {
+    "status": "QUALITY_FAIL",
+    "is_budget_arm": true,
+    "budget_pass": false,
+    "budget_blockers": [
+      "Router Jaccard < 0.80",
+      "GDN 32k rel RMS > 0.15"
+    ],
+    "fail_reasons": [
+      "McNemar regression n_10=73 >= n_01+8 (48), p=0.002456",
+      "n_10/n=0.0844 > 0.05 on >=400 set",
+      "LCB-60 delta -3 < -2",
+      "AIME 24+25 delta -3 < -2",
+      "KLD_net 0.1287 > 0.10",
+      "Router Jaccard 0.7671 < 0.80",
+      "GDN 32k rel RMS 0.1898 > 0.15"
+    ],
+    "warn_reasons": [
+      "Same-Top-Token 87.39% < 88%",
+      "GDN 512 rel RMS 0.1892 > 0.02"
+    ]
+  }
+}

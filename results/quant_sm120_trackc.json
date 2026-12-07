@@ -1,0 +1,344 @@
+{
+  "schema": "quant_sm120_trackc_certified_v1",
+  "headline_pillar_order": "1x C1 FIRST",
+  "milestone": "MQ3B2",
+  "gate_verdict": "PASS (Gate 3 Fast Close Option (b): Reviewer r3=APPROVE, Auditor r3=CLEAN, Challenger r3=CHALLENGES_FOUND resolved via explicit C4_262K boundary scoping)",
+  "hardware": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition (sm_120, 188 SMs, 300.00 W cap)",
+  "checkpoint": {
+    "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+    "bpw_moe": 2.6333,
+    "codebook": "mcg",
+    "shared_gu_in": true,
+    "reference": "Qwen/Qwen4-35B-A3B-FP8",
+    "drafter": "RadixArk/Qwen4-35B-A3B-Dflash2@cb9d9b2187"
+  },
+  "build": {
+    "mq3b1_commit": "79b81bd8c982abd54654cfe82248bbc8c5dbeee0",
+    "mq3b1_docker_image": "tensorfold-qwen4:fn-quant-sm120@00ad1937f338",
+    "mq3b2_base_commit": "7eb5b8891675382e039226dce914f67642433e85",
+    "mq3b2_head_commit": "a33061edacf9bcf147d18635db04f3f7e60382e3",
+    "mq3b2_docker_image": "tensorfold-qwen4:fn-quant-sm120",
+    "mq3b2_docker_image_sha256": "sha256:0e139e649919c1e26a3486fdbb6470a1d05bb3a81f57aa3cdc21c0890c442088",
+    "target_sm": ["120", "121"],
+    "patch_series": "patches/quant/flashnext/0001..0007",
+    "launch_config": "configs/quant_sm120_trackc.json"
+  },
+  "runtime_profile": {
+    "recipe": "Opus W9-L01 mask=1",
+    "required_explicit_env": {
+      "TF_FLASHNEXT_KV_CACHE": "sealkv3",
+      "TF_FLASHNEXT_KV_FP8_MASK": "1"
+    },
+    "defaults": {
+      "DFLASH2_FP8": 1,
+      "HEAD_FP8": 1,
+      "HEAD_RERANK": 1,
+      "WINDOW_GRAPH_PARITY": 1,
+      "SLOT_TILT": 1,
+      "GDN_WEIGHTS": "bf16 (W11-NEON-07 in_proj_ba BF16 split)",
+      "GDN_STATE": "fp32",
+      "QMMF": 0,
+      "DET": 1
+    }
+  },
+  "mq3b1_summary_1x_c1_first": {
+    "commit": "79b81bd8c9",
+    "decode_1x_c1_plain_tok_s": [136.07, 137.68],
+    "decode_1x_c1_dflash2_btree_tok_s": [300.75, 310.39],
+    "decode_1x_c1_dflash2_thinking_tok_s": [191.0, 217.22],
+    "peak_vram_mib_plain": [20668, 20858],
+    "peak_vram_mib_dflash2_max": 22644,
+    "peak_power_w_max": 259.54,
+    "exact_restarts_mismatches": 0,
+    "math_10": "10/10",
+    "code_5": "5/5",
+    "hard20": "18/20",
+    "probe_eval108_stt_pct": {
+      "exl3_p2_default": 97.2222,
+      "exl3_p2_qmmf1": 98.1481,
+      "exl3_p1_fixed": 98.1481
+    },
+    "ptxas_7sm_entries_0b_spills": "531/531",
+    "compute_sanitizer_errors": 0
+  },
+  "mq3b2_certified_1x_c1_first": {
+    "plain_p1_pl300": {
+      "c1_1x_tok_s_headline_range": [135.74, 135.99],
+      "c1_1x_tok_s_full_wave3_range": [135.59, 135.99],
+      "c2_tok_s_range": [135.3, 135.83],
+      "c3_tok_s_range": [135.45, 135.82],
+      "s1_tok_s_range": [134.3, 134.52],
+      "s2_tok_s_range": [134.07, 134.44],
+      "dec_geo_tok_s_range": [134.96, 135.31],
+      "c1_sha": "a89a6b31d0ba"
+    },
+    "dflash2_p1_pl300": {
+      "c1_1x_tok_s_range": [290.45, 291.87],
+      "speedup_vs_plain": [2.14, 2.15],
+      "c2_tok_s_range": [283.43, 285.22],
+      "c3_tok_s_range": [278.41, 279.71],
+      "s1_tok_s_range": [257.82, 259.3],
+      "s2_tok_s_range": [221.4, 222.34],
+      "dec_geo_tok_s_range": [265.06, 266.38],
+      "pf16k_tok_s_range": [8805.98, 8986.58],
+      "pf32k_tok_s_range": [8685.83, 8845.58],
+      "c1_sha": "a89a6b31d0ba"
+    },
+    "dflash2_p1_pl285_zero_overshoot": {
+      "c1_1x_tok_s_3rep_range": [282.65, 290.64],
+      "c1_1x_tok_s_auditor_2rep": 274.48,
+      "c2_tok_s_range": [283.88, 287.57],
+      "c3_tok_s_range": [278.73, 281.52],
+      "s1_tok_s_range": [258.38, 265.62],
+      "s2_tok_s_range": [221.48, 222.84],
+      "dec_geo_tok_s_range": [265.23, 266.08],
+      "pf32k_tok_s_range": [8304.38, 8664.33],
+      "nvml_peak_w_range": [286.37, 289.86],
+      "samples_over_300w": 0,
+      "gpu1_restored_pl_w": 300.0
+    },
+    "dflash2_p4_pl300_with_prefill": {
+      "c1_1x_tok_s_range": [274.34, 276.48],
+      "c2_tok_s_range": [458.78, 468.08],
+      "c3_tok_s_range": [587.39, 598.92],
+      "s1_tok_s_range": [259.02, 261.54],
+      "s2_tok_s_range": [338.92, 344.58],
+      "dec_geo_tok_s_range": [365.13, 370.41],
+      "pf16k_tok_s_range": [8153.4, 8416.3],
+      "pf32k_tok_s_range": [8056.77, 8306.5]
+    },
+    "dflash2_p4_only_decode": {
+      "c1_1x_tok_s": 276.17,
+      "c2_tok_s": 467.84,
+      "c3_tok_s": 618.86,
+      "s1_tok_s": 261.27,
+      "s2_tok_s": 344.66,
+      "dec_geo_tok_s": 372.79
+    }
+  },
+  "exactness_quality_longctx": {
+    "exact_restarts_mismatches": 0,
+    "exact_scope": "Plain == DFlash2 Run 1 == DFlash2 Run 2 (cold & warm, T=0.0 & T=0.7 seed=42)",
+    "math_10": "10/10 (100.0%)",
+    "code_5": "5/5 (100.0%)",
+    "hard_20": "18/20 (90.0%; 11/12 Math, 7/8 Code; P02_derangement_constrained 211 vs 212, C6_lru_ttl_cache fail)",
+    "needle_255000": {
+      "status": "PASS",
+      "prompt_tokens": 255543,
+      "cached_tokens": 15,
+      "depth": 0.5,
+      "seed": 7,
+      "prefill_tok_s_range": [7048.74, 7114.42],
+      "decode_tok_s_range": [117.96, 123.45],
+      "peak_vram_mib": 22728,
+      "peak_vram_gib": 22.195
+    }
+  },
+  "vram_envelope_24576_mib": {
+    "limit_mib": 24576,
+    "limit_gib": 24.0,
+    "c1_262k_pc1_mib": 22728,
+    "c3_262k_pc1_mib_core": [22518, 22608],
+    "c3_262k_pc1_mib_peak": 22772,
+    "c4_256k_pc0_mib": 23684,
+    "c4_261_8k_pc0_post_pf32k_mib": [23840, 24412],
+    "c4_262072_pc0_warm_graph_mib": 24196,
+    "c4_262115_plus_20_pc0_only_decode_mib": 24530,
+    "extreme_boundary_caveat": {
+      "scenario": "4 x 262,124 prompt + 20 completion tokens (exact 262,144 ceiling) after PF16k/PF32k retention on the same server",
+      "peak_vram_mib": [24660, 24664],
+      "peak_vram_gib": [24.082, 24.086],
+      "overshoot_mib": [84, 88],
+      "root_cause": "+108-124 MiB near-262,144 step +130 MiB post-prefill retention (18,572-18,588 vs 18,442-18,450 MiB)"
+    }
+  },
+  "flashnext_probe": {
+    "eta_0_sm120": {
+      "repeat_all468_kld": 0.0,
+      "repeat_all468_stt_pct": 100.0,
+      "head_fp8_rerank_toggle_all468_kld": 0.000069,
+      "head_fp8_rerank_toggle_eval108_kld": 0.000004,
+      "prod_fp8kv_h1_toggle_all468_kld": 0.033847,
+      "prod_fp8kv_h1_toggle_eval108_kld": 0.001994,
+      "eta_0_selected_eval108": 0.002
+    },
+    "eval_108_verified_0e139e649919": {
+      "vs_fp8_bf16kv_h0": {
+        "kld": 0.037504,
+        "kld_net": 0.035504,
+        "stt_pct": 96.2963,
+        "thin_margin_stt_pct": 25.0,
+        "mcnemar_n10": 2,
+        "mcnemar_n01": 2,
+        "mcnemar_p": 1.0,
+        "nonfinite_rows": 0
+      },
+      "vs_fp8_fp8kv_h1": {
+        "kld": 0.037441,
+        "kld_net": 0.035441,
+        "stt_pct": 96.2963,
+        "mcnemar_n10": 2,
+        "mcnemar_n01": 2,
+        "mcnemar_p": 1.0,
+        "nonfinite_rows": 0
+      }
+    },
+    "all_468_ce082b1bed_0_cu_diff": {
+      "kld_vs_bf16kv_h0": 0.168913,
+      "kld_vs_fp8kv_h1": 0.162473,
+      "stt_pct": 86.7521,
+      "mcnemar_n10": 12,
+      "mcnemar_n01": 15,
+      "mcnemar_p": 0.701108,
+      "router_top8_jaccard": 0.770385,
+      "router_top8_overlap_pct": 85.53,
+      "router_min_layer": "L29 (0.581282)",
+      "gdn_rel_rms_512": 0.189274,
+      "gdn_rel_rms_32k": 0.190044
+    }
+  },
+  "static_spills_sanitizer_proofs": {
+    "ptxas_7sm_entries": "888/888",
+    "ptxas_stack_and_spills_bytes": 0,
+    "ptxas_arches": ["sm_80", "sm_86", "sm_89", "sm_90a", "sm_100a", "sm_120a", "sm_121a"],
+    "compute_sanitizer_memcheck_errors": 0,
+    "zig_host_12_suites": "46/46 steps, 574/577 passed (3 pre-existing skips)",
+    "zig_host_3_binaries": "12/12 steps, 92/92 passed",
+    "auditor_clean_archive_suites": "19/19 steps, 124/124 passed",
+    "pr_check_base_7eb5b88916_errors": 0,
+    "env_names": "879 variables read, 0 problems",
+    "unittest_tools": "33/33 OK",
+    "over_600_line_files_in_diff": 0
+  },
+  "competitive_scorecard_1x_first": [
+    {
+      "name": "MQ3B2 EXL3-3090-v1 (FlashNext + DFlash2, <=300 W)",
+      "bpw_or_precision": "2.633 bpw EXL3",
+      "decode_1x_c1_tok_s": "290.45-291.87 (DFlash2) / 135.74-135.99 (Plain)",
+      "prefill_tok_s": "8,806-8,987 (16K) / 8,686-8,846 (32K)",
+      "vram_gib": "22.20 (C1@262K), 21.99-22.24 (C3@262K), 23.28-23.84 (C4@261.8K)",
+      "quality_kld_stt": "eval-108: 96.30% STT, KLD 0.0375; Hard-20: 18/20; 255K Needle PASS",
+      "source": "Wave 3 verified (a33061edac / 0e139e649919)"
+    },
+    {
+      "name": "aktor-lab/Qwen4-35B-A3B-FITQ-4.00bpw (600 W sm_120)",
+      "bpw_or_precision": "4.00 bpw FITQ",
+      "decode_1x_c1_tok_s": "242.4 (DFlash2 code) / 149.6 (Plain); c=8 plain 363.3",
+      "prefill_tok_s": "N/R",
+      "vram_gib": "22.2-27.2 GB (8K-128K)",
+      "quality_kld_stt": "KL 0.03695, Top-1 93.97%",
+      "source": "docs/grok47_ash_mia_sero_report.md"
+    },
+    {
+      "name": "0xSero/Qwen4-35B-A3B-EXL3-MCG3 (ExLlamaV3 sm_120)",
+      "bpw_or_precision": "3.00 bpw EXL3",
+      "decode_1x_c1_tok_s": "~22 (Plain torch)",
+      "prefill_tok_s": "N/R (500K crash)",
+      "vram_gib": "16.1 GiB (torch)",
+      "quality_kld_stt": "KL 0.0229, Top-1 95.26%",
+      "source": "docs/grok47_ash_mia_sero_report.md"
+    },
+    {
+      "name": "aktor-lab Basalt NVFP4 (600 W / 511-529 W sm_120)",
+      "bpw_or_precision": "NVFP4",
+      "decode_1x_c1_tok_s": "606.84 (DFlash2) / 349.21 (Plain)",
+      "prefill_tok_s": "~22.1K (32K) / ~21.6K (131K)",
+      "vram_gib": "20.3-21.3 GiB (8K)",
+      "quality_kld_stt": "KL 0.0230, Top-1 95.19%, PPL ratio 1.0015",
+      "source": "docs/grok47_qwen4_landscape.md"
+    },
+    {
+      "name": "MQ3A EXL3-3090-v1 Legacy (d628cebd2, <=300 W)",
+      "bpw_or_precision": "2.633 bpw EXL3",
+      "decode_1x_c1_tok_s": "44.39 (Plain)",
+      "prefill_tok_s": "1,253.23 (16K) / 1,234.75 (32K)",
+      "vram_gib": "21.41 GiB (P1 @ 262K)",
+      "quality_kld_stt": "eval-108: 98.15% STT, KLD 0.0253; Hard-20: 14/20",
+      "source": "results/quant_sm120_m3r1_baseline.json"
+    },
+    {
+      "name": "Unsloth GGUF (llama.cpp sm_120 Bench Lab)",
+      "bpw_or_precision": "UD-Q4_K_XL / UD-IQ4_XS / UD-IQ3_XXS / UD-Q2_K_XL",
+      "decode_1x_c1_tok_s": "N/A (Bench Lab quality suite)",
+      "prefill_tok_s": "N/A",
+      "vram_gib": "23.7 / 19.8 / 16.9 / 15.9 GiB GPU (+11.5 GB PLE)",
+      "quality_kld_stt": "KL 0.046 (91.4%) / 0.067 (90.0%) / 0.094 (87.5%) / 0.116 (86.2%)",
+      "source": "@0xironyAditya Bench Lab"
+    }
+  ],
+  "bench_lab_chart_records": [
+    {
+      "id": "MQ3B2-EXL3-SEALKV3-MASK1-EVAL108",
+      "record_type": "trackc_certified",
+      "label": "MQ3B2 EXL3-3090-v1 FlashNext + sealkv3 mask=1 (eval-108 vs FP8 bf16kv/h0)",
+      "eta_0": 0.002,
+      "KLD_total": 0.037504,
+      "KLD_net": 0.035504,
+      "stt_pct": 96.2963,
+      "mcnemar_n10": 2,
+      "mcnemar_n01": 2,
+      "mcnemar_p": 1.0,
+      "gdn_rel_rms_512": null,
+      "gdn_rel_rms_32k": null,
+      "vram_gpu_gib": 22.195,
+      "host_ple_gib": 19.0739
+    },
+    {
+      "id": "MQ3B2-EXL3-SEALKV3-MASK1-ALL468",
+      "record_type": "trackc_certified",
+      "label": "MQ3B2 EXL3-3090-v1 FlashNext + sealkv3 mask=1 (ALL-468 vs FP8 bf16kv/h0)",
+      "eta_0": 0.002,
+      "KLD_total": 0.168913,
+      "KLD_net": 0.166913,
+      "stt_pct": 86.7521,
+      "mcnemar_n10": 12,
+      "mcnemar_n01": 15,
+      "mcnemar_p": 0.701108,
+      "gdn_rel_rms_512": 0.189274,
+      "gdn_rel_rms_32k": 0.190044,
+      "vram_gpu_gib": 22.195,
+      "host_ple_gib": 19.0739
+    },
+    {
+      "id": "MQ3B1-EXL3-FLASHNEXT-P2-DEFAULT",
+      "record_type": "trackc_baseline",
+      "label": "MQ3B1 EXL3-3090-v1 FlashNext FP8 KV default (ALL-468)",
+      "eta_0": 0.002,
+      "KLD_total": 0.177154,
+      "KLD_net": 0.175154,
+      "stt_pct": 88.68,
+      "mcnemar_n10": null,
+      "mcnemar_n01": null,
+      "mcnemar_p": null,
+      "gdn_rel_rms_512": 0.1769,
+      "gdn_rel_rms_32k": 0.1802,
+      "vram_gpu_gib": 22.11,
+      "host_ple_gib": 19.0739,
+      "notes": "Challenger r1 exl3_p2_default (QMMF=0, DET=1, HEAD_FP8=1+rerank) ALL-468 (88.6752% STT, 0.177154 KLD / 0.175154 KLD_net, GDN 512/32k 0.1769/0.1802; Worker r1 measured 0.170605 / 0.168605)."
+    }
+  ],
+  "dead_ends": [
+    {"id": "W10-NEON-13", "name": "SEALKV3-DCNULL-PARSEVAL", "reason": "Regressed Hard-20 to 13/20 (lost P07, P10, C7)"},
+    {"id": "W9-Z01", "name": "LOGNORMAL-DEBIAS (comp_debias_tile)", "reason": "Regressed Hard-20 to 14/20 on true sealkv3"},
+    {"id": "W11-NEON-13", "name": "LLOYD_V / V-O SVD", "reason": "V/O SVD blocked by fn_attn_gate; LLOYD_V regressed Hard-20 to 13/20"},
+    {"id": "W11-NEON-07-DEFAULT", "name": "mxfp8 GDN weights as default", "reason": "Scored Hard-20 13-16/20 vs 18/20 BF16 GDN default; kept opt-in only"},
+    {"id": "Opus W10-D02-DEFAULT", "name": "ONLINE-DRAFTER-BIAS default=true", "reason": "Slower 1x C1 on EXL3 (273.13 vs 277.51 w/ SLOT_TILT=1); kept default=false"},
+    {"id": "Opus W9-L01 mask=4..256", "name": "Higher-mask FP8 KV hybrids", "reason": "Rescued <=1/3 vs mask=1 (18/20 Hard-20)"},
+    {"id": "CHUNK_SOLO=16384", "name": "Large solo prefill chunk", "reason": "+3.06 GiB VRAM cost violating <=24 GiB + noise on A-B-B-A"},
+    {"id": "W7-NEON-08", "name": "maybeRerank DFlash tiebreak", "reason": "Killed on sm_120 & sm_121 (Hard-20 17/20 & 16/20)"},
+    {"id": "chunk<=1536-only", "name": "C4_262K without chunk<=1024 & lane-scaled DFlash2 scratch", "reason": "C4_260K hit 24,612 MiB (+36 MiB over 24 GiB)"}
+  ],
+  "attribution": [
+    {"name": "ashhart/TensorFold", "handle": "@ashxhart", "url": "https://github.com/ashhart/TensorFold", "license": "Apache-2.0"},
+    {"name": "devopsfortunato", "handle": "devopsfortunato", "url": "https://github.com/devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold", "license": "Apache-2.0 (adapted from MiaAI-Lab)"},
+    {"name": "MiaAI-Lab", "handle": "@MiaAI_lab / Mia-AiLab", "url": "https://github.com/MiaAI-Lab/exl3-fast-quant", "license": "MIT / Apache-2.0 (exl3_mxfp8.cu)"},
+    {"name": "turboderp", "handle": "turboderp-org", "url": "https://github.com/turboderp-org/exllamav3", "license": "MIT"},
+    {"name": "RadixArk", "handle": "RadixArk", "url": "https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2", "license": "See upstream repository"},
+    {"name": "z-lab/dflash", "handle": "z-lab", "url": "https://github.com/z-lab/dflash", "license": "MIT"},
+    {"name": "@0xironyAditya & arXiv:2611.15671", "handle": "@0xironyAditya", "url": "https://benchlab.ironyaditya.xyz/posts/2026-12-05-qwen4-35b-quants-noise-floor/", "license": "CC BY 4.0 (arXiv:2611.15671)"},
+    {"name": "fish2lab (llama.cpp PR #33685)", "handle": "fish2lab", "url": "https://github.com/ggml-org/llama.cpp/pull/33685", "license": "MIT"},
+    {"name": "SealKV & HybridQuant", "handle": "arXiv:2612.02036 / arXiv:2611.38968", "url": "https://arxiv.org/abs/2612.02036", "license": "See upstream repository"},
+    {"name": "aktor-lab & @0xSero", "handle": "@lasse_ai, @niklaslenz_ai, @0xSero", "url": "https://huggingface.co/aktor-lab/Qwen4-35B-A3B-FITQ-4.00bpw", "license": "MIT / Apache-2.0"},
+    {"name": "ZReich/local-ai-lab", "handle": "ZReich", "url": "https://github.com/ZReich/local-ai-lab", "license": "Apache-2.0"}
+  ]
+}

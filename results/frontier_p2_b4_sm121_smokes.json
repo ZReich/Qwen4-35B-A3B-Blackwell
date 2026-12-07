@@ -1,0 +1,439 @@
+{
+  "milestone": "M-FP2-B4-SM121",
+  "phase": "Phase A (<10m Pinned-Seed Screening Smokes, 1x C1 FIRST)",
+  "timestamp_utc": "2026-12-06T17:16:00Z",
+  "target_arch": "sm_121",
+  "host": "spark-1 (<spark-host> via spark-2)",
+  "repo": "~/src/TensorFold-flashnext-frontier",
+  "base_sha": "2989cc40d3c30bd4f527e3ee8e569076b9d928e8",
+  "baseline_2989cc40d": {
+    "1x_c1_climb_bench_tok_s": 65.85,
+    "1x_c1_bench_streams_per_stream": {
+      "scope_ref": {"code": 55.00, "prose": 52.60},
+      "tb2_final_suite": {"code": 55.9, "prose": 53.7}
+    },
+    "c4_bench_streams_total": {
+      "scope_ref": 194.14,
+      "tb2_final_suite": {"code": 196.6, "prose": 189.8}
+    },
+    "prefill_tok_s": {
+      "scope_ref_pf16k": 4523,
+      "tb2_final_bench_streams": {"4k": 4426, "8k": 4523, "16k": 4463, "32k": 4436, "64k": 4284}
+    },
+    "agentic_copy_bench": {
+      "scope_ref": {"geo_all": 143.1, "geo_json": 164.1},
+      "tb2_final_suite": {"geo_all": 142.4, "geo_raw": 124.1, "geo_json": 163.3, "agg_tps": 145.1}
+    },
+    "needle_135k": {
+      "prompt_tokens": 135279,
+      "prefill_seconds": 34.002,
+      "prefill_tok_s": 3978.13,
+      "decode_tok_s": 37.99,
+      "found": true,
+      "secret": "gilded-prism-4557",
+      "log": "~/trackb_tools/logs_tb2/tb2_final_needle.json"
+    },
+    "exact": {
+      "unpadded": "6/6 PASS (569 accepted)",
+      "pad_3072": "6/6 PASS (525 accepted)"
+    },
+    "hard20": {
+      "math": "10/10 (100.0%)",
+      "code": "5/5 (100.0%)",
+      "hard20": "19/20 (95.0%)",
+      "misses": ["C6_lru_ttl_cache"]
+    }
+  },
+  "candidates": [
+    {
+      "id": "P1-A0",
+      "priority": "Priority #1 (GDN_FP4 Recovery)",
+      "description": "GDN in_proj BF16 + out_proj NVFP4 (cuda.nvfp4.Prompt.lean at m >= 512, out_sk = 1 in cuda_split_lane.zig)",
+      "branch": "p1-gdn-fp4-recovery",
+      "commit_sha": "b9a4376d0",
+      "env_override": "TF_FLASHNEXT_GDN_QUANT=out_fp4",
+      "1x_c1_climb_bench_tok_s": 62.50,
+      "climb_bench_decode": {
+        "C1": 62.50,
+        "C2": 96.56,
+        "C3": 123.57,
+        "S1": 61.89,
+        "S2": 67.00,
+        "DEC_GEO": 79.08,
+        "C1_SHA": "0233637aa539"
+      },
+      "bench_streams": {
+        "1x_c1_prose_per_stream": 60.4,
+        "1x_c1_code_per_stream": 58.8,
+        "c4_prose_total": 208.5,
+        "c4_prose_per_stream": 53.1,
+        "c4_code_total": 204.3,
+        "c4_code_per_stream": 52.1,
+        "pf_12896_tok_s": 4582
+      },
+      "climb_bench_prefill_tok_s": {
+        "16384": 4357.94,
+        "32768": 4523.36,
+        "65536": 4508.14,
+        "131072": 4261.24
+      },
+      "exact": {
+        "unpadded": "6/6 PASS (548 accepted)",
+        "pad_3072": "6/6 PASS (461 accepted)"
+      },
+      "hard20": {
+        "math": "10/10 (100.0%)",
+        "code": "5/5 (100.0%)",
+        "hard20": "14/20 (70.0%)",
+        "misses": [
+          "P09_subset_sum_mod (got=1616, want=1376)",
+          "P10_xor_cycle (got=28, want=26)",
+          "C2_expr_eval_pow_unary",
+          "C4_regex_star_dot_plus",
+          "C5_min_window_subseq",
+          "C6_lru_ttl_cache"
+        ]
+      },
+      "gates": {
+        "pr_check": "0 error(s)",
+        "test_environment_host": "PASS",
+        "cuda_kernels_touched": false,
+        "spills": "none (no .cu modified)"
+      },
+      "commands": [
+        "python3 tools/pr_check.py --base 871a4719fed12d47c45fe43ed95b95bf140eba14",
+        "/opt/zig/zig build test-environment-host",
+        "python3 exact.py && python3 exact.py --pad 3072",
+        "python3 climb_bench_sm120.py --url http://127.0.0.1:<port> --model Qwen4-35B-A3B-FP8",
+        "python3 bench_streams.py http://127.0.0.1:<port> --decode-only --streams 1,4 --reps 3",
+        "python3 bench_streams.py http://127.0.0.1:<port> --prefill-only --reps 1",
+        "python3 eval_hard20.py --url http://127.0.0.1:<port> --model Qwen4-35B-A3B-FP8"
+      ],
+      "log": "~/trackb_tools/logs_tb2/fp2_p1a0_smoke.log",
+      "verdict": "KILL",
+      "reason": "Slower 1x C1 (62.50 vs 65.85) and Hard-20 drops to 14/20; strictly dominated by P1-B0."
+    },
+    {
+      "id": "P1-B0",
+      "priority": "Priority #1 (GDN_FP4 Recovery)",
+      "description": "GDN in_proj MXFP8 (a,b BF16, qkvz MXFP8) + out_proj NVFP4 (cuda.nvfp4.Prompt.lean at m >= 512)",
+      "branch": "p1-gdn-fp4-recovery",
+      "commit_sha": "b9a4376d0",
+      "env_override": "TF_FLASHNEXT_GDN_QUANT=in_mxfp8_out_fp4",
+      "1x_c1_climb_bench_tok_s": 73.16,
+      "delta_1x_c1_vs_baseline_pct": 11.10,
+      "climb_bench_decode": {
+        "C1": 73.16,
+        "C2": 105.22,
+        "C3": 130.00,
+        "S1": 58.63,
+        "S2": 71.95,
+        "DEC_GEO": 84.16,
+        "C1_SHA": "c54bdbb0d5ee"
+      },
+      "bench_streams": {
+        "1x_c1_prose_per_stream": 64.5,
+        "1x_c1_code_per_stream": 65.5,
+        "c4_prose_total": 228.9,
+        "c4_prose_per_stream": 58.4,
+        "c4_code_total": 227.0,
+        "c4_code_per_stream": 57.9,
+        "prefill_tok_s": {
+          "3969": 4333,
+          "7892": 4430,
+          "15754": 4116,
+          "31425": 3958,
+          "62869": 4273,
+          "125709": 4023
+        }
+      },
+      "climb_bench_prefill_tok_s": {
+        "16384": 4489.89
+      },
+      "exact": {
+        "unpadded": "6/6 PASS (554 accepted)",
+        "pad_3072": "6/6 PASS (513 accepted)"
+      },
+      "hard20": {
+        "math": "10/10 (100.0%)",
+        "code": "5/5 (100.0%)",
+        "hard20": "17/20 (85.0%)",
+        "recovered_vs_p1a0": ["P05_binom_mod=1", "P09_subset_sum_mod=1376", "P10_xor_cycle=26", "C4_regex_star_dot_plus"],
+        "misses": [
+          "C2_expr_eval_pow_unary",
+          "C5_min_window_subseq",
+          "C6_lru_ttl_cache"
+        ]
+      },
+      "gates": {
+        "pr_check": "0 error(s)",
+        "test_environment_host": "PASS",
+        "cuda_kernels_touched": false,
+        "spills": "none (no .cu modified)"
+      },
+      "commands": [
+        "python3 tools/pr_check.py --base 871a4719fed12d47c45fe43ed95b95bf140eba14",
+        "/opt/zig/zig build test-environment-host",
+        "python3 exact.py && python3 exact.py --pad 3072",
+        "python3 climb_bench_sm120.py --url http://127.0.0.1:<port> --model Qwen4-35B-A3B-FP8 --prefill-sizes 16384",
+        "python3 bench_streams.py http://127.0.0.1:<port> --decode-only --streams 1,4 --reps 3",
+        "python3 bench_streams.py http://127.0.0.1:<port> --prefill-only --sizes 5000,10000,20000,40000,80000,160000 --reps 1",
+        "python3 eval_hard20.py --url http://127.0.0.1:<port> --model Qwen4-35B-A3B-FP8"
+      ],
+      "log": "~/trackb_tools/logs_tb2/fp2_p1b0_smoke.log",
+      "verdict": "HOLD_FOR_PARITY_RESCUE",
+      "reason": "Massive decode speedup (+11.1% climb 1x C1 to 73.16, +19.1..22.6% stream 1x C1, +17% C4), all math P01-P12 PASS, exact 6/6+6/6 PASS, but Hard-20 is 17/20 (<19/20 gate due to C2 & C5 under all-layer out_proj NVFP4). Hand off to climber for boundary out_proj MXFP8/BF16 + Wave 8 (W8-Z01/W8-NEON-08) parity rescue."
+    },
+    {
+      "id": "P1-C",
+      "priority": "Priority #1 (GDN_FP4 Recovery)",
+      "description": "Boundary-protected W5-NEON-08 (boundary GDN layers MXFP8, interior GDN layers NVFP4 + Prompt.lean)",
+      "branch": "p1-gdn-fp4-recovery",
+      "commit_sha": "b9a4376d0",
+      "env_override": "TF_FLASHNEXT_GDN_QUANT=boundary_mxfp8_fp4",
+      "1x_c1_climb_bench_tok_s": 68.81,
+      "climb_bench_decode": {
+        "C1": 68.81,
+        "C2": 102.64,
+        "C3": 129.85,
+        "S1": 65.26,
+        "S2": 87.15,
+        "DEC_GEO": 87.80,
+        "C1_SHA": "8b0e797c69c1"
+      },
+      "bench_streams": {
+        "1x_c1_prose_per_stream": 64.9,
+        "1x_c1_code_per_stream": 63.6,
+        "c4_prose_total": 228.9,
+        "c4_prose_per_stream": 58.4,
+        "c4_code_total": 216.2,
+        "c4_code_per_stream": 55.0
+      },
+      "climb_bench_prefill_tok_s": {
+        "16384": 4582.02
+      },
+      "exact": {
+        "unpadded": "6/6 PASS (522 accepted)",
+        "pad_3072": "6/6 PASS (542 accepted)"
+      },
+      "hard20": {
+        "math": "10/10 (100.0%)",
+        "code": "5/5 (100.0%)",
+        "hard20": "16/20 (80.0%)",
+        "misses": [
+          "P02_derangement_constrained (got=252, want=212)",
+          "C2_expr_eval_pow_unary",
+          "C4_regex_star_dot_plus",
+          "C6_lru_ttl_cache"
+        ]
+      },
+      "gates": {
+        "pr_check": "0 error(s)",
+        "test_environment_host": "PASS",
+        "cuda_kernels_touched": false,
+        "spills": "none (no .cu modified)"
+      },
+      "log": "~/trackb_tools/logs_tb2/fp2_p1c_smoke.log",
+      "verdict": "KILL",
+      "reason": "Interior in_proj NVFP4 regresses P02 (252!=212) and lowers Hard-20 to 16/20; strictly worse than P1-B0 (keep in_proj MXFP8 everywhere if rescuing out_proj)."
+    },
+    {
+      "id": "W6-Z01",
+      "priority": "Priority #2 (SLOT-TILT)",
+      "description": "448B per-slot DFlash2 logit tilt (bucket[248320] u8 + b[7][64] i8 calibrated offline on 192 prompts / 24,337 records) in cuda_dflash_select.zig:57 gated by TF_FLASHNEXT_SLOT_TILT",
+      "branch": "p2-z01-slot-tilt",
+      "commit_sha": "b123fbdc3",
+      "env_override": "TF_FLASHNEXT_SLOT_TILT=true (default)",
+      "calibration": {
+        "prompts": 192,
+        "aligned_records": 24337,
+        "val_top1_before_after": {"t1": [0.6530, 0.6647], "t5": [0.5166, 0.5387], "t6": [0.5132, 0.5329]}
+      },
+      "1x_c1_climb_bench_tok_s": 68.55,
+      "delta_1x_c1_vs_baseline_pct": 4.10,
+      "climb_bench_decode": {
+        "C1": 68.55,
+        "C2": 94.58,
+        "C3": 120.09,
+        "S1": 57.26,
+        "S2": 66.81,
+        "DEC_GEO": 78.49,
+        "C1_SHA": "efed6c0bdc46"
+      },
+      "bench_streams": {
+        "1x_c1_prose_per_stream": 54.6,
+        "1x_c1_code_per_stream": 56.0,
+        "c4_prose_total": 190.7,
+        "c4_prose_per_stream": 48.5,
+        "c4_code_total": 199.0,
+        "c4_code_per_stream": 50.7
+      },
+      "agentic_copy_bench": {
+        "geo_all": 139.9,
+        "geo_raw": 120.2,
+        "geo_json": 162.8,
+        "agg_tps": 141.7,
+        "total_ct": 2410,
+        "total_dt": 17.00
+      },
+      "exact": {
+        "unpadded": "6/6 PASS (570 accepted)",
+        "pad_3072": "6/6 PASS (524 accepted)"
+      },
+      "hard20": {
+        "math": "10/10 (100.0%)",
+        "code": "5/5 (100.0%)",
+        "hard20": "19/20 (95.0%)",
+        "misses": ["C6_lru_ttl_cache"]
+      },
+      "gates": {
+        "pr_check": "0 error(s)",
+        "test_environment_host": "PASS",
+        "cuda_kernels_touched": false,
+        "spills": "none (no .cu modified)"
+      },
+      "commands": [
+        "python3 tools/pr_check.py --base 871a4719fed12d47c45fe43ed95b95bf140eba14",
+        "/opt/zig/zig build test-environment-host",
+        "python3 exact.py && python3 exact.py --pad 3072",
+        "python3 climb_bench_sm120.py --url http://127.0.0.1:<port> --model Qwen4-35B-A3B-FP8 --only-decode",
+        "python3 bench_streams.py http://127.0.0.1:<port> --decode-only --streams 1,4 --reps 3",
+        "python3 agentic_copy_bench.py --url http://127.0.0.1:<port> --model Qwen4-35B-A3B-FP8 --label W6-Z01",
+        "python3 eval_hard20.py --url http://127.0.0.1:<port> --model Qwen4-35B-A3B-FP8"
+      ],
+      "log": "~/trackb_tools/logs_tb2/fp2_z01_smoke.log",
+      "verdict": "KEEP",
+      "reason": "Passes exact 6/6+6/6 (570 accepted), Hard-20 19/20, 0 spills, +4.1% climb 1x C1 (68.55 vs 65.85), +1.8..3.8% bench_streams 1x C1 vs SCOPE baseline. Ready for ABBA confirmation in Phase B climbing worker."
+    },
+    {
+      "id": "W7-NEON-08",
+      "priority": "Priority #2 (DFLASH-TEACHER-TIEBREAK)",
+      "description": "Draft-entropy-gated teacher tiebreak in cuda_lanes_verify.zig / cuda_mtp_draw.zig / cuda_draw_batch.zig gated by TF_FLASHNEXT_DFLASH_TIEBREAK (tested with W6-Z01 on both 2989cc40d FP8 and P1-B0)",
+      "branch": "p2-neon08-tiebreak (tested via p2-test-combo)",
+      "commit_sha": "f1de45d0c (combo ae1f13aa5)",
+      "env_override": "TF_FLASHNEXT_DFLASH_TIEBREAK=true",
+      "results_on_2989cc40d_fp8": {
+        "1x_c1_climb_bench_tok_s": 68.12,
+        "climb_bench_decode": {"C1": 68.12, "C2": 98.34, "C3": 120.84, "S1": 57.31, "S2": 66.91, "DEC_GEO": 79.14},
+        "bench_streams": {"1x_c1_prose": 61.5, "1x_c1_code": 56.5, "c4_prose": 213.4, "c4_code": 203.9},
+        "exact": "FAIL (conc != serial on #0,#5; nodraft != serial on #5; 200+ tiebreak flips)",
+        "hard20": "17/20 (85.0%) (misses C2_expr_eval_pow_unary, C4_regex_star_dot_plus, C6_lru_ttl_cache)",
+        "log": "~/trackb_tools/logs_tb2/fp2_neon08_fp8_smoke.log"
+      },
+      "results_on_p1_b0": {
+        "1x_c1_climb_bench_tok_s": 74.22,
+        "climb_bench_decode": {"C1": 74.22, "C2": 100.09, "C3": 127.05, "S1": 61.54, "S2": 74.21, "DEC_GEO": 84.51},
+        "bench_streams": {"1x_c1_prose": 61.2, "1x_c1_code": 61.9, "c4_prose": 211.7, "c4_code": 218.4},
+        "exact": "FAIL (conc == serial PASS, nodraft != serial on #1,#5; 200+ tiebreak flips)",
+        "hard20": "17/20 (85.0%) (C5 PASS at 1856 tok, C4 FAIL, C2 FAIL, C6 FAIL)",
+        "log": "~/trackb_tools/logs_tb2/fp2_neon08_p1b0_smoke.log"
+      },
+      "verdict": "KILL",
+      "reason": "Breaks greedy invariance (nodraft != serial on both FP8 and P1-B0, conc != serial on FP8), degrades FP8 Hard-20 from 19/20 to 17/20, and fails to rescue P1-B0 to >=19/20."
+    },
+    {
+      "id": "W5-PARAREAL-GDN",
+      "priority": "Priority #4 (Stage-1 Real-Weight Contraction Check)",
+      "description": "Stage-1 empirical alpha_t decay and k=1..2 Parareal contraction test across 30 Qwen4 GDN layers on real checkpoint weights",
+      "branch": "none (offline python script inside nvcr.io/nvidia/pytorch:26.07-py3)",
+      "commit_sha": "2989cc40d3c30bd4f527e3ee8e569076b9d928e8",
+      "stage1_metrics": {
+        "model": "/models/Qwen4-35B-A3B-FP8",
+        "gdn_layers_tested": 30,
+        "chunk_params": {"P": 8, "L": 384},
+        "p90_alpha_L00_to_L38": ">= 0.9991 (max=1.0000)",
+        "slow_decay_heads_prod384_gt_0.5_pct": "18.4% - 19.9% (up to 0.9998)",
+        "parareal_rel_err_k1_to_k2": {
+          "L00_mean_step": {"Y_rel_err": [0.536, 0.957], "S_final_rel_err": [3.40, 8.75]},
+          "L14_mean_step": {"S_final_rel_err": [3.60, 10.64]},
+          "L38_mean_step": {"Y_rel_err": [0.600, 1.126], "S_final_rel_err": [3.57, 8.77]},
+          "L00_product_decay": {"S_final_rel_err": [2.07, 4.50]},
+          "L38_product_decay": {"S_final_rel_err": [2.81, 6.58]}
+        }
+      },
+      "verdict": "KILL_STAGE_1",
+      "reason": "18.4-19.9% of real Qwen4 GDN heads have slow decay (prod_384 > 0.5 up to 0.9998), causing k=1..2 Parareal to diverge (S_final_rel_err 2.07->10.64 >> 1e-4 kill gate)."
+    },
+    {
+      "id": "W7-P01",
+      "priority": "Priority #4 (WIDTH-HORIZON)",
+      "description": "Dynamic prefill MoE top-k pruning (tf_route_topk_horizon in route_rows.cu, tau=0.90, min_k=4, skip_tail=4096) gated by TF_FLASHNEXT_WIDTH_HORIZON",
+      "branch": "p4-w7p01-width-horizon",
+      "commit_sha": "2bafea74b",
+      "env_override": "TF_FLASHNEXT_WIDTH_HORIZON=true",
+      "1x_c1_climb_bench_tok_s": 65.17,
+      "climb_bench_decode": {
+        "C1": 65.17,
+        "C2": 94.71,
+        "C3": 119.76,
+        "S1": 54.19,
+        "S2": 65.64,
+        "DEC_GEO": 76.55,
+        "C1_SHA": "efed6c0bdc46"
+      },
+      "climb_bench_prefill_tok_s": {
+        "16384": 4528.81,
+        "32768": 4524.61,
+        "65536": 4390.66,
+        "131072": 4151.67
+      },
+      "needle_135k": {
+        "prompt_tokens": 135279,
+        "prefill_seconds": 34.49,
+        "prefill_tok_s": 3921.56,
+        "decode_tok_s": 36.46,
+        "found": true,
+        "secret": "gilded-prism-4557"
+      },
+      "exact": {
+        "unpadded": "6/6 PASS (569 accepted)",
+        "pad_3072": "6/6 PASS (525 accepted)"
+      },
+      "hard20": {
+        "math": "10/10 (100.0%)",
+        "code": "5/5 (100.0%)",
+        "hard20": "19/20 (95.0%)",
+        "misses": ["C6_lru_ttl_cache"]
+      },
+      "gates": {
+        "pr_check": "0 error(s), 4 warning(s)",
+        "test_environment_host": "PASS",
+        "cuda_kernels_touched": true,
+        "route_rows_fatbin_targets": ["sm_80", "sm_86", "sm_89", "sm_110", "sm_120", "sm_121"],
+        "spills": "0/0/0 B (STACK:0 LOCAL:0 across all 6 targets in route_rows.fatbin; tf_route_topk_horizon REG:34-40 SHARED:208-1232)"
+      },
+      "commands": [
+        "python3 tools/pr_check.py --base 871a4719fed12d47c45fe43ed95b95bf140eba14",
+        "/opt/zig/zig build test-environment-host",
+        "/opt/zig/zig build -Dnvcc=/usr/local/cuda/bin/nvcc -Doptimize=ReleaseFast -Dsm=80,86,89,110,120,121 -Dnative-fp-decode=true fatbins",
+        "cuobjdump --dump-resource-usage zig-out/fatbin/route_rows.fatbin",
+        "python3 climb_bench_sm120.py --url http://127.0.0.1:<port> --model Qwen4-35B-A3B-FP8",
+        "python3 exact.py && python3 exact.py --pad 3072",
+        "python3 eval_hard20.py --url http://127.0.0.1:<port> --model Qwen4-35B-A3B-FP8",
+        "python3 needle_bench.py --url http://127.0.0.1:<port> --model Qwen4-35B-A3B-FP8 --sizes 135000"
+      ],
+      "log": "~/trackb_tools/logs_tb2/fp2_w7p01_smoke.log",
+      "verdict": "KILL",
+      "reason": "Passes exact 6/6+6/6, Hard-20 19/20, 135k Needle PASS, and 0-spill fatbins, but shows no prefill speedup on sm_121 (135k Needle 3921.56 vs 3978.13 tok/s baseline, -1.4%; 128k prefill 4151.67 tok/s)."
+    }
+  ],
+  "server_hygiene": {
+    "spark_1_df_h_root_initial_after_prune": "458G used / 411G avail (53%)",
+    "spark_1_df_h_root_final": "465G used / 405G avail (54%)",
+    "spark_1_protected_containers_up": ["spark-voice", "rove-maria", "gh-runner-spark-1", "gh-runner-spark-1b", "dspark-nfs"],
+    "spark_2_df_h_root": "282G used / 588G avail (33%)",
+    "spark_2_protected_containers_up": ["inkling2-small-exl3-255bpw-g28-pin", "rove-maria", "gh-runner-spark-2b", "gh-runner-spark-2", "spark-grafana", "spark-prometheus"],
+    "scratch_tags_pruned": [
+      "tensorfold-qwen4:trackb-tb1-sm121",
+      "tensorfold-qwen4:fp2-p1-sm121",
+      "tensorfold-qwen4:fp2-cal-sm121",
+      "tensorfold-qwen4:fp2-p2-sm121",
+      "tensorfold-qwen4:fp2-w7p01-sm121"
+    ]
+  },
+  "recommendations_for_phase_b_climber": [
+    "KEEP & ABBA-confirm W6-Z01 SLOT-TILT (branch p2-z01-slot-tilt @ b123fbdc3): +4.1% climb 1x C1 (68.55 vs 65.85), exact 6/6+6/6 (570 accepted), Hard-20 19/20, 0 spills.",
+    "RESCUE P1-B0 (branch p1-gdn-fp4-recovery @ b9a4376d0, +11.1% climb 1x C1 to 73.16, +19-23% bench_streams 1x C1, +17% C4): keep in_proj MXFP8 everywhere and rescue C2/C5 Hard-20 (currently 17/20) via boundary/selective out_proj MXFP8/BF16 + Wave 8 W8-Z01/W8-NEON-08.",
+    "DO NOT promote W7-NEON-08, W5-PARAREAL-GDN, or W7-P01 (killed with clean empirical evidence)."
+  ]
+}

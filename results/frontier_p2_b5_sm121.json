@@ -1,0 +1,616 @@
+{
+  "milestone": "M-FP2-B5-SM121",
+  "timestamp_utc": "2026-12-06T22:20:00Z",
+  "target_arch": "sm_121",
+  "model": "Qwen4-35B-A3B-FP8",
+  "drafter": "Qwen4-35B-A3B-Dflash2",
+  "control": {
+    "image": "tensorfold-qwen4:fp2-b4-sm121",
+    "image_id": "7cba726bcac3",
+    "commit_sha": "dc566502426da509977ad5ec79b24016a937f8f0",
+    "label": "Batch 4 sm_121 baseline (W6-Z01 SLOT-TILT)"
+  },
+  "promoted_candidate": {
+    "id": "B5-SM121",
+    "name": "DFLASH2_FP8=1 + PARITY=1 (SharedKey+RollbackKey) + uint4/512-th head_rerank + W10-D02 DRAFTER_BIAS=1 (noteVerify/restart fix)",
+    "image": "tensorfold-qwen4:fp2-b5-sm121",
+    "image_sha256": "sha256:9019e5195d3d6a01067df6354ff72f660017d22604d99a5fb0615dc2c36997d3",
+    "branch": "p5-fp2-b5-final",
+    "commit_sha": "510e67aece4ab18f1e749eb1fc87ab857e0e1d5b",
+    "intermediate_commit_sha": "2838b88294bd7ca9bd58d2164f70b1981f8c52d4",
+    "base_sha": "dc566502426da509977ad5ec79b24016a937f8f0",
+    "patch_dir": "patches/frontier_p2_sm121_b5/",
+    "patches": [
+      "patches/frontier_p2_sm121_b5/0001-flashnext-fp2-b5-p1-port-DFLASH2_FP8-1-PARITY-1-uint.patch",
+      "patches/frontier_p2_sm121_b5/0002-flashnext-fp2-b5-preserve-DFlash2-slot-bias-across-n.patch"
+    ],
+    "author": "Zach Reichert <ZReich@users.noreply.github.com>",
+    "diff_stat": "13 files changed, +365/-59 (1 .cuh file modified: flashnext_head_rerank.cuh)"
+  },
+  "phase1_w10_d02_ab_proof": {
+    "image": "tensorfold-qwen4:fp2-b5-p1fix-sm121",
+    "commit_sha": "510e67aece4ab18f1e749eb1fc87ab857e0e1d5b",
+    "draft_round_diff": {
+      "rounds_compared": 152,
+      "total_diffs": 129,
+      "draft_diffs": 106,
+      "first_diff_round": 11
+    },
+    "bias0": {
+      "1x_c1": 68.99,
+      "C2": 97.38,
+      "C3": 121.34,
+      "S1": 60.43,
+      "S2": 67.9,
+      "DEC_GEO": 80.33,
+      "C1_SHA": "efed6c0bdc46"
+    },
+    "bias1": {
+      "1x_c1": 69.05,
+      "C2": 100.51,
+      "C3": 124.27,
+      "S1": 58.22,
+      "S2": 66.87,
+      "DEC_GEO": 80.39,
+      "C1_SHA": "efed6c0bdc46",
+      "exact_unpadded": "6/6 PASS (572 accepted)",
+      "exact_pad3072": "6/6 PASS (523 accepted)",
+      "hard20": "19/20 (Math 10/10, Code 5/5; only baseline C6_lru_ttl_cache fails)"
+    },
+    "verdict": "KEEP"
+  },
+  "primary_result_1x_c1_first": {
+    "1x_c1_climb_bench_tok_s": {
+      "A1": 67.5,
+      "A2": 68.46,
+      "control_geomean": 67.98,
+      "B1": 68.49,
+      "B2": 68.18,
+      "candidate_geomean": 68.33,
+      "delta_pct": 0.52
+    },
+    "1x_c1_bench_streams_prose_per_stream": {
+      "A1": 52.0,
+      "A2": 54.7,
+      "control_geomean": 53.33,
+      "B1": 54.0,
+      "B2": 55.1,
+      "candidate_geomean": 54.55,
+      "delta_pct": 2.28
+    },
+    "1x_c1_bench_streams_code_per_stream": {
+      "A1": 53.1,
+      "A2": 56.0,
+      "control_geomean": 54.53,
+      "B1": 53.6,
+      "B2": 54.7,
+      "candidate_geomean": 54.15,
+      "delta_pct": -0.7
+    },
+    "climb_bench_S1_tok_s": {
+      "A1": 56.34,
+      "A2": 57.38,
+      "control_geomean": 56.86,
+      "B1": 57.84,
+      "B2": 57.56,
+      "candidate_geomean": 57.7,
+      "delta_pct": 1.48
+    },
+    "cold_16k_decode_tok_s": {
+      "A1": 48.85,
+      "A2": 53.41,
+      "control_geomean": 51.08,
+      "B1": 45.55,
+      "B2": 45.13,
+      "candidate_geomean": 45.34,
+      "delta_pct": -11.24
+    },
+    "climb_bench_S2_tok_s": {
+      "A1": 65.82,
+      "A2": 67.05,
+      "control_geomean": 66.43,
+      "B1": 66.54,
+      "B2": 66.19,
+      "candidate_geomean": 66.36,
+      "delta_pct": -0.1
+    },
+    "climb_bench_C2_tok_s": {
+      "A1": 93.21,
+      "A2": 94.77,
+      "control_geomean": 93.99,
+      "B1": 99.62,
+      "B2": 98.74,
+      "candidate_geomean": 99.18,
+      "delta_pct": 5.52
+    },
+    "climb_bench_C3_tok_s": {
+      "A1": 118.82,
+      "A2": 118.49,
+      "control_geomean": 118.65,
+      "B1": 123.61,
+      "B2": 123.64,
+      "candidate_geomean": 123.62,
+      "delta_pct": 4.19
+    },
+    "climb_bench_DEC_GEO_tok_s": {
+      "A1": 77.37,
+      "A2": 78.38,
+      "control_geomean": 77.87,
+      "B1": 79.85,
+      "B2": 79.48,
+      "candidate_geomean": 79.66,
+      "delta_pct": 2.3
+    },
+    "bench_streams_2x_prose_total": {
+      "A1": 100.5,
+      "A2": 105.9,
+      "control_geomean": 103.16,
+      "B1": 106.0,
+      "B2": 106.8,
+      "candidate_geomean": 106.4,
+      "delta_pct": 3.14
+    },
+    "bench_streams_2x_code_total": {
+      "A1": 101.4,
+      "A2": 107.0,
+      "control_geomean": 104.16,
+      "B1": 102.8,
+      "B2": 104.6,
+      "candidate_geomean": 103.7,
+      "delta_pct": -0.45
+    },
+    "bench_streams_4x_prose_total": {
+      "A1": 181.0,
+      "A2": 188.6,
+      "control_geomean": 184.76,
+      "B1": 193.4,
+      "B2": 194.8,
+      "candidate_geomean": 194.1,
+      "delta_pct": 5.05
+    },
+    "bench_streams_4x_code_total": {
+      "A1": 189.0,
+      "A2": 198.9,
+      "control_geomean": 193.89,
+      "B1": 194.7,
+      "B2": 197.2,
+      "candidate_geomean": 195.95,
+      "delta_pct": 1.06
+    },
+    "climb_bench_pf16k_tok_s": {
+      "A1": 4502.12,
+      "A2": 4518.04,
+      "control_geomean": 4510.07,
+      "B1": 4524.18,
+      "B2": 4493.63,
+      "candidate_geomean": 4508.88,
+      "delta_pct": -0.03
+    },
+    "climb_bench_pf32k_tok_s": {
+      "A1": 4477.05,
+      "A2": 4514.85,
+      "control_geomean": 4495.91,
+      "B1": 4389.18,
+      "B2": 4488.04,
+      "candidate_geomean": 4438.33,
+      "delta_pct": -1.28
+    },
+    "climb_bench_pf64k_tok_s": {
+      "A1": 4367.87,
+      "A2": 4452.18,
+      "control_geomean": 4409.82,
+      "B1": 4306.41,
+      "B2": 4394.2,
+      "candidate_geomean": 4350.08,
+      "delta_pct": -1.35
+    },
+    "climb_bench_pf131k_tok_s": {
+      "A1": 3953.18,
+      "A2": 4072.55,
+      "control_geomean": 4012.42,
+      "B1": 4047.23,
+      "B2": 4145.86,
+      "candidate_geomean": 4096.25,
+      "delta_pct": 2.09
+    },
+    "agentic_geo_all": {
+      "A1": 135.6,
+      "A2": 142.7,
+      "control_geomean": 139.1,
+      "B1": 137.1,
+      "B2": 141.4,
+      "candidate_geomean": 139.23,
+      "delta_pct": 0.09
+    },
+    "agentic_geo_raw": {
+      "A1": 118.0,
+      "A2": 124.5,
+      "control_geomean": 121.21,
+      "B1": 119.8,
+      "B2": 123.1,
+      "candidate_geomean": 121.44,
+      "delta_pct": 0.19
+    },
+    "agentic_geo_json": {
+      "A1": 155.8,
+      "A2": 163.5,
+      "control_geomean": 159.6,
+      "B1": 156.9,
+      "B2": 162.3,
+      "candidate_geomean": 159.58,
+      "delta_pct": -0.02
+    },
+    "agentic_agg_tps": {
+      "A1": 138.0,
+      "A2": 145.1,
+      "control_geomean": 141.51,
+      "B1": 139.8,
+      "B2": 144.1,
+      "candidate_geomean": 141.93,
+      "delta_pct": 0.3
+    }
+  },
+  "abba_protocol": {
+    "leg_order": [
+      "A1 (spark-2 control)",
+      "B1 (spark-1 candidate)",
+      "B2 (spark-2 candidate)",
+      "A2 (spark-1 control)"
+    ],
+    "warmup": "pinned-seed warmup excluded",
+    "decode_reps": 3,
+    "prefill_reps": 3,
+    "legs": {
+      "A1": {
+        "host": "spark-2",
+        "role": "control",
+        "image": "tensorfold-qwen4:fp2-b4-sm121",
+        "image_id": "7cba726bcac3",
+        "commit_sha": "dc566502426da509977ad5ec79b24016a937f8f0",
+        "1x_c1_climb_bench_tok_s": 67.5,
+        "climb_bench_decode": {
+          "C1": 67.5,
+          "C2": 93.21,
+          "C3": 118.82,
+          "S1": 56.34,
+          "S2": 65.82,
+          "DEC_GEO": 77.37,
+          "C1_SHA": "efed6c0bdc46"
+        },
+        "climb_bench_prefill_tok_s": {
+          "16384": 4502.12,
+          "32768": 4477.05,
+          "65536": 4367.87,
+          "131072": 3953.18
+        },
+        "bench_streams_decode": {
+          "1x_c1_prose_per_stream": 52.0,
+          "1x_c1_prose_total": 51.7,
+          "1x_c1_code_per_stream": 53.1,
+          "1x_c1_code_total": 52.8,
+          "2x_prose_total": 100.5,
+          "2x_prose_per_stream": 50.7,
+          "2x_code_total": 101.4,
+          "2x_code_per_stream": 51.2,
+          "4x_prose_total": 181.0,
+          "4x_prose_per_stream": 46.1,
+          "4x_code_total": 189.0,
+          "4x_code_per_stream": 48.2
+        },
+        "bench_streams_prefill_tok_s": {
+          "4k": 3986,
+          "8k": 4144,
+          "16k": 4229,
+          "32k": 4200,
+          "64k": 4157,
+          "128k": 3984
+        },
+        "cold_16k_decode": {
+          "decode_tps": 48.85,
+          "prefill_s": 3.601,
+          "prompt_tokens": 15355,
+          "completion_tokens": 151
+        },
+        "agentic_copy_bench": {
+          "geo_all": 135.6,
+          "geo_raw": 118.0,
+          "geo_json": 155.8,
+          "agg_tps": 138.0
+        }
+      },
+      "B1": {
+        "host": "spark-1",
+        "role": "candidate",
+        "image": "tensorfold-qwen4:fp2-b5-sm121",
+        "image_id": "9019e5195d3d",
+        "commit_sha": "510e67aece4ab18f1e749eb1fc87ab857e0e1d5b",
+        "1x_c1_climb_bench_tok_s": 68.49,
+        "climb_bench_decode": {
+          "C1": 68.49,
+          "C2": 99.62,
+          "C3": 123.61,
+          "S1": 57.84,
+          "S2": 66.54,
+          "DEC_GEO": 79.85,
+          "C1_SHA": "efed6c0bdc46"
+        },
+        "climb_bench_prefill_tok_s": {
+          "16384": 4524.18,
+          "32768": 4389.18,
+          "65536": 4306.41,
+          "131072": 4047.23
+        },
+        "bench_streams_decode": {
+          "1x_c1_prose_per_stream": 54.0,
+          "1x_c1_prose_total": 53.7,
+          "1x_c1_code_per_stream": 53.6,
+          "1x_c1_code_total": 53.3,
+          "2x_prose_total": 106.0,
+          "2x_prose_per_stream": 53.6,
+          "2x_code_total": 102.8,
+          "2x_code_per_stream": 51.9,
+          "4x_prose_total": 193.4,
+          "4x_prose_per_stream": 49.3,
+          "4x_code_total": 194.7,
+          "4x_code_per_stream": 49.6
+        },
+        "bench_streams_prefill_tok_s": {
+          "4k": 4027,
+          "8k": 4117,
+          "16k": 4175,
+          "32k": 4178,
+          "64k": 4136,
+          "128k": 3956
+        },
+        "cold_16k_decode": {
+          "decode_tps": 45.55,
+          "prefill_s": 3.641,
+          "prompt_tokens": 15355,
+          "completion_tokens": 128
+        },
+        "agentic_copy_bench": {
+          "geo_all": 137.1,
+          "geo_raw": 119.8,
+          "geo_json": 156.9,
+          "agg_tps": 139.8
+        },
+        "exact": {
+          "unpadded": "6/6 PASS (572 accepted)",
+          "pad_3072": "6/6 PASS (523 accepted)"
+        },
+        "hard20": {
+          "math": "10/10 (100.0%)",
+          "code": "5/5 (100.0%)",
+          "hard20": "19/20 (95.0%)",
+          "misses": [
+            "C6_lru_ttl_cache"
+          ]
+        },
+        "needle_bench": {
+          "135k": {
+            "prompt_tokens": 135279,
+            "prefill_s": 35.53,
+            "prefill_tok_s": 3807.03,
+            "decode_tok_s": 34.91,
+            "found": true,
+            "secret": "gilded-prism-4557"
+          },
+          "262k": {
+            "prompt_tokens": 262556,
+            "prefill_s": 75.84,
+            "prefill_tok_s": 3461.69,
+            "decode_tok_s": 25.73,
+            "found": true,
+            "secret": "gilded-prism-4557"
+          }
+        }
+      },
+      "B2": {
+        "host": "spark-2",
+        "role": "candidate",
+        "image": "tensorfold-qwen4:fp2-b5-sm121",
+        "image_id": "9019e5195d3d",
+        "commit_sha": "510e67aece4ab18f1e749eb1fc87ab857e0e1d5b",
+        "1x_c1_climb_bench_tok_s": 68.18,
+        "climb_bench_decode": {
+          "C1": 68.18,
+          "C2": 98.74,
+          "C3": 123.64,
+          "S1": 57.56,
+          "S2": 66.19,
+          "DEC_GEO": 79.48,
+          "C1_SHA": "efed6c0bdc46"
+        },
+        "climb_bench_prefill_tok_s": {
+          "16384": 4493.63,
+          "32768": 4488.04,
+          "65536": 4394.2,
+          "131072": 4145.86
+        },
+        "bench_streams_decode": {
+          "1x_c1_prose_per_stream": 55.1,
+          "1x_c1_prose_total": 54.8,
+          "1x_c1_code_per_stream": 54.7,
+          "1x_c1_code_total": 54.4,
+          "2x_prose_total": 106.8,
+          "2x_prose_per_stream": 54.0,
+          "2x_code_total": 104.6,
+          "2x_code_per_stream": 52.8,
+          "4x_prose_total": 194.8,
+          "4x_prose_per_stream": 49.6,
+          "4x_code_total": 197.2,
+          "4x_code_per_stream": 50.3
+        },
+        "bench_streams_prefill_tok_s": {
+          "4k": 4112,
+          "8k": 4299,
+          "16k": 4376,
+          "32k": 4375,
+          "64k": 4328,
+          "128k": 4154
+        },
+        "cold_16k_decode": {
+          "decode_tps": 45.13,
+          "prefill_s": 3.449,
+          "prompt_tokens": 15355,
+          "completion_tokens": 146
+        },
+        "agentic_copy_bench": {
+          "geo_all": 141.4,
+          "geo_raw": 123.1,
+          "geo_json": 162.3,
+          "agg_tps": 144.1
+        },
+        "exact": {
+          "unpadded": "6/6 PASS (572 accepted)",
+          "pad_3072": "6/6 PASS (523 accepted)"
+        },
+        "hard20": {
+          "math": "10/10 (100.0%)",
+          "code": "5/5 (100.0%)",
+          "hard20": "19/20 (95.0%)",
+          "misses": [
+            "C6_lru_ttl_cache"
+          ]
+        }
+      },
+      "A2": {
+        "host": "spark-1",
+        "role": "control",
+        "image": "tensorfold-qwen4:fp2-b4-sm121",
+        "image_id": "7cba726bcac3",
+        "commit_sha": "dc566502426da509977ad5ec79b24016a937f8f0",
+        "1x_c1_climb_bench_tok_s": 68.46,
+        "climb_bench_decode": {
+          "C1": 68.46,
+          "C2": 94.77,
+          "C3": 118.49,
+          "S1": 57.38,
+          "S2": 67.05,
+          "DEC_GEO": 78.38,
+          "C1_SHA": "efed6c0bdc46"
+        },
+        "climb_bench_prefill_tok_s": {
+          "16384": 4518.04,
+          "32768": 4514.85,
+          "65536": 4452.18,
+          "131072": 4072.55
+        },
+        "bench_streams_decode": {
+          "1x_c1_prose_per_stream": 54.7,
+          "1x_c1_prose_total": 54.4,
+          "1x_c1_code_per_stream": 56.0,
+          "1x_c1_code_total": 55.7,
+          "2x_prose_total": 105.9,
+          "2x_prose_per_stream": 53.5,
+          "2x_code_total": 107.0,
+          "2x_code_per_stream": 54.1,
+          "4x_prose_total": 188.6,
+          "4x_prose_per_stream": 48.0,
+          "4x_code_total": 198.9,
+          "4x_code_per_stream": 50.7
+        },
+        "bench_streams_prefill_tok_s": {
+          "4k": 4208,
+          "8k": 4375,
+          "16k": 4481,
+          "32k": 4472,
+          "64k": 4397,
+          "128k": 4213
+        },
+        "cold_16k_decode": {
+          "decode_tps": 53.41,
+          "prefill_s": 3.399,
+          "prompt_tokens": 15355,
+          "completion_tokens": 138
+        },
+        "agentic_copy_bench": {
+          "geo_all": 142.7,
+          "geo_raw": 124.5,
+          "geo_json": 163.5,
+          "agg_tps": 145.1
+        }
+      }
+    }
+  },
+  "quality_and_safety_gates": {
+    "pr_check": "python3 tools/pr_check.py --base dc5665024 -> 0 error(s), 3 warning(s) (13 changed files, lean 168 vs 168, 0 new)",
+    "lean_check": "python3 tools/zig/lean_check.py -> 9796 files, 168 problems (0 new vs base)",
+    "zig_host_tests": "test-environment-host, test-flashnext-dflash-host, test-flashnext-window-host, test-flashnext-rank-graphs-host -> ALL PASS",
+    "local_pytest_and_e2e_mock": "python -m pytest tests/ -> 127 passed, 1 skipped; python tests/e2e_runner.py --mock-server -> all_passed=true",
+    "spills_7_sm": "fn_head_rerank_top64: 0 bytes stack frame, 0 bytes spill stores, 0 bytes spill loads across sm_80, sm_86, sm_89, sm_90, sm_100a, sm_120a, sm_121a",
+    "memcheck": {
+      "command": "compute-sanitizer --tool memcheck --target-processes all --error-exitcode 1 tensorfold-native serve ... (S=1 max_tokens=64 + C=4 concurrent max_tokens=32)",
+      "result": "ERROR SUMMARY: 0 errors, exit 0"
+    },
+    "exact_parity": {
+      "B1": {
+        "unpadded": "6/6 PASS (572 accepted)",
+        "pad_3072": "6/6 PASS (523 accepted)"
+      },
+      "B2": {
+        "unpadded": "6/6 PASS (572 accepted)",
+        "pad_3072": "6/6 PASS (523 accepted)"
+      },
+      "C1_SHA_all_4_legs": "efed6c0bdc46 (0 flips vs control)"
+    },
+    "hard20": {
+      "B1": "19/20 (95.0%) (Math 10/10, Code 5/5; only baseline C6_lru_ttl_cache fails)",
+      "B2": "19/20 (95.0%) (Math 10/10, Code 5/5; only baseline C6_lru_ttl_cache fails)"
+    },
+    "needles_B1": {
+      "135k": "PASS (pt=135279, prefill=35.53s / 3807.03 tok/s, decode=34.91 tok/s, secret=gilded-prism-4557)",
+      "262k": "PASS (pt=262556, prefill=75.84s / 3461.69 tok/s, decode=25.73 tok/s, secret=gilded-prism-4557)"
+    }
+  },
+  "killed_and_deferred_candidates": [
+    {
+      "id": "W12-NEON-07 (Speed-Fixed P1-B0 Rescue)",
+      "phase": "Phase 2 (<10m screen)",
+      "1x_c1": 80.75,
+      "dec_geo": 86.88,
+      "exact": "6/6 PASS (536) + --pad 3072: 6/6 PASS (529)",
+      "hard20": "16/20 (80.0%) (misses P02, C2, C4, C6)",
+      "spills_7_sm": "0/0/0 B stack/spills on fn_out_comp_b & fn_out_comp_a_col64 across sm_80..sm_121a",
+      "verdict": "KILL",
+      "reason": "Vectorized uint4 row-looped out_comp kernels jumped 1x C1 to 80.75 (+16.94% over 69.05), but Hard-20 = 16/20 missed >= 19/20 promotion gate within <10m budget (scratch branch and image removed)."
+    },
+    {
+      "id": "W12-NEON-10 Stage A (V_hot NVFP4 DFlash2 lm_head, 4096 & 8192)",
+      "phase": "Pre-Gate B (offline tau sim)",
+      "1x_c1": null,
+      "verdict": "KILL",
+      "reason": "Projected Delta_net = +1.17%..+2.60% (< +3.0% hard gate) across 3,970 rounds (25,048 tokens) at 4096 and 8192; 0 GPU time spent."
+    },
+    {
+      "id": "Opus W12-P02 TF_CUDA_SCHED=blocking",
+      "phase": "Pre-Gate C",
+      "1x_c1": 65.19,
+      "verdict": "KILL",
+      "reason": "Regressed 1x C1 by -5.40% (68.91 -> 65.19) despite +2.76% PF16k (4,562.75)."
+    },
+    {
+      "id": "Opus W12-P02 TF_CUDA_SCHED=yield",
+      "phase": "Pre-Gate C",
+      "1x_c1": 68.59,
+      "verdict": "NOTE / DEFER",
+      "reason": "Existing native prefill flag lifted PF16k +3.20% (4,581.88) while dipping 1x C1 -0.46% (68.59 vs 68.91); kept default auto to protect 1x C1."
+    },
+    {
+      "id": "W11-NEON-12 LPT, W10-NEON-12 wavefront, W9-NEON-11, W8A8 fp8_experts, W8 GITTINS_BUCKET=1..3",
+      "phase": "Cross-platform kill list",
+      "verdict": "KILL",
+      "reason": "Empirically falsified on sm_120; 0 Spark GPU time spent."
+    }
+  ],
+  "server_hygiene": {
+    "spark_1_df_h_root": "466G used / 404G avail (54%)",
+    "spark_2_df_h_root": "285G used / 585G avail (33%)",
+    "retained_images_both_sparks": [
+      "tensorfold-qwen4:fp2-b5-sm121",
+      "tensorfold-qwen4:fp2-b4-sm121",
+      "tensorfold-qwen4:trackb-base-sm121",
+      "tensorfold-qwen4:trackb-tb2-sm121"
+    ]
+  }
+}

@@ -3,6 +3,8 @@ From: Zach Reichert <ZReich@users.noreply.github.com>
 Date: Sat, 5 Dec 2026 10:39:48 +0000
 Subject: [PATCH 3/3] cuda: port TF_KPROF event profiler (Patch 0088)
 
+Based-on: ashhart/TensorFold (20cf98c026e8b692bb06ce5c2c873e5f524b5df3)
+Credit: Qwen/Qwen4-35B-A3B-FP8 (@Alibaba_Qwen)
 ---
  docs/environment-names.md        |  2 +
  zig/src/cuda/launch.zig          | 83 ++++++++++++++++++++++++++++++++

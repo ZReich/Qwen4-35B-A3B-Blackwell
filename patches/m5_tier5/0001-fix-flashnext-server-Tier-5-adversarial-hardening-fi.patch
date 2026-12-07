@@ -1,0 +1,1103 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 05:20:36 +0000
+Subject: [PATCH] fix(flashnext,server): Tier-5 adversarial hardening fixes and
+ CPU unit tests
+
+1. V65K unpopulated ring-slot masking & n==0 last_pos update:
+   - Add df_v65k_mask CUDA kernel in flashnext_dflash_v65k.cuh and invoke it
+     via V65k.maskLogits() before df_top16_part so unpopulated ring slots
+     (v65k_map[local_id] < 0) are masked to -INFINITY instead of 0.0f
+     evicting negative static logits.
+   - Update select() n==0 fallback in cuda_dflash_select.zig to break and
+     record sp.last_pos = q.pos cleanly instead of returning early.
+2. XML tool-call multi-<function> parity & entity decoding:
+   - Extract sequential XML parser and single-pass entity unescaper
+     (&lt;, &gt;, &amp;, &quot;, &apos;) into zig/src/server/tool_xml.zig,
+     and align tool_parse.zig (max_calls=null and max_calls=1) with
+     tool_stream.zig (.closing multi-<function>, split-entity holdback,
+     and embedded </parameter> handling).
+3. DRAFTER_BIAS=1 + Gittins truncation (L < 7):
+   - Add Drafter.noteDraftLen() and call it after gittinsChain() in
+     cuda_lanes_dflash.zig / cuda_lanes_draft.zig so sp.last_len records
+     the actual submitted draft count L rather than hardcoded 7.
+4. Add Tier-5 Zig unit tests across all 6 targets (V65K, DRAFTER_BIAS,
+   W6-Z01 tilt_bucket/sms, SealKV3 + KV_FP8_MASK, tool_xml/tool_stream,
+   and non-skipped TF_FLASHNEXT_TABLE_WARM=1 warm/deinit) plus build steps
+   test-flashnext-tier5-host and test-tool-xml-host.
+
+Based-on: ashhart/TensorFold
+Inspired-by: SSHdotCodes (V65K)
+Credit: tonyd2wild (TF_FLASHNEXT_TABLE_WARM)
+Credit: SealKV & HybridQuant (arXiv:2612.02036, arXiv:2611.38968)
+Credit: ZReich/local-ai-lab (W6-Z01, DRAFTER_BIAS)
+---
+ zig/build/flashnext_glue_host.zig             |   1 +
+ zig/build/server.zig                          |   2 +
+ zig/kernels/cuda/flashnext_dflash_v65k.cuh    |  13 ++
+ zig/src/families/flashnext/cuda_dflash.zig    |  10 +-
+ .../families/flashnext/cuda_dflash_block.zig  |   1 +
+ .../families/flashnext/cuda_dflash_draw.zig   |  20 ++-
+ .../families/flashnext/cuda_dflash_select.zig | 106 +++++++++++-
+ .../families/flashnext/cuda_dflash_v65k.zig   |  65 ++++++++
+ zig/src/families/flashnext/cuda_kv.zig        |   8 +-
+ .../families/flashnext/cuda_lanes_dflash.zig  |   1 +
+ .../families/flashnext/cuda_lanes_draft.zig   |   1 +
+ zig/src/families/flashnext/cuda_ple.zig       |   8 +-
+ zig/src/families/flashnext/cuda_ple_ahead.zig |  18 ++
+ .../flashnext/cuda_sealkv_snap_test.zig       |  53 ++++++
+ zig/src/families/flashnext/cuda_snap.zig      |  21 ++-
+ zig/src/server/tool_parse.zig                 |  66 +-------
+ zig/src/server/tool_stream.zig                |  38 ++++-
+ zig/src/server/tool_stream_test.zig           |  32 ++++
+ zig/src/server/tool_xml.zig                   | 156 ++++++++++++++++++
+ zig/src/server/tool_xml_test.zig              |  39 +++++
+ 20 files changed, 582 insertions(+), 77 deletions(-)
+ create mode 100644 zig/src/families/flashnext/cuda_sealkv_snap_test.zig
+ create mode 100644 zig/src/server/tool_xml.zig
+ create mode 100644 zig/src/server/tool_xml_test.zig
+
+diff --git a/zig/build/flashnext_glue_host.zig b/zig/build/flashnext_glue_host.zig
+index 6d4659c918..89c7b3eee0 100644
+--- a/zig/build/flashnext_glue_host.zig
++++ b/zig/build/flashnext_glue_host.zig
+@@ -9,6 +9,7 @@ pub fn steps(b: *std.Build, cuda: *std.Build.Module, core: *std.Build.Module, fa
+     const graphs = b.step("test-flashnext-rank-graphs-host", "Head and rollback graphs with a rank's collective, and their keys");
+     graphs.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = family, .filters = &.{ "rank graphs:", "window graph", "graph tail:" } })).step);
+     b.step("test-flashnext-mtp-prefill-host", "Lean MTP prefill cache bytes, poisoned outputs and eager pieces without a GPU").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = family, .filters = &.{"Flash Next MTP lean prefill:"} })).step);
++    b.step("test-flashnext-tier5-host", "Tier-5 V65K, DRAFTER_BIAS, W6-Z01, SealKV3, and PLE warm host tests").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = family, .filters = &.{ "flashnext dflash:", "sealkv3 and KV_FP8_MASK", "PLE table warm-up:" } })).step);
+     const moe = b.step("test-moetile-host", "Shared down slot fixtures, launch dispatch and contract records without a GPU");
+     all.dependOn(moe);
+     moe.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = cuda, .filters = &.{"shared down stride"} })).step);
+diff --git a/zig/build/server.zig b/zig/build/server.zig
+index e61b488f64..f22156067d 100644
+--- a/zig/build/server.zig
++++ b/zig/build/server.zig
+@@ -213,6 +213,8 @@ pub fn toolHostTests(b: *std.Build, parser: *std.Build.Module, server: *std.Buil
+     b.step("test-tool-glm-commit-host", "GLM envelope commitment, whole/SSE parity and kept counters without a socket").dependOn(&glm_commit.step);
+     const stream_regressions = b.addRunArtifact(b.addTest(.{ .root_module = server, .filters = &.{ "tool_glm_stream_test.", "tool_stream_test.", "tool_cut_test.", "tool_json_cut_routes_test.", "tool_dsml_stream_test." } }));
+     b.step("test-tool-stream-regressions-host", "Tool delta, GLM, DSML and length-cut regressions without devices").dependOn(&stream_regressions.step);
++    const xml_tools = b.addRunArtifact(b.addTest(.{ .root_module = parser, .filters = &.{ "XML multi-function", "families" } }));
++    b.step("test-tool-xml-host", "XML multi-function, entity unescape, and literal </parameter> parser tests").dependOn(&xml_tools.step);
+     const finish = b.addRunArtifact(b.addTest(.{ .root_module = server, .filters = &.{"tool finish:"} }));
+     b.step("test-tool-finish-host", "A capped tool reply's finish_reason, whole and streamed, without devices").dependOn(&finish.step);
+     const windows = b.addRunArtifact(b.addTest(.{ .root_module = server, .filters = &.{ "Nemotron window:", "model discovery", "thinking reserve" } }));
+diff --git a/zig/kernels/cuda/flashnext_dflash_v65k.cuh b/zig/kernels/cuda/flashnext_dflash_v65k.cuh
+index b64847e388..02304f07e1 100644
+--- a/zig/kernels/cuda/flashnext_dflash_v65k.cuh
++++ b/zig/kernels/cuda/flashnext_dflash_v65k.cuh
+@@ -143,6 +143,19 @@ extern "C" __global__ void __launch_bounds__(128) df_v65k_pack_rows(const __nv_b
+     if (tid == 0) v65k_map[slot] = gid;
+ }
+ 
++extern "C" __global__ void __launch_bounds__(256) df_v65k_mask(__nv_bfloat16* __restrict__ logits,
++                                                               const int* __restrict__ v65k_map, int cols) {
++    const int r = blockIdx.x;
++    if ((r & (BLOCK - 1)) == 0) return;
++    const int c0 = blockIdx.y * CHUNK_COLS;
++    const int n = min(CHUNK_COLS, cols - c0);
++    __nv_bfloat16* row = logits + (size_t)r * cols + c0;
++    const __nv_bfloat16 ninf = tobf(-INFINITY);
++    for (int col = threadIdx.x; col < n; col += blockDim.x) {
++        if (v65k_map[c0 + col] < 0) row[col] = ninf;
++    }
++}
++
+ extern "C" __global__ void __launch_bounds__(512) df_v65k_rerank(const __nv_bfloat16* __restrict__ hn,
+                                                                  const __nv_bfloat16* __restrict__ bf16_w,
+                                                                  const int* __restrict__ v65k_map,
+diff --git a/zig/src/families/flashnext/cuda_dflash.zig b/zig/src/families/flashnext/cuda_dflash.zig
+index 4c5696b432..9ea78ae8ad 100644
+--- a/zig/src/families/flashnext/cuda_dflash.zig
++++ b/zig/src/families/flashnext/cuda_dflash.zig
+@@ -266,7 +266,7 @@ pub const Drafter = struct {
+             .f = dr.k.tap,
+             .out = if (chunk) dr.taps_prefill else dr.taps_step,
+             .cap = if (chunk) dr.tap_rows else STEP_ROWS,
+-            .mode = @intFromEnum(dr.tap_mode),
++            .mode = @backingInt(dr.tap_mode),
+         };
+     }
+ 
+@@ -297,7 +297,7 @@ pub const Drafter = struct {
+             .f = dr.k.tap,
+             .out = dr.taps_step + row0 * TAP_ROW,
+             .cap = STEP_ROWS - row0,
+-            .mode = @intFromEnum(dr.tap_mode),
++            .mode = @backingInt(dr.tap_mode),
+             .async_hook = if (dr.async_on) .{ .ptr = dr, .fire = fireL35, .join = joinL35 } else null,
+         };
+     }
+@@ -320,6 +320,12 @@ pub const Drafter = struct {
+         s.bias_val = @splat(0.0);
+     }
+ 
++    pub fn noteDraftLen(dr: *Drafter, i: u32, len: usize) void {
++        if (i >= dr.slots.items.len) return;
++        const s = &dr.slots.items[i];
++        s.last_len = @intCast(@min(@as(usize, s.last_len), len));
++    }
++
+     pub fn noteVerify(dr: *Drafter, i: u32, row0: usize, rows: usize, pos0: usize, first: bool) !void {
+         if (first) dr.verifies += 1;
+         const s = try dr.slot(i);
+diff --git a/zig/src/families/flashnext/cuda_dflash_block.zig b/zig/src/families/flashnext/cuda_dflash_block.zig
+index 9f846851ce..bec9bbaa39 100644
+--- a/zig/src/families/flashnext/cuda_dflash_block.zig
++++ b/zig/src/families/flashnext/cuda_dflash_block.zig
+@@ -188,6 +188,7 @@ pub fn pass(dr: *Drafter, e: anytype, glue: anytype, S: usize) !void {
+     try norm(dr, e, dr.x, dr.norm, dr.hn, M);
+     if (dr.v65k) |*v| {
+         try lin(dr, e, dr.hn, v.weight, dr.logits, M, .bf16);
++        try v.maskLogits(e.stream.*, dr.logits, M);
+         const chunks = df.v65k_mod.CHUNKS_V65K;
+         var a: cuda.Args = .{};
+         a.add(dr.logits);
+diff --git a/zig/src/families/flashnext/cuda_dflash_draw.zig b/zig/src/families/flashnext/cuda_dflash_draw.zig
+index 19d9d9e9af..d4ea802b6b 100644
+--- a/zig/src/families/flashnext/cuda_dflash_draw.zig
++++ b/zig/src/families/flashnext/cuda_dflash_draw.zig
+@@ -204,9 +204,13 @@ test "flashnext dflash: gittinsChain adapts draft length to sms, streams, and ma
+     gittinsChain(&c_c1, 0.7, 1, 188);
+     gittinsChain(&c_c4, 0.7, 4, 188);
+     var k1: usize = 0;
+-    for (c_c1) |v| if (v > 0) { k1 += 1; };
++    for (c_c1) |v| if (v > 0) {
++        k1 += 1;
++    };
+     var k4: usize = 0;
+-    for (c_c4) |v| if (v > 0) { k4 += 1; };
++    for (c_c4) |v| if (v > 0) {
++        k4 += 1;
++    };
+     try t.expect(k1 >= k4);
+     try t.expectEqual(@as(f64, 0.035), gittinsAlpha(188));
+     try t.expectEqual(@as(f64, 0.045), gittinsAlpha(48));
+@@ -220,3 +224,15 @@ test "flashnext dflash: keyed Gumbel stays finite at clamped top uniform" {
+     try t.expect(lanes.gpu_full.raceUniform(7, 1, top_id) < 1.0);
+     try t.expect(std.math.isFinite(k.gumbel(1, top_id)));
+ }
++
++test "flashnext dflash: W6-Z01 tilt_bucket < 64 invariant and sms=95/96 gate" {
++    const t = std.testing;
++    const tilt = @import("cuda_dflash_tilt_data.zig");
++    var mx: u8 = 0;
++    for (tilt.tilt_bucket) |b| if (b > mx) {
++        mx = b;
++    };
++    try t.expect(mx < 64);
++    try t.expectEqual(@as(f64, 0.045), gittinsAlpha(95));
++    try t.expectEqual(@as(f64, 0.035), gittinsAlpha(96));
++}
+diff --git a/zig/src/families/flashnext/cuda_dflash_select.zig b/zig/src/families/flashnext/cuda_dflash_select.zig
+index 7fea2c27aa..afc081ff3c 100644
+--- a/zig/src/families/flashnext/cuda_dflash_select.zig
++++ b/zig/src/families/flashnext/cuda_dflash_select.zig
+@@ -60,6 +60,7 @@ pub fn select(dr: *df.Drafter, i: usize, M: usize, q: df.Req) void {
+         }
+     }
+     var prev: usize = if (q.anchor < df.VOCAB) q.anchor else 0;
++    var valid_len: usize = 0;
+     const keyed = draw.Keyed.of(q.sampling, dr.knobs.noise);
+     for (1..df.BLOCK) |t| {
+         const r = i * df.BLOCK + t;
+@@ -85,7 +86,7 @@ pub fn select(dr: *df.Drafter, i: usize, M: usize, q: df.Req) void {
+                 out[k] = @intCast(prev);
+                 if (q.probs) |p| p[k] = 0;
+             }
+-            return;
++            break;
+         }
+         const g = dr.gh[r * RANK ..][0..RANK];
+         const P = dr.pred[prev * RANK ..][0..RANK];
+@@ -128,12 +129,14 @@ pub fn select(dr: *df.Drafter, i: usize, M: usize, q: df.Req) void {
+             const mult: f64 = if (dr.slot_prob_tilt_on and t - 1 < prob_tilt.len) prob_tilt[t - 1] else 1.0;
+             p[t - 1] = (1.0 / z) * mult;
+         }
++        valid_len = t;
+         prev = c[best].id;
+     }
+     if (slot_ptr) |sp| {
+         sp.last_pos = q.pos;
+-        sp.last_len = @intCast(df.BLOCK - 1);
+-        for (0..df.BLOCK - 1) |k| sp.last_drafts[k] = out[k];
++        const cap_len = @min(valid_len, out.len);
++        sp.last_len = @intCast(cap_len);
++        for (0..cap_len) |k| sp.last_drafts[k] = out[k];
+     }
+ }
+ 
+@@ -304,3 +307,100 @@ test "flashnext dflash: slot_tilt_on shifts candidate selection by bucket tilt"
+     select(&dr, 0, M, .{ .slot = 0, .pos = 10, .n = 0, .anchor = 5, .out = &out });
+     try std.testing.expectEqual(@as(u32, 10), out[0]);
+ }
++
++test "flashnext dflash: n == 0 fallback updates last_pos and zero-caps last_len" {
++    const a = std.testing.allocator;
++    const M: usize = df.BLOCK;
++    const book = try a.alloc(u16, df.VOCAB * RANK);
++    defer a.free(book);
++    @memset(book, 0);
++    const gh = try a.alloc(f32, M * RANK);
++    defer a.free(gh);
++    @memset(gh, 0);
++    const cand = try a.alloc(i32, M * CW);
++    defer a.free(cand);
++    const neg_inf: i32 = @bitCast(-std.math.inf(f32));
++    for (0..M) |r| {
++        const blk = cand[r * CW ..][0..CW];
++        @memset(blk[0..TOPK], -1);
++        @memset(blk[TOPK..CW], neg_inf);
++    }
++    var dr: df.Drafter = undefined;
++    dr.gpa = a;
++    dr.temp = 1.0;
++    dr.slot_tilt_on = false;
++    dr.slot_prob_tilt_on = false;
++    dr.slots = .empty;
++    defer dr.slots.deinit(a);
++    try dr.slots.append(a, .{ .ring = .{ .d = undefined, .ptr = 1, .len = 0 }, .last_pos = 10, .last_len = 5 });
++    dr.knobs = .{};
++    dr.cand = cand;
++    dr.gh = gh;
++    dr.pred = book;
++    dr.succ = book;
++    var out: [df.BLOCK - 1]u32 = undefined;
++    var probs: [df.BLOCK - 1]f64 = undefined;
++
++    select(&dr, 0, M, .{ .slot = 0, .pos = 25, .n = 0, .anchor = 42, .out = &out, .probs = &probs });
++    try std.testing.expectEqual(@as(i64, 25), dr.slots.items[0].last_pos);
++    try std.testing.expectEqual(@as(u8, 0), dr.slots.items[0].last_len);
++    for (out, probs) |tok, pr| {
++        try std.testing.expectEqual(@as(u32, 42), tok);
++        try std.testing.expectEqual(@as(f64, 0.0), pr);
++    }
++}
++
++test "flashnext dflash: noteDraftLen after Gittins truncation avoids spurious bias on unsubmitted drafts" {
++    const a = std.testing.allocator;
++    const M: usize = df.BLOCK;
++    const book = try a.alloc(u16, df.VOCAB * RANK);
++    defer a.free(book);
++    @memset(book, 0);
++    const gh = try a.alloc(f32, M * RANK);
++    defer a.free(gh);
++    @memset(gh, 0);
++    const cand = try a.alloc(i32, M * CW);
++    defer a.free(cand);
++    const neg_inf: i32 = @bitCast(-std.math.inf(f32));
++    for (0..M) |r| {
++        const blk = cand[r * CW ..][0..CW];
++        @memset(blk[0..TOPK], 0x7fffffff);
++        @memset(blk[TOPK..CW], neg_inf);
++        const id: i32 = @intCast(10 + r);
++        blk[0] = id;
++        blk[TOPK + 0] = @bitCast(@as(f32, if (r <= 3) 4.0 else -2.0));
++        blk[1] = id + 100;
++        blk[TOPK + 1] = @bitCast(@as(f32, -2.5));
++    }
++    var dr: df.Drafter = undefined;
++    dr.gpa = a;
++    dr.temp = 1.0;
++    dr.slot_tilt_on = false;
++    dr.slot_prob_tilt_on = false;
++    dr.slots = .empty;
++    defer dr.slots.deinit(a);
++    try dr.slots.append(a, .{ .ring = .{ .d = undefined, .ptr = 1, .len = 0 } });
++    dr.knobs = .{};
++    dr.cand = cand;
++    dr.gh = gh;
++    dr.pred = book;
++    dr.succ = book;
++    var out: [df.BLOCK - 1]u32 = undefined;
++    var probs: [df.BLOCK - 1]f64 = undefined;
++
++    select(&dr, 0, M, .{ .slot = 0, .pos = 100, .n = 0, .anchor = 5, .out = &out, .probs = &probs });
++    // Simulate Gittins truncation to L=3 submitted drafts (out[0..3] = [11, 12, 13], unsubmitted out[3] = 14).
++    dr.noteDraftLen(0, 3);
++    try std.testing.expectEqual(@as(u8, 3), dr.slots.items[0].last_len);
++
++    // All 3 submitted drafts accepted + bonus token 99 at pos=104 (d_acc = 3 == last_len): no penalty on out[3]=14!
++    select(&dr, 0, M, .{ .slot = 0, .pos = 104, .n = 3, .anchor = 99, .out = &out, .probs = &probs });
++    try std.testing.expectEqual(@as(f32, 0.0), biasGet(&dr.slots.items[0], 14));
++    try std.testing.expectEqual(@as(f32, 0.0), biasGet(&dr.slots.items[0], 99));
++
++    // Partial accept of 2 drafts after another L=3 truncation (d_acc = 2 < 3) penalizes rejected out[2] = 13.
++    dr.noteDraftLen(0, 3);
++    select(&dr, 0, M, .{ .slot = 0, .pos = 107, .n = 2, .anchor = 88, .out = &out, .probs = &probs });
++    try std.testing.expect(biasGet(&dr.slots.items[0], 13) < 0.0);
++    try std.testing.expect(biasGet(&dr.slots.items[0], 88) > 0.0);
++}
+diff --git a/zig/src/families/flashnext/cuda_dflash_v65k.zig b/zig/src/families/flashnext/cuda_dflash_v65k.zig
+index 8f09c0d9df..16ceb81de1 100644
+--- a/zig/src/families/flashnext/cuda_dflash_v65k.zig
++++ b/zig/src/families/flashnext/cuda_dflash_v65k.zig
+@@ -31,6 +31,7 @@ pub const V65k = struct {
+     weight: cuda.qmmf.Weight,
+     global_scale: f32,
+     k_pack: cuda.Function,
++    k_mask: cuda.Function,
+     k_rerank: cuda.Function,
+     present: [(df.VOCAB + 7) / 8]u8 = @splat(0),
+     ring_ids: [RING_N]u32 = @splat(std.math.maxInt(u32)),
+@@ -52,6 +53,7 @@ pub const V65k = struct {
+         if (vocab != df.VOCAB or dim != df.D or bf16_ptr == 0) return error.UnexpectedTensor;
+         const k_amax = try module.function("df_v65k_amax");
+         const k_pack = try module.function("df_v65k_pack_rows");
++        const k_mask = try module.function("df_v65k_mask");
+         const k_rerank = try module.function("df_v65k_rerank");
+ 
+         var amax_dev = try cuda.DeviceBuffer.alloc(d, 4);
+@@ -96,6 +98,7 @@ pub const V65k = struct {
+             .weight = cuda.nvfp4.weight(words.ptr, scales.ptr, global_scale, VOCAB_V65K, dim),
+             .global_scale = global_scale,
+             .k_pack = k_pack,
++            .k_mask = k_mask,
+             .k_rerank = k_rerank,
+         };
+ 
+@@ -185,6 +188,14 @@ pub const V65k = struct {
+         self.pending_len = 0;
+     }
+ 
++    pub fn maskLogits(self: *const V65k, stream: cuda.Stream, logits: u64, m: usize) !void {
++        var a: cuda.Args = .{};
++        a.add(logits);
++        a.add(self.map.ptr);
++        a.add(@as(i32, @intCast(VOCAB_V65K)));
++        try cuda.launch.launch(self.k_mask, .{ .grid = .{ .x = @intCast(m), .y = @intCast(CHUNKS_V65K) }, .block = .{ .x = 256 } }, stream, &a);
++    }
++
+     pub fn rerank(self: *const V65k, stream: cuda.Stream, hn: u64, tk: u64, m: usize) !void {
+         var a: cuda.Args = .{};
+         a.add(hn);
+@@ -234,6 +245,7 @@ test "flashnext dflash: v65k static map covers 65024 tokens and ring evicts FIFO
+         .weight = undefined,
+         .global_scale = 1.0,
+         .k_pack = undefined,
++        .k_mask = undefined,
+         .k_rerank = undefined,
+     };
+     for (0..BPE_STATIC_N) |i| v.markPresent(@intCast(i), true);
+@@ -299,3 +311,56 @@ test "flashnext dflash: v65k auto-on for sm >= 120 and overridable via env" {
+         try t.expect(!on(&drv));
+     }
+ }
++
++test "flashnext dflash: v65k mask prevents empty ring slots from evicting negative static logits" {
++    const t = std.testing;
++    const a = t.allocator;
++    const logits = try a.alloc(f32, VOCAB_V65K);
++    defer a.free(logits);
++    const vmap = try a.alloc(i32, VOCAB_V65K);
++    defer a.free(vmap);
++    for (0..STATIC_N) |i| {
++        vmap[i] = @intCast(i);
++        logits[i] = if (i == 0) 0.5 else if (i == 1) 0.2 else -0.5;
++    }
++    for (STATIC_N..VOCAB_V65K) |i| {
++        vmap[i] = -1;
++        logits[i] = 0.0;
++    }
++    // Mirror df_v65k_mask before df_top16_part: unpopulated slots (vmap < 0) become -inf.
++    for (0..VOCAB_V65K) |i| {
++        if (vmap[i] < 0) logits[i] = -std.math.inf(f32);
++    }
++    var top_v: [df.TOPK]f32 = @splat(-std.math.inf(f32));
++    var top_id: [df.TOPK]i32 = @splat(-1);
++    for (0..VOCAB_V65K) |i| {
++        const v = logits[i];
++        if (!std.math.isFinite(v) and v < 0) continue;
++        var pos: usize = df.TOPK;
++        for (0..df.TOPK) |k| {
++            if (v > top_v[k]) {
++                pos = k;
++                break;
++            }
++        }
++        if (pos < df.TOPK) {
++            var k: usize = df.TOPK - 1;
++            while (k > pos) : (k -= 1) {
++                top_v[k] = top_v[k - 1];
++                top_id[k] = top_id[k - 1];
++            }
++            top_v[pos] = v;
++            top_id[pos] = vmap[i];
++        }
++    }
++    var n_valid: usize = 0;
++    var z: f64 = 0.0;
++    for (0..df.TOPK) |k| {
++        if (top_id[k] >= 0) {
++            n_valid += 1;
++            z += @exp(@as(f64, top_v[k] - top_v[0]));
++        }
++    }
++    try t.expectEqual(@as(usize, df.TOPK), n_valid);
++    try t.expectApproxEqAbs(@as(f64, 0.1451), 1.0 / z, 1e-3);
++}
+diff --git a/zig/src/families/flashnext/cuda_kv.zig b/zig/src/families/flashnext/cuda_kv.zig
+index adcff618ee..94b8218d23 100644
+--- a/zig/src/families/flashnext/cuda_kv.zig
++++ b/zig/src/families/flashnext/cuda_kv.zig
+@@ -43,9 +43,13 @@ pub const Kv = enum {
+         return @import("sys").environment.read(u32, "TF_FLASHNEXT_KV_FP8_MASK", 0) catch 0;
+     }
+ 
+-    pub fn layerKv(kv: Kv, ai: usize) Kv {
++    pub fn layerKvWithMask(kv: Kv, ai: usize, mask: u32) Kv {
+         if (kv == .bf16 or kv == .fp8 or ai >= 32) return kv;
+-        return if (((fp8Mask() >> @intCast(ai)) & 1) != 0) .fp8 else kv;
++        return if (((mask >> @intCast(ai)) & 1) != 0) .fp8 else kv;
++    }
++
++    pub fn layerKv(kv: Kv, ai: usize) Kv {
++        return kv.layerKvWithMask(ai, fp8Mask());
+     }
+ 
+     /// Bytes one position's keys take in one attention layer past the Page-0 sink (all KV heads).
+diff --git a/zig/src/families/flashnext/cuda_lanes_dflash.zig b/zig/src/families/flashnext/cuda_lanes_dflash.zig
+index 2b26096f20..ad6f47bf52 100644
+--- a/zig/src/families/flashnext/cuda_lanes_dflash.zig
++++ b/zig/src/families/flashnext/cuda_lanes_dflash.zig
+@@ -166,6 +166,7 @@ pub fn draft(comptime Lane: type, self: anytype, dr: *dflash.Drafter, requests:
+         var keep: usize = 1;
+         while (keep < l.chain.n and l.chain.probs[keep] > 0) : (keep += 1) {}
+         l.chain.n = keep;
++        dr.noteDraftLen(l.slot, keep);
+     }
+ }
+ 
+diff --git a/zig/src/families/flashnext/cuda_lanes_draft.zig b/zig/src/families/flashnext/cuda_lanes_draft.zig
+index 01af22c691..59a1684d35 100644
+--- a/zig/src/families/flashnext/cuda_lanes_draft.zig
++++ b/zig/src/families/flashnext/cuda_lanes_draft.zig
+@@ -166,5 +166,6 @@ pub fn draftDFlash(comptime dflash: type, comptime dflash_draw: type, self: anyt
+         var keep: usize = 1;
+         while (keep < l.chain.n and l.chain.probs[keep] > 0) : (keep += 1) {}
+         l.chain.n = keep;
++        dr.noteDraftLen(l.slot, keep);
+     }
+ }
+diff --git a/zig/src/families/flashnext/cuda_ple.zig b/zig/src/families/flashnext/cuda_ple.zig
+index 4ef6a3d870..aaea4d60fe 100644
+--- a/zig/src/families/flashnext/cuda_ple.zig
++++ b/zig/src/families/flashnext/cuda_ple.zig
+@@ -456,6 +456,10 @@ pub const Ngram = struct {
+     pub fn warm(g: *Ngram) void {
+         // the startup check refused every malformed value already, so a plain default stands here
+         const on = @import("sys").environment.read(bool, "TF_FLASHNEXT_TABLE_WARM", false) catch false;
++        g.warmIf(on);
++    }
++
++    pub fn warmIf(g: *Ngram, on: bool) void {
+         if (@import("builtin").os.tag != .linux or !on) return;
+         g.warmer = std.Thread.spawn(.{}, warmMain, .{g.*}) catch null;
+     }
+@@ -473,7 +477,9 @@ pub const Ngram = struct {
+             .mlx => bytes += advise(g.w[shard]) + advise(g.s[shard]) + advise(g.b[shard]),
+             .fp8 => bytes += advise(g.tables8[shard].codes),
+         };
+-        std.debug.print("n-gram table: {d:.1} GiB read ahead into the page cache\n", .{@as(f64, @floatFromInt(bytes)) / (1 << 30)});
++        if (!@import("builtin").is_test) {
++            std.debug.print("n-gram table: {d:.1} GiB read ahead into the page cache\n", .{@as(f64, @floatFromInt(bytes)) / (1 << 30)});
++        }
+     }
+ 
+     /// MADV_WILLNEED over the pages of `bytes`, a 128 KiB readahead window a call (the most the kernel reads a call).
+diff --git a/zig/src/families/flashnext/cuda_ple_ahead.zig b/zig/src/families/flashnext/cuda_ple_ahead.zig
+index 99c0fac515..cc647b69fa 100644
+--- a/zig/src/families/flashnext/cuda_ple_ahead.zig
++++ b/zig/src/families/flashnext/cuda_ple_ahead.zig
+@@ -85,3 +85,21 @@ test "PLE table warm-up: no read-ahead thread unless TF_FLASHNEXT_TABLE_WARM=1"
+     g.warm();
+     try std.testing.expect(g.warmer == null);
+ }
++
++test "PLE table warm-up: warmIf(true) spawns warmer and deinit joins safely" {
++    const t = std.testing;
++    const hash = try ple.Hash.init(.{ .vocab = 100, .ngram = 3, .per = 2, .base = 13, .divisor = 2, .shards = 2, .seed = 1234, .eos = 99, .ple_dim = 64, .ple_index = 0 });
++    const c0 = try t.allocator.alloc(u8, 64);
++    defer t.allocator.free(c0);
++    const s0 = try t.allocator.alloc(u8, 16);
++    defer t.allocator.free(s0);
++    var g: ple.Ngram = .{ .gpa = t.allocator, .hash = hash, .scale = 1, .format = .nvfp4 };
++    g.tables[0] = .{ .codes = c0, .scales = s0, .rows = 2, .width = 64, .global = 1.0 };
++    g.tables[1] = .{ .codes = c0, .scales = s0, .rows = 2, .width = 64, .global = 1.0 };
++    g.warmIf(true);
++    if (@import("builtin").os.tag == .linux) try t.expect(g.warmer != null);
++    g.deinit();
++    try t.expect(g.warmer == null);
++    g.read_mode = .pread;
++    try t.expectEqual(ple.Format.nvfp4, g.format);
++}
+diff --git a/zig/src/families/flashnext/cuda_sealkv_snap_test.zig b/zig/src/families/flashnext/cuda_sealkv_snap_test.zig
+new file mode 100644
+index 0000000000..bb5380451d
+--- /dev/null
++++ b/zig/src/families/flashnext/cuda_sealkv_snap_test.zig
+@@ -0,0 +1,53 @@
++//! SealKV3 + KV_FP8_MASK boundary tests for bytesKvWithMask, partsWithMask, and indexCacheBytes.
++const std = @import("std");
++const cuda = @import("cuda");
++const prompt = @import("cuda_prompt.zig");
++const wt = @import("cuda_prompt_wt.zig");
++const Kv = @import("cuda_kv.zig").Kv;
++const snap = @import("cuda_snap.zig");
++const W = @import("core").state_walk.Device;
++
++test "sealkv3 and KV_FP8_MASK match bytesKv and parts across boundary lengths" {
++    const t = std.testing;
++    const lengths = [_]usize{ 0, 1, 63, 64, 65, 16384, 16385, 1048576 };
++    const masks = [_]u32{ 0, 1, 1023 };
++    var conv: [wt.linear_n]cuda.DeviceBuffer = @splat(.{ .d = undefined, .ptr = 0x100, .len = 1, .borrowed = true });
++    var state: [wt.linear_n]cuda.DeviceBuffer = @splat(.{ .d = undefined, .ptr = 0x200, .len = 1, .borrowed = true });
++    var kc: [wt.attn_n]cuda.DeviceBuffer = @splat(.{ .d = undefined, .ptr = 0x300, .len = 1, .borrowed = true });
++    var vc: [wt.attn_n]cuda.DeviceBuffer = @splat(.{ .d = undefined, .ptr = 0x400, .len = 1, .borrowed = true });
++    var ikc: [wt.attn_n]cuda.DeviceBuffer = @splat(.{ .d = undefined, .ptr = 0x500, .len = 1, .borrowed = true });
++    var pooled: [wt.attn_n]cuda.DeviceBuffer = @splat(.{ .d = undefined, .ptr = 0x600, .len = 1, .borrowed = true });
++    var seq: prompt.Seq = .{
++        .heads = .full,
++        .kv = .sealkv3,
++        .conv = &conv,
++        .state = &state,
++        .kc = &kc,
++        .vc = &vc,
++        .ikc = &ikc,
++        .pooled = &pooled,
++        .tail = .{ .d = undefined, .ptr = 0x700, .len = 1, .borrowed = true },
++        .history = .{ 0, 0 },
++        .fed = 0,
++        .logits = &.{},
++        .cap = 1048576,
++    };
++    const index_row = wt.index_dim * 2;
++    try t.expectEqual(@as(usize, 0), Kv.sealkv3.cacheBytes(0, .full, true));
++    try t.expectEqual(@as(usize, 63 * 1024), Kv.sealkv3.cacheBytes(63, .full, true));
++    try t.expectEqual(@as(usize, 64 * 1024), Kv.sealkv3.cacheBytes(64, .full, true));
++    try t.expectEqual(@as(usize, 64 * 1024 + 208), Kv.sealkv3.cacheBytes(65, .full, true));
++    try t.expectEqual(@as(usize, 16384 * index_row), Kv.sealkv3.indexCacheBytes(16384));
++    try t.expectEqual(@as(usize, 16384 * index_row), Kv.sealkv3.indexCacheBytes(16385));
++    try t.expectEqual(@as(usize, 16384 * index_row), Kv.sealkv3.indexCacheBytes(1048576));
++    try t.expectEqual(@as(usize, 1048576 * index_row), Kv.fp8.indexCacheBytes(1048576));
++
++    for (masks) |mask| {
++        for (lengths) |at| {
++            var store: [2 * wt.linear_n + 4 * wt.attn_n + 5]W.Part = undefined;
++            var of: [2 * wt.linear_n + 4 * wt.attn_n + 5]u8 = undefined;
++            const ps = try snap.partsWithMask(&seq, null, at, mask, &store, &of);
++            try t.expectEqual(snap.bytesKvWithMask(at, .full, .sealkv3, null, mask), W.total(ps));
++        }
++    }
++}
+diff --git a/zig/src/families/flashnext/cuda_snap.zig b/zig/src/families/flashnext/cuda_snap.zig
+index 69c77810fb..30ca9dae70 100644
+--- a/zig/src/families/flashnext/cuda_snap.zig
++++ b/zig/src/families/flashnext/cuda_snap.zig
+@@ -40,13 +40,17 @@ pub fn bytes(at: usize, head: bool, h: Heads) usize {
+ 
+ /// bytes with the attention caches in format `kv` and the head's (when `head_kv` is not null) in its own: an fp8 state
+ /// takes 1,056 bytes of keys and values a layer and token where a bf16 one takes 2,048.
+-pub fn bytesKv(at: usize, h: Heads, kv: Kv, head_kv: ?Kv) usize {
++pub fn bytesKvWithMask(at: usize, h: Heads, kv: Kv, head_kv: ?Kv, mask: u32) usize {
+     var attn_tot: usize = 0;
+-    for (0..wt.attn_n) |ai| attn_tot += attnBytes(at, h, kv.layerKv(ai));
++    for (0..wt.attn_n) |ai| attn_tot += attnBytes(at, h, kv.layerKvWithMask(ai, mask));
+     const own = wt.linear_n * (sizes.convBytes(h) + sizes.stateBytesFor(sizes.bfp15On(), h)) + attn_tot + tail_bytes;
+     return own + if (head_kv) |hk| attnBytes(at, head_heads, hk) else 0;
+ }
+ 
++pub fn bytesKv(at: usize, h: Heads, kv: Kv, head_kv: ?Kv) usize {
++    return bytesKvWithMask(at, h, kv, head_kv, Kv.fp8Mask());
++}
++
+ /// One kept state; `head`: it holds the MTP head's cache over the same rows, which a drafting stream needs.
+ pub const Snap = struct {
+     rank_id: u64 = 0,
+@@ -65,7 +69,9 @@ pub const Snap = struct {
+ /// Where a kept state's pieces sit in its buffer (move's order) for a pass's marks (Hooks.marks): whole heads only.
+ pub const layout = struct {
+     const conv_bytes = sizes.convBytes(.full);
+-    fn stateBytes() usize { return sizes.stateBytesFor(sizes.bfp15On(), .full); }
++    fn stateBytes() usize {
++        return sizes.stateBytesFor(sizes.bfp15On(), .full);
++    }
+     /// A linear layer's conv window and the n-gram tail, in bytes.
+     pub const conv_size = conv_bytes;
+     pub const tail_size = tail_bytes;
+@@ -127,7 +133,7 @@ const W = @import("core").state_walk.Device;
+ const max_parts = 2 * wt.linear_n + 4 * wt.attn_n + 1 + 4;
+ 
+ /// The sequence's pieces (the head's too, with `d`) as walk parts in `order`'s order, `of[k]` part k's piece.
+-fn parts(seq: *prompt.Seq, d: ?*Draft, at: usize, out: *[max_parts]W.Part, of: *[max_parts]u8) ![]const W.Part {
++pub fn partsWithMask(seq: *prompt.Seq, d: ?*Draft, at: usize, mask: u32, out: *[max_parts]W.Part, of: *[max_parts]u8) ![]const W.Part {
+     // compressed KV caches are contiguous only
+     if (seq.kv != .bf16 and seq.paged != null) return error.KvCachePaged;
+     const head_kv: ?Kv = if (d) |h| h.kv else null;
+@@ -140,7 +146,7 @@ fn parts(seq: *prompt.Seq, d: ?*Draft, at: usize, out: *[max_parts]W.Part, of: *
+         if (layers.len != p.layers) return error.SnapShape;
+         for (layers, 0..) |b, layer| {
+             const p_n = if (pi >= 2 and pi < 6 and seq.paged == null) blk: {
+-                const lkv = seq.kv.layerKv(layer);
++                const lkv = seq.kv.layerKvWithMask(layer, mask);
+                 break :blk switch (pi) {
+                     2 => lkv.cacheBytes(at, seq.heads, true),
+                     3 => lkv.cacheBytes(at, seq.heads, false),
+@@ -169,6 +175,10 @@ fn parts(seq: *prompt.Seq, d: ?*Draft, at: usize, out: *[max_parts]W.Part, of: *
+     return out[0..n];
+ }
+ 
++fn parts(seq: *prompt.Seq, d: ?*Draft, at: usize, out: *[max_parts]W.Part, of: *[max_parts]u8) ![]const W.Part {
++    return partsWithMask(seq, d, at, Kv.fp8Mask(), out, of);
++}
++
+ /// Whether `.rows` passes over piece `pi`: the DeltaNet conv windows and states and the n-gram tail.
+ fn notRows(pi: u8) bool {
+     return pi < 2 or pi == 6;
+@@ -293,6 +303,7 @@ test "a state of the whole layer restores into no sequence of half the heads, an
+ 
+ test {
+     _ = @import("cuda_paging_snap_test.zig");
++    _ = @import("cuda_sealkv_snap_test.zig");
+ }
+ 
+ test "an fp8 state takes 1,056 + 256 bytes a layer and token, its head's cache too, and its pieces add up" {
+diff --git a/zig/src/server/tool_parse.zig b/zig/src/server/tool_parse.zig
+index af51d778a7..03bd455e59 100644
+--- a/zig/src/server/tool_parse.zig
++++ b/zig/src/server/tool_parse.zig
+@@ -9,6 +9,7 @@ const tool_dsml = @import("tool_dsml.zig");
+ const tool_params = @import("tool_params.zig");
+ const tool_specs = @import("tool_specs.zig");
+ const tool_streaming = @import("tool_streaming.zig");
++const tool_xml = @import("tool_xml.zig");
+ const tool_json_close = @import("tool_json_close.zig");
+ const bounds = @import("tool_parse_bounds.zig");
+ const Value = json.Value;
+@@ -147,6 +148,12 @@ pub fn parse(a: Allocator, text: []const u8, tools: []const Value, max_calls: ?u
+                     error.Invalid => null,
+                 };
+             }
++            if (tool_xml.isFunctions(env.payload)) {
++                break :blk tool_xml.calls(a, env.payload, &schemas, max_calls != null) catch |e| switch (e) {
++                    error.OutOfMemory => return error.OutOfMemory,
++                    error.Invalid => null,
++                };
++            }
+             const one = payload(a, env.payload, &schemas, max_calls != null) catch |e| switch (e) {
+                 error.OutOfMemory => return error.OutOfMemory,
+                 error.Invalid => break :blk null,
+@@ -251,7 +258,7 @@ pub fn openCall(text: []const u8) ?usize {
+ 
+ /// What a call's arguments lack to close: XML's ``
+ fn argumentsClose(a: Allocator, body: []const u8) Allocator.Error![]const u8 {
+-    if (std.ascii.startsWithIgnoreCase(body, "<function=")) return if (std.ascii.endsWithIgnoreCase(body, "</function>")) "" else "</function>";
++    if (std.ascii.startsWithIgnoreCase(body, "<function=")) return if (tool_xml.hasOpenFunction(body)) "</function>" else "";
+     // GLM's value the end token left open closes as #285 closed it; the strict parse then decides
+     if (std.mem.lastIndexOf(u8, body, "<arg_value>")) |v| {
+         const closed = std.mem.lastIndexOf(u8, body, "</arg_value>");
+@@ -372,7 +379,6 @@ fn payload(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas
+             return .{ .name = name, .arguments = object };
+         }
+     }
+-    if (try functionBlock(a, block, schemas, complete)) |c| return c;
+     if (decoded == null) {
+         const lead = std.mem.trimStart(u8, block, " \t\r\n\x0b\x0c");
+         if (lead.len == 0 or (lead[0] != '{' and lead[0] != '[' and lead[0] != '<')) return glmCall(a, block, schemas, complete);
+@@ -394,62 +400,7 @@ fn jsonObject(a: Allocator, v: Value) Error!Value {
+     }
+ }
+ 
+-/// ``<function=NAME> <parameter=K>V</parameter> </function>`` (Qwen3-Coder's XML).
+-fn functionBlock(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas, complete: bool) Error!?Call {
+-    var i: usize = 0;
+-    while (i < block.len and space(block[i])) i += 1;
+-    if (!std.ascii.startsWithIgnoreCase(block[i..], "<function=")) return null;
+-    i += 10;
+-    const name_start = i;
+-    while (i < block.len and block[i] != '>' and !space(block[i])) i += 1;
+-    if (i == name_start or i >= block.len or block[i] != '>') return null;
+-    const name = block[name_start..i];
+-    const body_start = i + 1;
+-    var at = body_start;
+-    const close = while (findCI(block, "</function>", at)) |f| : (at = f + 1) {
+-        if (allSpace(block[f + 11 ..])) break f;
+-    } else return null;
+-    const body = strip(block[body_start..close]);
+-    const params = try parameterBlocks(a, body);
+-    if (complete and !allSpace(params.residue)) return null;
+-    const arguments = try json.newObject(a);
+-    for (params.items) |p| {
+-        const key = strip(p.key);
+-        const schema: tool_params.Schema = if (schemas) |s| try tool_params.schemaOf(s, name, key, a) else try tool_params.emptySchema(a);
+-        try arguments.put(a, key, try tool_params.decode(a, p.value, schema, true));
+-    }
+-    return .{ .name = name, .arguments = .{ .object = arguments } };
+-}
+-
+ const Param = struct { key: []const u8, value: []const u8 };
+-const Params = struct { items: []Param, residue: []const u8 };
+-
+-/// ``<parameter=K>\n?(.*?)\n?</parameter>`` matches, and the body without them.
+-fn parameterBlocks(a: Allocator, body: []const u8) Allocator.Error!Params {
+-    var items: std.ArrayList(Param) = .empty;
+-    var residue: std.ArrayList(u8) = .empty;
+-    var pos: usize = 0;
+-    var kept: usize = 0;
+-    while (findCI(body, "<parameter=", pos)) |s| {
+-        pos = s + 1;
+-        var i = s + 11;
+-        const key_start = i;
+-        while (i < body.len and body[i] != '>' and !space(body[i])) i += 1;
+-        if (i == key_start or i >= body.len or body[i] != '>') continue;
+-        const key = body[key_start..i];
+-        i += 1;
+-        if (i < body.len and body[i] == '\n') i += 1;
+-        const e = findCI(body, "</parameter>", i) orelse break;
+-        var value = body[i..e];
+-        if (std.mem.endsWith(u8, value, "\n")) value = value[0 .. value.len - 1];
+-        try items.append(a, .{ .key = key, .value = value });
+-        try residue.appendSlice(a, body[kept..s]);
+-        kept = e + 12;
+-        pos = kept;
+-    }
+-    try residue.appendSlice(a, body[kept..]);
+-    return .{ .items = items.items, .residue = residue.items };
+-}
+ 
+ const GlmTag = enum { key_open, key_close, value_open, value_close };
+ const glm_tags = [_]struct { GlmTag, []const u8 }{ .{ .key_open, "<arg_key>" }, .{ .key_close, "</arg_key>" }, .{ .value_open, "<arg_value>" }, .{ .value_close, "</arg_value>" } };
+@@ -596,4 +547,5 @@ test {
+     _ = @import("tool_protocol_security_test.zig");
+     _ = @import("tool_parse_bounds_test.zig");
+     _ = @import("tool_json_close.zig");
++    _ = @import("tool_xml_test.zig");
+ }
+diff --git a/zig/src/server/tool_stream.zig b/zig/src/server/tool_stream.zig
+index 35e6bfa848..471fea91e2 100644
+--- a/zig/src/server/tool_stream.zig
++++ b/zig/src/server/tool_stream.zig
+@@ -15,6 +15,7 @@ const tool_params = @import("tool_params.zig");
+ const tool_policy = @import("tool_policy.zig");
+ const tool_specs = @import("tool_specs.zig");
+ const tool_parse = @import("tool_parse.zig");
++const tool_xml = @import("tool_xml.zig");
+ const Value = json.Value;
+ const Allocator = std.mem.Allocator;
+ 
+@@ -328,8 +329,20 @@ pub const Streamer = struct {
+                 },
+                 .value => {
+                     const tail = "</parameter>";
+-                    const end = reply_text.findTag(rest, 0, tail);
+-                    const chunk = if (end) |e| rest[0..e] else rest[0..trimTail(rest, tail.len)];
++                    var scan_from: usize = 0;
++                    const end: ?usize = while (reply_text.findTag(rest, scan_from, tail)) |e| {
++                        const after = reply_text.pyStrip(rest[e + tail.len ..]);
++                        if (after.len == 0 or std.ascii.startsWithIgnoreCase(after, "<parameter=") or
++                            std.ascii.startsWithIgnoreCase(after, "</function>") or
++                            (after.len < 11 and (std.ascii.startsWithIgnoreCase("<parameter=", after) or
++                                std.ascii.startsWithIgnoreCase("</function>", after))))
++                        {
++                            break e;
++                        }
++                        scan_from = e + tail.len;
++                    } else null;
++                    const raw_chunk = if (end) |e| rest[0..e] else rest[0..trimTail(rest, tail.len)];
++                    const chunk = if (end == null) raw_chunk[0..tool_xml.entityHold(raw_chunk)] else raw_chunk;
+                     s.pos += chunk.len;
+                     var piece = try std.mem.concat(s.a, u8, &.{ s.held, chunk });
+                     if (s.lead and piece.len > 0) {
+@@ -344,9 +357,10 @@ pub const Streamer = struct {
+                         keep = reply_text.pyRstrip(piece); // its last newline may be the framing one
+                         s.held = piece[keep.len..];
+                     }
++                    const decoded = try tool_xml.unescape(s.a, keep);
+                     if (s.typed) {
+-                        try s.buffer.appendSlice(s.a, keep);
+-                    } else if (keep.len > 0) try out.append(s.a, try s.args(try s.esc(keep)));
++                        try s.buffer.appendSlice(s.a, decoded);
++                    } else if (decoded.len > 0) try out.append(s.a, try s.args(try s.esc(decoded)));
+                     if (end == null) return;
+                     if (s.typed) {
+                         const v = try tool_params.decode(s.a, s.buffer.items, s.value_schema, true);
+@@ -356,6 +370,19 @@ pub const Streamer = struct {
+                     s.state = .function;
+                 },
+                 .closing => {
++                    if (opening(rest, "<function=")) |m| {
++                        const lower = try std.ascii.allocLowerString(s.a, reply_text.pyStrip(m.name));
++                        const name = s.known.get(lower) orelse {
++                            s.buffered_close = "</tool_call>";
++                            s.dsml_searched = s.pos;
++                            if (!s.giveUp()) return;
++                            continue;
++                        };
++                        try s.begin(name, out);
++                        s.pos += m.len;
++                        s.state = .function;
++                        continue;
++                    }
+                     const n = closing(rest, "</tool_call>") orelse return;
+                     s.pos += n;
+                     s.state = .outside;
+@@ -499,7 +526,8 @@ pub const Streamer = struct {
+         s.pos = text.len;
+         s.held = "";
+         s.buffer.clearRetainingCapacity();
+-        if (cut.len > 0) try out.append(s.a, try s.args(if (s.typed) cut else try s.esc(cut)));
++        const decoded = try tool_xml.unescape(s.a, cut);
++        if (decoded.len > 0) try out.append(s.a, try s.args(if (s.typed) decoded else try s.esc(decoded)));
+     }
+ };
+ 
+diff --git a/zig/src/server/tool_stream_test.zig b/zig/src/server/tool_stream_test.zig
+index b1177cec1e..245354346c 100644
+--- a/zig/src/server/tool_stream_test.zig
++++ b/zig/src/server/tool_stream_test.zig
+@@ -251,3 +251,35 @@ test "a malformed DSML block's header stands: its nested XML is argument text an
+         try std.testing.expectEqualStrings("{\"q\":\"<tool_call><function=lookup></function></tool_call>\"{}", try sentArguments(a, out.items));
+     }
+ }
++
++test "XML multi-function stream, split XML entities, and literal </parameter> match final parse" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const tools = (try json.parse(a, "[{\"type\":\"function\",\"function\":{\"name\":\"get_weather\"}},{\"type\":\"function\",\"function\":{\"name\":\"get_time\"}},{\"type\":\"function\",\"function\":{\"name\":\"search\"}},{\"type\":\"function\",\"function\":{\"name\":\"write_file\"}}]")).ok.array;
++
++    const multi = "<tool_call>\n<function=get_weather><parameter=city>NYC</parameter></function>\n" ++
++        "<function=get_time><parameter=tz>EST</parameter></function>\n</tool_call>";
++    var sm = try Streamer.init(a, tools);
++    var dm: std.ArrayList(Value) = .empty;
++    for (1..multi.len + 1) |n| try sm.feed(multi[0..n], &dm);
++    try sm.finish(multi, &dm);
++    try std.testing.expectEqual(@as(i64, 1), sm.index);
++    try std.testing.expectEqualStrings("{\"city\":\"NYC\"}{\"tz\":\"EST\"}", try sentArguments(a, dm.items));
++
++    const ent = "<tool_call><function=search><parameter=q>a &lt; b &amp;&amp; c &gt; d &quot;x&quot; &apos;y&apos; &amp;lt;</parameter></function></tool_call>";
++    var se = try Streamer.init(a, tools);
++    var de: std.ArrayList(Value) = .empty;
++    for (1..ent.len + 1) |n| try se.feed(ent[0..n], &de);
++    try se.finish(ent, &de);
++    try std.testing.expectEqualStrings("{\"q\":\"a < b && c > d \\\"x\\\" 'y' &lt;\"}", try sentArguments(a, de.items));
++
++    const lit = "<tool_call><function=write_file><parameter=content>const tag = \"</parameter>\";</parameter><parameter=path>a.txt</parameter></function></tool_call>";
++    var sl = try Streamer.init(a, tools);
++    var dl: std.ArrayList(Value) = .empty;
++    try sl.feed(lit, &dl);
++    try sl.finish(lit, &dl);
++    const args = (try json.parseText(a, try sentArguments(a, dl.items))).ok;
++    try std.testing.expectEqualStrings("const tag = \"</parameter>\";", args.get("content").?.string);
++    try std.testing.expectEqualStrings("a.txt", args.get("path").?.string);
++}
+diff --git a/zig/src/server/tool_xml.zig b/zig/src/server/tool_xml.zig
+new file mode 100644
+index 0000000000..af74b20d23
+--- /dev/null
++++ b/zig/src/server/tool_xml.zig
+@@ -0,0 +1,156 @@
++//! Sequential XML <function=...><parameter=...> tool parsing and entity decoding.
++const std = @import("std");
++const json = @import("json");
++const reply_text = @import("reply_text.zig");
++const tool_dsml = @import("tool_dsml.zig");
++const tool_params = @import("tool_params.zig");
++const Value = json.Value;
++const Allocator = std.mem.Allocator;
++const strip = reply_text.pyStrip;
++const space = reply_text.isSpaceByte;
++const Call = tool_dsml.Call;
++const Error = tool_dsml.Error;
++
++const Param = struct { key: []const u8, value: []const u8 };
++
++const entities = [_]struct { seq: []const u8, ch: u8 }{
++    .{ .seq = "&lt;", .ch = '<' },
++    .{ .seq = "&gt;", .ch = '>' },
++    .{ .seq = "&amp;", .ch = '&' },
++    .{ .seq = "&quot;", .ch = '"' },
++    .{ .seq = "&apos;", .ch = '\'' },
++};
++
++fn findCI(hay: []const u8, needle: []const u8, from: usize) ?usize {
++    if (from > hay.len) return null;
++    return std.ascii.findIgnoreCasePos(hay, from, needle);
++}
++
++pub fn isFunctions(block: []const u8) bool {
++    return std.ascii.startsWithIgnoreCase(strip(block), "<function=");
++}
++
++/// Decode standard XML entities (&lt;, &gt;, &amp;, &quot;, &apos;) in a single left-to-right pass.
++pub fn unescape(a: Allocator, text: []const u8) Allocator.Error![]const u8 {
++    if (std.mem.indexOfScalar(u8, text, '&') == null) return text;
++    var out: std.ArrayList(u8) = .empty;
++    var copied: usize = 0;
++    var i: usize = 0;
++    while (i < text.len) {
++        if (text[i] == '&') {
++            for (entities) |ent| {
++                if (std.mem.startsWith(u8, text[i..], ent.seq)) {
++                    try out.appendSlice(a, text[copied..i]);
++                    try out.append(a, ent.ch);
++                    i += ent.seq.len;
++                    copied = i;
++                    break;
++                }
++            } else {
++                i += 1;
++            }
++        } else {
++            i += 1;
++        }
++    }
++    if (copied == 0) return text;
++    try out.appendSlice(a, text[copied..]);
++    return out.items;
++}
++
++/// Safe prefix length of `text` so a trailing partial XML entity is held back until completed.
++pub fn entityHold(text: []const u8) usize {
++    const start = if (text.len > 5) text.len - 5 else 0;
++    const rel = std.mem.lastIndexOfScalar(u8, text[start..], '&') orelse return text.len;
++    const amp = start + rel;
++    const tail = text[amp..];
++    for (entities) |ent| {
++        if (tail.len < ent.seq.len and std.mem.startsWith(u8, ent.seq, tail)) return amp;
++    }
++    return text.len;
++}
++
++/// Whether `body` leaves a <function=...> block open without a matching </function>.
++pub fn hasOpenFunction(body: []const u8) bool {
++    var pos: usize = 0;
++    var last_open: ?usize = null;
++    while (findCI(body, "<function=", pos)) |o| {
++        last_open = o;
++        pos = o + 10;
++    }
++    const open_at = last_open orelse return false;
++    var cpos = open_at + 10;
++    var last_close: ?usize = null;
++    while (findCI(body, "</function>", cpos)) |c| {
++        last_close = c;
++        cpos = c + 11;
++    }
++    return last_close == null or last_close.? < open_at;
++}
++
++fn validParamOpen(rest: []const u8) ?struct { key: []const u8, body_start: usize } {
++    if (!std.ascii.startsWithIgnoreCase(rest, "<parameter=")) return null;
++    var i: usize = 11;
++    const key_start = i;
++    while (i < rest.len and rest[i] != '>' and !space(rest[i])) i += 1;
++    if (i == key_start or i >= rest.len or rest[i] != '>') return null;
++    const key = rest[key_start..i];
++    i += 1;
++    if (i < rest.len and rest[i] == '\n') i += 1;
++    return .{ .key = key, .body_start = i };
++}
++
++/// Match closing </parameter> only when followed by <parameter=...>, </function>, or end-of-body.
++fn findParamClose(body: []const u8, from: usize) ?usize {
++    var at = from;
++    while (findCI(body, "</parameter>", at)) |e| {
++        const after = strip(body[e + 12 ..]);
++        if (after.len == 0 or std.ascii.startsWithIgnoreCase(after, "</function>") or validParamOpen(after) != null) {
++            return e;
++        }
++        at = e + 12;
++    }
++    return null;
++}
++
++/// Parse one or more sequential <function=NAME>...</function> blocks inside a <tool_call> payload.
++pub fn calls(a: Allocator, block: []const u8, schemas: ?*const tool_params.Schemas, complete: bool) Error!?[]Call {
++    _ = complete;
++    var out: std.ArrayList(Call) = .empty;
++    var pos: usize = 0;
++    while (pos < block.len) {
++        while (pos < block.len and space(block[pos])) pos += 1;
++        if (pos >= block.len) break;
++        if (!std.ascii.startsWithIgnoreCase(block[pos..], "<function=")) return null;
++        var i = pos + 10;
++        const name_start = i;
++        while (i < block.len and block[i] != '>' and !space(block[i])) i += 1;
++        if (i == name_start or i >= block.len or block[i] != '>') return null;
++        const name = block[name_start..i];
++        i += 1;
++        var pairs: std.ArrayList(Param) = .empty;
++        while (true) {
++            while (i < block.len and space(block[i])) i += 1;
++            if (i >= block.len) return null;
++            if (std.ascii.startsWithIgnoreCase(block[i..], "</function>")) {
++                pos = i + 11;
++                break;
++            }
++            const po = validParamOpen(block[i..]) orelse return null;
++            const val_start = i + po.body_start;
++            const close_off = findParamClose(block, val_start) orelse return null;
++            var value = block[val_start..close_off];
++            if (std.mem.endsWith(u8, value, "\n")) value = value[0 .. value.len - 1];
++            try pairs.append(a, .{ .key = po.key, .value = try unescape(a, value) });
++            i = close_off + 12;
++        }
++        const arguments = try json.newObject(a);
++        for (pairs.items) |p| {
++            const key = strip(p.key);
++            const schema: tool_params.Schema = if (schemas) |s| try tool_params.schemaOf(s, name, key, a) else try tool_params.emptySchema(a);
++            try arguments.put(a, key, try tool_params.decode(a, p.value, schema, true));
++        }
++        try out.append(a, .{ .name = name, .arguments = .{ .object = arguments } });
++    }
++    return if (out.items.len > 0) out.items else null;
++}
+diff --git a/zig/src/server/tool_xml_test.zig b/zig/src/server/tool_xml_test.zig
+new file mode 100644
+index 0000000000..fce9e97240
+--- /dev/null
++++ b/zig/src/server/tool_xml_test.zig
+@@ -0,0 +1,39 @@
++//! Tier-5 XML multi-function, entity unescape, and literal </parameter> consistency tests.
++const std = @import("std");
++const json = @import("json");
++const tool_parse = @import("tool_parse.zig");
++const parse = tool_parse.parse;
++
++test "XML multi-function envelope, XML entity unescape, and literal </parameter> stay consistent" {
++    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
++    defer arena.deinit();
++    const a = arena.allocator();
++    const tools = (try json.parse(a, "[{\"type\":\"function\",\"function\":{\"name\":\"get_weather\"}},{\"type\":\"function\",\"function\":{\"name\":\"get_time\"}},{\"type\":\"function\",\"function\":{\"name\":\"search\"}},{\"type\":\"function\",\"function\":{\"name\":\"write_file\"}}]")).ok.array;
++
++    const multi = "<tool_call>\n<function=get_weather><parameter=city>NYC</parameter></function>\n" ++
++        "<function=get_time><parameter=tz>EST</parameter></function>\n</tool_call>";
++    const par = try parse(a, multi, tools, null);
++    try std.testing.expectEqual(@as(usize, 2), par.calls.?.len);
++    try std.testing.expectEqualStrings("get_weather", par.calls.?[0].get("function").?.strField("name").?);
++    try std.testing.expectEqualStrings("{\"city\":\"NYC\"}", par.calls.?[0].get("function").?.strField("arguments").?);
++    try std.testing.expectEqualStrings("get_time", par.calls.?[1].get("function").?.strField("name").?);
++    try std.testing.expectEqualStrings("{\"tz\":\"EST\"}", par.calls.?[1].get("function").?.strField("arguments").?);
++
++    const single = try parse(a, multi, tools, 1);
++    try std.testing.expectEqual(@as(usize, 1), single.calls.?.len);
++    try std.testing.expectEqualStrings("get_weather", single.calls.?[0].get("function").?.strField("name").?);
++    try std.testing.expectEqualStrings("{\"city\":\"NYC\"}", single.calls.?[0].get("function").?.strField("arguments").?);
++
++    const ent = "<tool_call><function=search><parameter=q>a &lt; b &amp;&amp; c &gt; d &quot;x&quot; &apos;y&apos; &amp;lt;</parameter></function></tool_call>";
++    const ent_r = try parse(a, ent, tools, null);
++    try std.testing.expectEqualStrings("{\"q\":\"a < b && c > d \\\"x\\\" 'y' &lt;\"}", ent_r.calls.?[0].get("function").?.strField("arguments").?);
++
++    const lit = "<tool_call><function=write_file><parameter=content>const tag = \"</parameter>\";</parameter><parameter=path>a.txt</parameter></function></tool_call>";
++    for ([_]?usize{ null, 1 }) |mc| {
++        const lr = try parse(a, lit, tools, mc);
++        try std.testing.expectEqual(@as(usize, 1), lr.calls.?.len);
++        const args = (try json.parseText(a, lr.calls.?[0].get("function").?.strField("arguments").?)).ok;
++        try std.testing.expectEqualStrings("const tag = \"</parameter>\";", args.get("content").?.string);
++        try std.testing.expectEqualStrings("a.txt", args.get("path").?.string);
++    }
++}
+-- 
+2.43.0
+

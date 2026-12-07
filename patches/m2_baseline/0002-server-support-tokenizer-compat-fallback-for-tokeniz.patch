@@ -4,6 +4,8 @@ Date: Sat, 5 Dec 2026 10:39:32 +0000
 Subject: [PATCH 2/3] server: support tokenizer-compat/ fallback for tokenizer,
  templates, and grammar
 
+Based-on: ashhart/TensorFold (20cf98c026e8b692bb06ce5c2c873e5f524b5df3)
+Credit: Qwen/Qwen4-35B-A3B-FP8 (@Alibaba_Qwen)
 ---
  zig/src/server/hf_text.zig       | 10 ++++--
  zig/src/server/hf_text_files.zig | 55 ++++++++++++++++++++++++++++----

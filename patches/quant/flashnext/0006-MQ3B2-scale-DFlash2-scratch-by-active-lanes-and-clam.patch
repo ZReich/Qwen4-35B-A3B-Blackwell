@@ -1,0 +1,367 @@
+From 366e5aa76507ac0b4c8666c3d6110fd221240c04 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 21:46:26 +0000
+Subject: [PATCH] MQ3B2: scale DFlash2 scratch by active lanes and clamp EXL3
+ chunk<=1024 for lanes>=4 (C4 262k <=24GiB)
+
+
+Based-on: ashhart/TensorFold & RadixArk/Qwen4-35B-A3B-Dflash2
+Credit: ZReich/local-ai-lab (lane-scaled DFlash2 scratch & EXL3 C4 chunk<=1024 for <=24 GiB)
+Inspired-by: ZReich/Qwen4-35B-A3B-Blackwell (MQ3B2 Wave-2/3 memory envelope)
+---
+ zig/src/families/flashnext/cuda_dflash.zig    |   4 +-
+ .../families/flashnext/cuda_dflash_load.zig   | 228 +++++++++---------
+ zig/src/families/flashnext/cuda_lanes.zig     |   2 +-
+ .../families/flashnext/cuda_lanes_load.zig    |   4 +-
+ 4 files changed, 119 insertions(+), 119 deletions(-)
+
+diff --git a/zig/src/families/flashnext/cuda_dflash.zig b/zig/src/families/flashnext/cuda_dflash.zig
+index ba46fac963..86a349576b 100644
+--- a/zig/src/families/flashnext/cuda_dflash.zig
++++ b/zig/src/families/flashnext/cuda_dflash.zig
+@@ -8,6 +8,7 @@ const draw = @import("cuda_dflash_draw.zig");
+ const select = @import("cuda_dflash_select.zig");
+ const block = @import("cuda_dflash_block.zig");
+ pub const load = @import("cuda_dflash_load.zig").load;
++pub const loadFor = @import("cuda_dflash_load.zig").loadFor;
+ 
+ pub const BLOCK: usize = 8;
+ pub const MASK: u32 = 248077;
+@@ -138,6 +139,7 @@ pub const Drafter = struct {
+     temp: f64 = 1.0,
+     knobs: draw.Knobs = .{},
+     tap_rows: usize = MAX_CTX,
++    max_s: usize = MAX_S,
+     scratch: cuda.DeviceBuffer = undefined,
+     slots: std.ArrayList(Slot) = .empty,
+     verifies: u64 = 0,
+@@ -355,7 +357,7 @@ pub const Drafter = struct {
+ 
+     pub fn draft(dr: *Drafter, e: anytype, glue: anytype, reqs: []const Req) !void {
+         if (reqs.len == 0) return;
+-        if (reqs.len > MAX_S) return error.TooManyStreams;
++        if (reqs.len > dr.max_s) return error.TooManyStreams;
+         var tm = try dr.mark(e, null);
+         var runs: [MAX_S]Run = undefined;
+         var nr: usize = 0;
+diff --git a/zig/src/families/flashnext/cuda_dflash_load.zig b/zig/src/families/flashnext/cuda_dflash_load.zig
+index a0e13eb69b..8dccbf2344 100644
+--- a/zig/src/families/flashnext/cuda_dflash_load.zig
++++ b/zig/src/families/flashnext/cuda_dflash_load.zig
+@@ -216,26 +216,94 @@ pub fn checkConfig(gpa: std.mem.Allocator, io: std.Io, dir: []const u8) !bool {
+     return resolveConfigCausal(gpa, bytes);
+ }
+ 
+-fn maxPartBytes(e: anytype, layers: *const [df.LAYERS]df.LayerW, fc: cuda.qmmf.Weight, hproj: cuda.qmmf.Weight) usize {
++fn maxPartBytes(e: anytype, layers: *const [df.LAYERS]df.LayerW, fc: cuda.qmmf.Weight, hproj: cuda.qmmf.Weight, max_m: usize) usize {
+     const lane = e.batch_k.native_lane;
+     var best: usize = 4096;
+     best = @max(best, lane.partBytes(df.MAX_CTX, fc));
+-    best = @max(best, lane.partBytes(df.MAX_M, hproj));
++    best = @max(best, lane.partBytes(max_m, hproj));
+     for (layers) |l| {
+         best = @max(best, lane.partBytes(df.MAX_CTX, l.kv));
+-        best = @max(best, lane.partBytes(df.MAX_M, l.qkv));
+-        best = @max(best, lane.partBytes(df.MAX_M, l.o));
+-        best = @max(best, lane.partBytes(df.MAX_M, l.gu));
+-        best = @max(best, lane.partBytes(df.MAX_M, l.down));
+-        best = @max(best, lane.partBytes(df.MAX_M, l.a_proj));
+-        best = @max(best, lane.partBytes(df.MAX_M, l.m_proj));
++        best = @max(best, lane.partBytes(max_m, l.qkv));
++        best = @max(best, lane.partBytes(max_m, l.o));
++        best = @max(best, lane.partBytes(max_m, l.gu));
++        best = @max(best, lane.partBytes(max_m, l.down));
++        best = @max(best, lane.partBytes(max_m, l.a_proj));
++        best = @max(best, lane.partBytes(max_m, l.m_proj));
+     }
+-    if (e.head_q.native) |hq| best = @max(best, lane.partBytes(df.MAX_M, hq));
++    if (e.head_q.native) |hq| best = @max(best, lane.partBytes(max_m, hq));
+     return best;
+ }
+ 
++pub fn clampStreams(max_streams: usize) usize {
++    return @max(@as(usize, 1), @min(df.MAX_S, max_streams));
++}
++
++pub fn scratchBytes(max_streams: usize, tap_rows: usize, native_part_bytes: usize) usize {
++    return layoutScratch(null, max_streams, tap_rows, native_part_bytes, 0);
++}
++
++fn layoutScratch(dr: ?*Drafter, max_streams: usize, tap_rows: usize, native_part_bytes: usize, base: u64) usize {
++    const max_s = clampStreams(max_streams);
++    const max_m = max_s * df.BLOCK;
++    var sb: usize = 0;
++    const S = struct {
++        fn put(dst: ?*u64, cur: *usize, bytes: usize, b: u64) void {
++            const p = std.mem.alignForward(usize, cur.*, 256);
++            cur.* = p + bytes;
++            if (dst) |ptr| ptr.* = b + p;
++        }
++    };
++    S.put(if (dr) |x| &x.x else null, &sb, max_m * D * 2, base);
++    S.put(if (dr) |x| &x.y else null, &sb, max_m * D * 2, base);
++    S.put(if (dr) |x| &x.y2 else null, &sb, max_m * D * 2, base);
++    S.put(if (dr) |x| &x.dyn else null, &sb, max_m * df.DYN_W * 2, base);
++    S.put(if (dr) |x| &x.qkv else null, &sb, max_m * df.QKV * 2, base);
++    S.put(if (dr) |x| &x.q else null, &sb, max_m * df.QH * df.HD * 2, base);
++    S.put(if (dr) |x| &x.kb else null, &sb, max_m * KVW * 2, base);
++    S.put(if (dr) |x| &x.vb else null, &sb, max_m * KVW * 2, base);
++    S.put(if (dr) |x| &x.att else null, &sb, max_m * D * 2, base);
++    S.put(if (dr) |x| &x.a else null, &sb, max_m * D * 2, base);
++    S.put(if (dr) |x| &x.gu else null, &sb, max_m * 2 * FF * 2, base);
++    S.put(if (dr) |x| &x.act else null, &sb, max_m * FF * 2, base);
++    S.put(if (dr) |x| &x.hn else null, &sb, max_m * D * 2, base);
++    S.put(if (dr) |x| &x.xs else null, &sb, max_m * (D / 32) * 4, base);
++    S.put(if (dr) |x| &x.g else null, &sb, max_m * df.RANK * 4, base);
++    S.put(if (dr) |x| &x.logits else null, &sb, max_m * df.VOCAB * 2, base);
++    S.put(if (dr) |x| &x.native_part else null, &sb, native_part_bytes, base);
++    S.put(if (dr) |x| &x.cin else null, &sb, df.MAX_CTX * df.TAP_ROW, base);
++    S.put(if (dr) |x| &x.c1 else null, &sb, df.MAX_CTX * D * 2, base);
++    S.put(if (dr) |x| &x.ctx else null, &sb, df.MAX_CTX * D * 2, base);
++    S.put(if (dr) |x| &x.ckv else null, &sb, df.MAX_CTX * 2 * KVW * 2, base);
++    S.put(if (dr) |x| &x.taps_step else null, &sb, df.STEP_ROWS * df.TAP_ROW, base);
++    S.put(if (dr) |x| &x.taps_prefill else null, &sb, tap_rows * df.TAP_ROW, base);
++    S.put(if (dr) |x| &x.ids else null, &sb, max_m * 4, base);
++    S.put(if (dr) |x| &x.bpos else null, &sb, max_m * @sizeOf(i64), base);
++    S.put(if (dr) |x| &x.rings else null, &sb, max_s * 8, base);
++    S.put(if (dr) |x| &x.starts else null, &sb, max_s * 8, base);
++    S.put(if (dr) |x| &x.froms else null, &sb, max_s * 8, base);
++    S.put(if (dr) |x| &x.cpos else null, &sb, df.MAX_CTX * 8, base);
++    S.put(if (dr) |x| &x.crings else null, &sb, df.MAX_CTX * 8, base);
++    S.put(if (dr) |x| &x.tk else null, &sb, max_m * df.CW * 4, base);
++    S.put(if (dr) |x| &x.pv else null, &sb, max_m * 64 * df.TOPK * 4, base);
++    S.put(if (dr) |x| &x.pi else null, &sb, max_m * 64 * df.TOPK * 4, base);
++    S.put(if (dr) |x| &x.pm else null, &sb, max_m * df.QH * df.CH * 4, base);
++    S.put(if (dr) |x| &x.pl else null, &sb, max_m * df.QH * df.CH * 4, base);
++    S.put(if (dr) |x| &x.pacc else null, &sb, max_m * df.QH * df.CH * df.HD * 4, base);
++    S.put(if (dr) |x| &x.c1_async else null, &sb, df.STEP_ROWS * D * 2, base);
++    S.put(if (dr) |x| &x.ctx_async else null, &sb, df.STEP_ROWS * D * 2, base);
++    S.put(if (dr) |x| &x.ckv_async else null, &sb, df.LAYERS * df.STEP_ROWS * 2 * KVW * 2, base);
++    S.put(if (dr) |x| &x.npart_async else null, &sb, native_part_bytes, base);
++    return sb;
++}
++
+ /// Load `RadixArk/Qwen4-35B-A3B-Dflash2` onto `e`'s CUDA device as BF16 qmmf weights + scratch.
+ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bits: u8) !*Drafter {
++    return loadFor(gpa, io, e, dir, bits, df.MAX_S);
++}
++
++pub fn loadFor(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bits: u8, max_streams: usize) !*Drafter {
++    const max_s = clampStreams(max_streams);
++    const max_m = max_s * df.BLOCK;
+     if (bits != 0 and bits != 4) return error.BadDrafterBits;
+     if (wt.vocab != df.VOCAB) return error.TargetVocab;
+     const causal = try checkConfig(gpa, io, dir);
+@@ -311,6 +379,7 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+         .causal = causal,
+         .knobs = knobs,
+         .tap_rows = df.tapRows(e.chunk),
++        .max_s = max_s,
+         .log = log_n,
+         .prof = if (prof_on) io else null,
+     };
+@@ -353,99 +422,10 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     const sbytes = try l.read("candidate_selector.successor_codebook", cb_bytes);
+     for (dr.succ, 0..) |*x, i| x.* = std.mem.readInt(u16, sbytes[i * 2 ..][0..2], .little);
+ 
+-    const native_part_bytes = maxPartBytes(e, &dr.layers, dr.fc, dr.hproj);
+-    var sb: usize = 0;
+-    const S = struct {
+-        fn add(cur: *usize, bytes: usize) usize {
+-            const p = std.mem.alignForward(usize, cur.*, 256);
+-            cur.* = p + bytes;
+-            return p;
+-        }
+-    };
+-    const off_x = S.add(&sb, df.MAX_M * D * 2);
+-    const off_y = S.add(&sb, df.MAX_M * D * 2);
+-    const off_y2 = S.add(&sb, df.MAX_M * D * 2);
+-    const off_dyn = S.add(&sb, df.MAX_M * df.DYN_W * 2);
+-    const off_qkv = S.add(&sb, df.MAX_M * df.QKV * 2);
+-    const off_q = S.add(&sb, df.MAX_M * df.QH * df.HD * 2);
+-    const off_kb = S.add(&sb, df.MAX_M * KVW * 2);
+-    const off_vb = S.add(&sb, df.MAX_M * KVW * 2);
+-    const off_att = S.add(&sb, df.MAX_M * D * 2);
+-    const off_a = S.add(&sb, df.MAX_M * D * 2);
+-    const off_gu = S.add(&sb, df.MAX_M * 2 * FF * 2);
+-    const off_act = S.add(&sb, df.MAX_M * FF * 2);
+-    const off_hn = S.add(&sb, df.MAX_M * D * 2);
+-    const off_xs = S.add(&sb, df.MAX_M * (D / 32) * 4);
+-    const off_g = S.add(&sb, df.MAX_M * df.RANK * 4);
+-    const off_logits = S.add(&sb, df.MAX_M * df.VOCAB * 2);
+-    const off_npart = S.add(&sb, native_part_bytes);
+-    const off_cin = S.add(&sb, df.MAX_CTX * df.TAP_ROW);
+-    const off_c1 = S.add(&sb, df.MAX_CTX * D * 2);
+-    const off_ctx = S.add(&sb, df.MAX_CTX * D * 2);
+-    const off_ckv = S.add(&sb, df.MAX_CTX * 2 * KVW * 2);
+-    const off_tstep = S.add(&sb, df.STEP_ROWS * df.TAP_ROW);
+-    const off_tpre = S.add(&sb, dr.tap_rows * df.TAP_ROW);
+-    const off_ids = S.add(&sb, df.MAX_M * 4);
+-    const off_bpos = S.add(&sb, df.MAX_M * @sizeOf(i64));
+-    const off_rings = S.add(&sb, df.MAX_S * 8);
+-    const off_starts = S.add(&sb, df.MAX_S * 8);
+-    const off_froms = S.add(&sb, df.MAX_S * 8);
+-    const off_cpos = S.add(&sb, df.MAX_CTX * 8);
+-    const off_crings = S.add(&sb, df.MAX_CTX * 8);
+-    const off_tk = S.add(&sb, df.MAX_M * df.CW * 4);
+-    const off_pv = S.add(&sb, df.MAX_M * 64 * df.TOPK * 4);
+-    const off_pi = S.add(&sb, df.MAX_M * 64 * df.TOPK * 4);
+-    const off_pm = S.add(&sb, df.MAX_M * df.QH * df.CH * 4);
+-    const off_pl = S.add(&sb, df.MAX_M * df.QH * df.CH * 4);
+-    const off_pacc = S.add(&sb, df.MAX_M * df.QH * df.CH * df.HD * 4);
+-    const off_c1a = S.add(&sb, df.STEP_ROWS * D * 2);
+-    const off_ctxa = S.add(&sb, df.STEP_ROWS * D * 2);
+-    const off_ckva = S.add(&sb, df.LAYERS * df.STEP_ROWS * 2 * KVW * 2);
+-    const off_nparta = S.add(&sb, native_part_bytes);
+-
+-    dr.scratch = try cuda.DeviceBuffer.alloc(d, sb);
++    const native_part_bytes = maxPartBytes(e, &dr.layers, dr.fc, dr.hproj, max_m);
++    dr.scratch = try cuda.DeviceBuffer.alloc(d, scratchBytes(max_s, dr.tap_rows, native_part_bytes));
+     errdefer dr.scratch.free();
+-    const p = dr.scratch.ptr;
+-    dr.x = p + off_x;
+-    dr.y = p + off_y;
+-    dr.y2 = p + off_y2;
+-    dr.dyn = p + off_dyn;
+-    dr.qkv = p + off_qkv;
+-    dr.q = p + off_q;
+-    dr.kb = p + off_kb;
+-    dr.vb = p + off_vb;
+-    dr.att = p + off_att;
+-    dr.a = p + off_a;
+-    dr.gu = p + off_gu;
+-    dr.act = p + off_act;
+-    dr.hn = p + off_hn;
+-    dr.xs = p + off_xs;
+-    dr.g = p + off_g;
+-    dr.logits = p + off_logits;
+-    dr.native_part = p + off_npart;
+-    dr.cin = p + off_cin;
+-    dr.c1 = p + off_c1;
+-    dr.ctx = p + off_ctx;
+-    dr.ckv = p + off_ckv;
+-    dr.taps_step = p + off_tstep;
+-    dr.taps_prefill = p + off_tpre;
+-    dr.ids = p + off_ids;
+-    dr.bpos = p + off_bpos;
+-    dr.rings = p + off_rings;
+-    dr.starts = p + off_starts;
+-    dr.froms = p + off_froms;
+-    dr.cpos = p + off_cpos;
+-    dr.crings = p + off_crings;
+-    dr.tk = p + off_tk;
+-    dr.pv = p + off_pv;
+-    dr.pi = p + off_pi;
+-    dr.pm = p + off_pm;
+-    dr.pl = p + off_pl;
+-    dr.pacc = p + off_pacc;
+-    dr.c1_async = p + off_c1a;
+-    dr.ctx_async = p + off_ctxa;
+-    dr.ckv_async = p + off_ckva;
+-    dr.npart_async = p + off_nparta;
++    _ = layoutScratch(dr, max_s, dr.tap_rows, native_part_bytes, dr.scratch.ptr);
+     dr.batch_k = &e.batch_k;
+     if (df.l35AsyncEnabled()) {
+         dr.async_stream = try cuda.Stream.initPriority(d, .highest);
+@@ -463,13 +443,20 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     errdefer gpa.free(dr.h_crings);
+ 
+     var pb: usize = 0;
+-    const off_h_ids = S.add(&pb, df.MAX_M * @sizeOf(u32));
+-    const off_h_bpos = S.add(&pb, df.MAX_M * @sizeOf(i64));
+-    const off_h_rings = S.add(&pb, df.MAX_S * @sizeOf(u64));
+-    const off_h_starts = S.add(&pb, df.MAX_S * @sizeOf(i64));
+-    const off_h_froms = S.add(&pb, df.MAX_S * @sizeOf(i64));
+-    const off_h_cand = S.add(&pb, df.MAX_M * df.CW * @sizeOf(i32));
+-    const off_h_gh = S.add(&pb, df.MAX_M * df.RANK * @sizeOf(f32));
++    const P = struct {
++        fn add(cur: *usize, bytes: usize) usize {
++            const pos = std.mem.alignForward(usize, cur.*, 256);
++            cur.* = pos + bytes;
++            return pos;
++        }
++    };
++    const off_h_ids = P.add(&pb, max_m * @sizeOf(u32));
++    const off_h_bpos = P.add(&pb, max_m * @sizeOf(i64));
++    const off_h_rings = P.add(&pb, max_s * @sizeOf(u64));
++    const off_h_starts = P.add(&pb, max_s * @sizeOf(i64));
++    const off_h_froms = P.add(&pb, max_s * @sizeOf(i64));
++    const off_h_cand = P.add(&pb, max_m * df.CW * @sizeOf(i32));
++    const off_h_gh = P.add(&pb, max_m * df.RANK * @sizeOf(f32));
+     var hb = try cuda.HostBuffer.alloc(d, pb);
+     errdefer hb.free();
+     dr.pin_host = hb;
+@@ -480,13 +467,13 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+             return std.mem.bytesAsSlice(T, raw[0 .. count * @sizeOf(T)]);
+         }
+     }.of;
+-    dr.h_ids = hbSlice(hb.bytes, off_h_ids, u32, df.MAX_M);
+-    dr.h_bpos = hbSlice(hb.bytes, off_h_bpos, i64, df.MAX_M);
+-    dr.h_rings = hbSlice(hb.bytes, off_h_rings, u64, df.MAX_S);
+-    dr.h_starts = hbSlice(hb.bytes, off_h_starts, i64, df.MAX_S);
+-    dr.h_froms = hbSlice(hb.bytes, off_h_froms, i64, df.MAX_S);
+-    dr.cand = hbSlice(hb.bytes, off_h_cand, i32, df.MAX_M * df.CW);
+-    dr.gh = hbSlice(hb.bytes, off_h_gh, f32, df.MAX_M * df.RANK);
++    dr.h_ids = hbSlice(hb.bytes, off_h_ids, u32, max_m);
++    dr.h_bpos = hbSlice(hb.bytes, off_h_bpos, i64, max_m);
++    dr.h_rings = hbSlice(hb.bytes, off_h_rings, u64, max_s);
++    dr.h_starts = hbSlice(hb.bytes, off_h_starts, i64, max_s);
++    dr.h_froms = hbSlice(hb.bytes, off_h_froms, i64, max_s);
++    dr.cand = hbSlice(hb.bytes, off_h_cand, i32, max_m * df.CW);
++    dr.gh = hbSlice(hb.bytes, off_h_gh, f32, max_m * df.RANK);
+ 
+     try e.stream.synchronize();
+     std.log.info("flashnext: DFlash2 drafter loaded ({s}, tap={s}, 5 layers, mask={d}, context=1M)", .{ if (fp8_layers) "MXFP8" else "BF16", @tagName(dr.tap_mode), df.MASK });
+@@ -585,3 +572,14 @@ test "flashnext dflash: resolveConfigCausal honors explicit is_causal and slidin
+     try std.testing.expect(try resolveConfigCausal(std.testing.allocator, unset_sliding));
+     try std.testing.expect(!(try resolveConfigCausal(std.testing.allocator, unset_full)));
+ }
++
++test "flashnext dflash: clampStreams and scratchBytes scale with active stream count" {
++    try std.testing.expectEqual(@as(usize, 1), clampStreams(0));
++    try std.testing.expectEqual(@as(usize, 4), clampStreams(4));
++    try std.testing.expectEqual(df.MAX_S, clampStreams(64));
++    const s1 = scratchBytes(1, df.MAX_CTX, 4096);
++    const s4 = scratchBytes(4, df.MAX_CTX, 4096);
++    const s32 = scratchBytes(32, df.MAX_CTX, 4096);
++    try std.testing.expect(s1 < s4 and s4 < s32);
++    try std.testing.expect(s32 - s4 > 150 * 1024 * 1024);
++}
+diff --git a/zig/src/families/flashnext/cuda_lanes.zig b/zig/src/families/flashnext/cuda_lanes.zig
+index 85dae53492..45548b98b5 100644
+--- a/zig/src/families/flashnext/cuda_lanes.zig
++++ b/zig/src/families/flashnext/cuda_lanes.zig
+@@ -72,7 +72,7 @@ pub fn Namespace(comptime Tri: type) type {
+         }
+         pub const takes_drafter = true;
+         pub const Proposers = @import("cuda_lanes_load.zig").Proposers;
+-        pub const Options = struct { vision: ?@import("cuda_images.zig").Limits = null, context: usize, drafts: bool, segments: usize = 1, slide: bool = false, tp: usize = 1, rank: usize = 0, master: ?[]const u8 = null, master_port: u16 = 29551, one_stream: bool = false, kv8: bool = false, drafter: ?[]const u8 = null, drafter_bits: u8 = 4 };
++        pub const Options = struct { vision: ?@import("cuda_images.zig").Limits = null, context: usize, drafts: bool, segments: usize = 1, slide: bool = false, tp: usize = 1, rank: usize = 0, master: ?[]const u8 = null, master_port: u16 = 29551, one_stream: bool = false, lanes: u32 = 1, kv8: bool = false, drafter: ?[]const u8 = null, drafter_bits: u8 = 4 };
+         /// Living Weights' learner (--slide): lessons put neurons in each layer's pocket beside its shared expert.
+         pub const slide = slide_mod.Slide(Tri);
+         /// The first file a lesson would rewrite through a link, or null: a teaching copy may hard-link the others.
+diff --git a/zig/src/families/flashnext/cuda_lanes_load.zig b/zig/src/families/flashnext/cuda_lanes_load.zig
+index 756e7357dc..cc3bbd5bc9 100644
+--- a/zig/src/families/flashnext/cuda_lanes_load.zig
++++ b/zig/src/families/flashnext/cuda_lanes_load.zig
+@@ -35,7 +35,7 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+     const checked = try config.read(gpa, io, dir);
+     const mode = checked.mode;
+     const chunk_env = @import("sys").environment.rawText("TF_FLASHNEXT_CHUNK");
+-    if (mode == .exl3 and !o.one_stream and (chunk_env == null or chunk_env.?.len == 0)) chunk = @min(chunk, 1536);
++    if (mode == .exl3 and !o.one_stream and (chunk_env == null or chunk_env.?.len == 0)) chunk = @min(chunk, if (o.lanes >= 4) @as(usize, 1024) else 1536);
+     if (captured != null and !@import("cuda_widths.zig").capturedServes(checked.widths)) {
+         std.log.err("flashnext: config.json's num_experts_per_tok is {d}; a captured kernel set routes top-{d} only", .{ checked.widths.top_k, @import("cuda_prompt_wt.zig").slots - 1 });
+         return error.FlashNextWidthsOnCapturedGlue;
+@@ -109,7 +109,7 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+     _ = try own.engine.reserve(@max(@min(o.context, own.engine.chunk), if (o.slide) @as(usize, @import("cuda_train.zig").pack_rows) else 0));
+     // DFlash2 (--drafter) or MTP head unless --no-drafts
+     if (o.drafts and o.drafter != null) {
+-        own.dflash = try dflash.load(gpa, io, e, o.drafter.?, o.drafter_bits);
++        own.dflash = try dflash.loadFor(gpa, io, e, o.drafter.?, o.drafter_bits, o.lanes);
+         own.scorer = try mtp.Scorer.init(gpa, driver);
+         own.depth = dflash.BLOCK - 1;
+         own.depth_greedy = dflash.BLOCK - 1;
+-- 
+2.43.0
+

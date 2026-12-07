@@ -372,8 +372,13 @@ class _MockHandler(BaseHTTPRequestHandler):
             user_text = prompt_fmt
 
         prompt_toks = tokenize_lossless(prompt_fmt)
-        max_toks = int(body.get("max_tokens", body.get("max_completion_tokens", 256)))
-        if max_toks < 1:
+        raw_max_toks = body.get("max_tokens", body.get("max_completion_tokens", 256))
+        try:
+            max_toks = int(raw_max_toks)
+        except (TypeError, ValueError):
+            self._send_err(400, "max_tokens must be an integer", param="max_tokens")
+            return
+        if isinstance(raw_max_toks, bool) or max_toks < 1:
             self._send_err(400, "max_tokens must be >= 1", param="max_tokens")
             return
         if len(prompt_toks) + max_toks > cfg.max_model_len:
@@ -387,8 +392,11 @@ class _MockHandler(BaseHTTPRequestHandler):
         content, tool_calls = generate_answer(user_text, max_toks, seed, temp, body.get("tools"), body.get("tool_choice"))
         if cfg.break_quality and ("FINAL:" in user_text or "\\boxed{}" in user_text or "```python```" in user_text):
             content = "BROKEN_CANDIDATE_OUTPUT"
-        elif cfg.break_code_only and "covered_at_least_k" in user_text:
-            content = "```python\ndef covered_at_least_k(intervals, k): return -1\n```"
+        elif cfg.break_code_only and ("covered_at_least_k" in user_text or "eval_expr" in user_text):
+            if "eval_expr" in user_text:
+                content = "```python\ndef eval_expr(s): return 0\n```"
+            else:
+                content = "```python\ndef covered_at_least_k(intervals, k): return -1\n```"
 
         with self.state.lock:
             self.state.call_counter += 1

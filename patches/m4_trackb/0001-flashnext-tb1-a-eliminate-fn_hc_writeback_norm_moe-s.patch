@@ -9,7 +9,9 @@ by packing bf16-rounded hv values as uint32_t pairs, fix fn_hc_upmix* acc[4][4]-
 stack frames, add fn_hc_dense_mix8_clean skipping unused XSM reductions for native paths,
 and relax cuda_batch_hc.zig fuses() from n>=64 to n>=1 (dims == wt.dims).
 
-Attribution: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab).
+Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, HybridQuant (arXiv:2611.38968)
 ---
  zig/kernels/cuda/flashnext_hc.cu             |  41 ++---
  zig/kernels/cuda/flashnext_hc_dense.cuh      |  17 ++

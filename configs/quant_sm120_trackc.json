@@ -1,0 +1,123 @@
+{
+  "schema": "quant_sm120_trackc_v1",
+  "milestone": "MQ3B2",
+  "headline_pillar_order": "1x C1 FIRST",
+  "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+  "base_checkpoint": "Qwen/Qwen4-35B-A3B-FP8",
+  "drafter": "RadixArk/Qwen4-35B-A3B-Dflash2",
+  "drafter_revision": "cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7",
+  "engine": {
+    "name": "TensorFold (flashnext)",
+    "base_commit": "7eb5b8891675382e039226dce914f67642433e85",
+    "head_commit": "a33061edacf9bcf147d18635db04f3f7e60382e3",
+    "docker_image": "tensorfold-qwen4:fn-quant-sm120",
+    "docker_image_sha256": "sha256:0e139e649919c1e26a3486fdbb6470a1d05bb3a81f57aa3cdc21c0890c442088",
+    "target_sm": ["120", "121"],
+    "patch_series": "patches/quant/flashnext/"
+  },
+  "recipe_name": "Opus W9-L01 mask=1 (EXL3-3090-v1 + FlashNext + DFlash2)",
+  "required_explicit_env": {
+    "TF_FLASHNEXT_KV_CACHE": "sealkv3",
+    "TF_FLASHNEXT_KV_FP8_MASK": "1"
+  },
+  "verified_default_env": {
+    "TF_FLASHNEXT_DFLASH2_FP8": "1",
+    "TF_FLASHNEXT_HEAD_FP8": "1",
+    "TF_FLASHNEXT_HEAD_RERANK": "1",
+    "TF_FLASHNEXT_WINDOW_GRAPH_PARITY": "1",
+    "TF_FLASHNEXT_SLOT_TILT": "1",
+    "TF_FLASHNEXT_EXL3_QMMF": "0",
+    "TF_FLASHNEXT_EXL3_DETERMINISTIC": "1",
+    "TF_FLASHNEXT_GDN_BFP15": "0",
+    "TF_FLASHNEXT_DECODE_GRAPH": "0"
+  },
+  "precision_policy": {
+    "routed_moe": "exl3_mcg_2.633bpw_shared_gu_in",
+    "gdn_projections": "bf16 (W11-NEON-07 in_proj_ba protected BF16)",
+    "gdn_recurrent_state": "fp32 (C11 Shin arXiv:2611.38968)",
+    "control_tensors": "bf16 (llama.cpp PR #33685 / fish2lab)",
+    "qsa_kv_cache": "sealkv3 FWHT-16 + Layer 0 FP8 KV (Opus W9-L01 mask=1, SealKV arXiv:2612.02036)",
+    "lm_head": "mxfp8 + uint4 mapped pinned-host BF16 top-96 rerank (-970 MiB VRAM)",
+    "ple_table": "host_mmap_f8_e4m3 (0 GiB GPU VRAM)"
+  },
+  "power_profiles_sm120": {
+    "hardware_default_300w": {
+      "nvidia_smi_pl_w": 300,
+      "behavior": "Permits brief sub-second VBIOS prefill transients (~302.5-305.0 W); 1x C1 DFlash2 290.45-291.87 tok/s."
+    },
+    "zero_overshoot_285w": {
+      "nvidia_smi_pl_w": 285,
+      "behavior": "Strict 0 NVML samples > 300.00 W (286.37-289.86 W max); 1x C1 DFlash2 282.65-290.64 tok/s (274.48 2-rep Auditor)."
+    }
+  },
+  "launch_profiles": {
+    "p1_interactive_262k": {
+      "description": "Single-stream interactive & long-context (<= 22.20 GiB @ 262K, 255K Needle PASS)",
+      "cli_args": [
+        "serve",
+        "--model", "/models/Qwen4-35B-A3B-EXL3-3090-v1",
+        "--drafter", "/models/Qwen4-35B-A3B-Dflash2",
+        "--parallel", "1",
+        "--context", "262144",
+        "--kv-cache", "fp8",
+        "--prompt-cache-gib", "1"
+      ],
+      "exl3_chunk_rows": 8192,
+      "verified_peak_vram_mib": 22728,
+      "verified_peak_vram_gib": 22.195,
+      "fits_24576_mib": true
+    },
+    "p3_multi_262k": {
+      "description": "3-stream concurrent full 262K with 1 GiB prompt cache (<= 22.24 GiB)",
+      "cli_args": [
+        "serve",
+        "--model", "/models/Qwen4-35B-A3B-EXL3-3090-v1",
+        "--drafter", "/models/Qwen4-35B-A3B-Dflash2",
+        "--parallel", "3",
+        "--context", "262144",
+        "--kv-cache", "fp8",
+        "--prompt-cache-gib", "1"
+      ],
+      "exl3_chunk_rows": 1536,
+      "verified_peak_vram_mib_range": [22518, 22772],
+      "verified_peak_vram_gib_range": [21.99, 22.238],
+      "fits_24576_mib": true
+    },
+    "p4_max_concurrency_261_8k": {
+      "description": "4-stream concurrent <= 261.8K post-PF32k (23.28-23.84 GiB) or <= 262,115+20 decode-only (24,530 MiB)",
+      "cli_args": [
+        "serve",
+        "--model", "/models/Qwen4-35B-A3B-EXL3-3090-v1",
+        "--drafter", "/models/Qwen4-35B-A3B-Dflash2",
+        "--parallel", "4",
+        "--context", "262144",
+        "--kv-cache", "fp8",
+        "--prompt-cache-gib", "0"
+      ],
+      "exl3_chunk_rows": 1024,
+      "verified_limits": {
+        "c4_256k_post_pf32k_mib": 23684,
+        "c4_261_8k_post_pf32k_mib_range": [23840, 24412],
+        "c4_262072_warm_graph_mib": 24196,
+        "c4_262115_plus_20_only_decode_mib": 24530,
+        "c4_262124_plus_20_post_pf32k_caveat_mib": [24660, 24664]
+      },
+      "fits_24576_mib_up_to_261_8k_post_pf": true,
+      "fits_24576_mib_decode_only_262115": true,
+      "post_pf32k_262124_overshoot_mib": [84, 88]
+    }
+  },
+  "attributions": [
+    "ashhart/TensorFold (@ashxhart)",
+    "devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)",
+    "MiaAI-Lab/exl3-fast-quant (@MiaAI_lab, Mia-AiLab, exl3_mxfp8.cu)",
+    "turboderp-org/exllamav3",
+    "RadixArk/Qwen4-35B-A3B-Dflash2",
+    "z-lab/dflash",
+    "fish2lab (llama.cpp PR #33685)",
+    "@0xironyAditya (Bench Lab & arXiv:2611.15671)",
+    "SealKV (arXiv:2612.02036)",
+    "HybridQuant (arXiv:2611.38968)",
+    "ZReich/local-ai-lab"
+  ]
+}

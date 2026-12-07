@@ -216,7 +216,7 @@ def run_math_suite(client: TensorFoldClient, model: str, *, reasoning_effort: st
         r = client.chat(
             [{"role": "user", "content": q}],
             model=model,
-            max_tokens=512,
+            max_tokens=2048,
             temperature=0.0,
             seed=42 + idx,
             reasoning_effort=reasoning_effort,
@@ -250,7 +250,7 @@ def run_hard20_suite(client: TensorFoldClient, model: str, *, reasoning_effort: 
     verify_hard20_ground_truth()
     m_ok = 0
     for idx, (pid, q, gt) in enumerate(HARD20_MATH):
-        r = client.chat([{"role": "user", "content": q}], model=model, max_tokens=512, temperature=0.0, seed=42 + idx, reasoning_effort=reasoning_effort)
+        r = client.chat([{"role": "user", "content": q}], model=model, max_tokens=2048, temperature=0.0, seed=42 + idx, reasoning_effort=reasoning_effort)
         if extract_final_int(r.content) == gt:
             m_ok += 1
     c_ok = 0

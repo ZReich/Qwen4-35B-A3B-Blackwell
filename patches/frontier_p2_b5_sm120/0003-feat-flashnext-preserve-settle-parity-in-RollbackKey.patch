@@ -1,0 +1,35 @@
+From 65debb641ed9aca75b67d6d448aeb1679d324e24 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 19:38:56 +0000
+Subject: [PATCH 3/4] feat(flashnext): preserve settle parity in RollbackKey
+ graph cache
+
+Based-on: ashhart/TensorFold (a6d86e3bb6a9a55d41353391a1fe3bed2639f096)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, MiaAI-Lab, turboderp-org/exllamav3
+---
+ zig/src/families/flashnext/cuda_window_graph.zig | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/zig/src/families/flashnext/cuda_window_graph.zig b/zig/src/families/flashnext/cuda_window_graph.zig
+index 2bddc6c5e6..c616a3c35e 100644
+--- a/zig/src/families/flashnext/cuda_window_graph.zig
++++ b/zig/src/families/flashnext/cuda_window_graph.zig
+@@ -235,6 +235,15 @@ pub const RollbackKey = struct {
+         for (seq.conv) |b| h.values(&[_]u64{b.ptr});
+         for (seq.state) |b| h.values(&[_]u64{b.ptr});
+         h.keep(&d.keep);
++        if (retainSettleGraphs() and seq.state.len != 0) {
++            var parity: u64 = 0;
++            for (d.keep.layers) |layer| {
++                if (layer.state_out == 0) continue;
++                parity = @intFromBool(seq.state[0].ptr < layer.state_out);
++                break;
++            }
++            h.fixed(parity);
++        }
+         return .{ .keep = @intCast(keep), .shape = h.shape.final(), .moving = h.moving.final() };
+     }
+ };
+-- 
+2.43.0
+

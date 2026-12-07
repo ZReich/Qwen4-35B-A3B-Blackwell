@@ -8,10 +8,9 @@ Subject: [PATCH 4/6] flashnext(fn-1/stack3): fn_qsa_scores_4x4 (0 B spills
 - Revert EXP-072b decReadout after isolating 1-2 BF16 ULP MMA drift (P03/P04 Canary fail + 80x/step getenv overhead) and log FREE_RIDE + EXP-072b as killed in FN-1 ledger.
 - Fix uninitialized r.engine.kv = .bf16 in cuda_lanes_admission_test.zig (5 host tests PASS).
 
-Attribution:
-- ashhart/TensorFold (Apache-2.0/MIT)
-- devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (Apache-2.0, adapted from MiaAI-Lab)
-- RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b2187)
+Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash
 ---
  zig/kernels/cuda/flashnext_attn_lanes.cuh     |  6 ++
  zig/src/families/flashnext/cuda_glue.zig      | 73 ++++---------------

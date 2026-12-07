@@ -15,8 +15,9 @@ Final TB1 verify: C1 code 48.7, C4 code 171.5, cold_16k 47.93 (+4.5%),
 Agentic GEO_ALL=131.6 (+71.1%), GEO_JSON=148.4 (+136.7%), exact 6/6 + --pad 3072,
 Math 10/10, Code 5/5, Hard-20 19/20, 135k needle 100%.
 
-Attribution: ashhart/TensorFold, devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (MiaAI-Lab),
-RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, Frontier contributors.
+Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, HybridQuant (arXiv:2611.38968)
 ---
  docs/environment-names.md                     |   6 +
  zig/src/families/flashnext/cuda_dflash.zig    |   2 +-

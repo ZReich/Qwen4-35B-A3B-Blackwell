@@ -1,0 +1,90 @@
+From 510e67aece4ab18f1e749eb1fc87ab857e0e1d5b Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 21:07:15 +0000
+Subject: [PATCH 2/2] flashnext(fp2-b5): preserve DFlash2 slot bias across
+ noteVerify, reset on restart
+
+Based-on: ashhart/TensorFold (dc566502426da509977ad5ec79b24016a937f8f0)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash, MiaAI-Lab, turboderp-org/exllamav3
+---
+ zig/src/families/flashnext/cuda_dflash.zig | 52 +++++++++++++++++++++-
+ 1 file changed, 51 insertions(+), 1 deletion(-)
+
+diff --git a/zig/src/families/flashnext/cuda_dflash.zig b/zig/src/families/flashnext/cuda_dflash.zig
+index 91369c4d1..4cae089c3 100644
+--- a/zig/src/families/flashnext/cuda_dflash.zig
++++ b/zig/src/families/flashnext/cuda_dflash.zig
+@@ -274,12 +274,20 @@ pub const Drafter = struct {
+         const s = try dr.slot(i);
+         s.from = @intCast(from);
+         s.v_rows = 0;
++        s.last_pos = -1;
++        s.last_len = 0;
++        s.last_drafts = @splat(0);
++        s.bias_id = @splat(std.math.maxInt(u32));
++        s.bias_val = @splat(0.0);
+     }
+ 
+     pub fn noteVerify(dr: *Drafter, i: u32, row0: usize, rows: usize, pos0: usize, first: bool) !void {
+         if (first) dr.verifies += 1;
+         const s = try dr.slot(i);
+-        s.* = .{ .ring = s.ring, .from = s.from, .v_step = dr.verifies, .v_row0 = row0, .v_rows = rows, .v_pos0 = @intCast(pos0) };
++        s.v_step = dr.verifies;
++        s.v_row0 = row0;
++        s.v_rows = rows;
++        s.v_pos0 = @intCast(pos0);
+     }
+ 
+     pub const promptSegment = ingestPrompt;
+@@ -432,6 +440,48 @@ test "flashnext dflash: promptRun retains only last 2048 window positions" {
+     try t.expectEqual(@as(u64, 0x2000 + (500 + 452) * TAP_ROW), r.taps);
+ }
+ 
++test "flashnext dflash: noteVerify preserves bias state and restart clears it" {
++    const a = std.testing.allocator;
++    var d: cuda.Driver = .{ .lib = undefined, .api = undefined };
++    var dr: Drafter = undefined;
++    dr.gpa = a;
++    dr.d = &d;
++    dr.slots = .empty;
++    dr.verifies = 0;
++    defer dr.slots.deinit(a);
++
++    try dr.slots.append(a, .{
++        .ring = .{ .d = &d, .ptr = 0x1000, .len = 16, .borrowed = true },
++        .from = 12,
++        .last_pos = 42,
++        .last_len = 7,
++    });
++    dr.slots.items[0].last_drafts[0] = 777;
++    dr.slots.items[0].bias_id[3] = 999;
++    dr.slots.items[0].bias_val[3] = 0.55;
++
++    try dr.noteVerify(0, 4, 8, 50, true);
++    try std.testing.expectEqual(@as(u64, 1), dr.slots.items[0].v_step);
++    try std.testing.expectEqual(@as(usize, 4), dr.slots.items[0].v_row0);
++    try std.testing.expectEqual(@as(usize, 8), dr.slots.items[0].v_rows);
++    try std.testing.expectEqual(@as(i64, 50), dr.slots.items[0].v_pos0);
++    try std.testing.expectEqual(@as(i64, 12), dr.slots.items[0].from);
++    try std.testing.expectEqual(@as(i64, 42), dr.slots.items[0].last_pos);
++    try std.testing.expectEqual(@as(u8, 7), dr.slots.items[0].last_len);
++    try std.testing.expectEqual(@as(u32, 777), dr.slots.items[0].last_drafts[0]);
++    try std.testing.expectEqual(@as(u32, 999), dr.slots.items[0].bias_id[3]);
++    try std.testing.expectEqual(@as(f32, 0.55), dr.slots.items[0].bias_val[3]);
++
++    try dr.restart(0, 99);
++    try std.testing.expectEqual(@as(i64, 99), dr.slots.items[0].from);
++    try std.testing.expectEqual(@as(usize, 0), dr.slots.items[0].v_rows);
++    try std.testing.expectEqual(@as(i64, -1), dr.slots.items[0].last_pos);
++    try std.testing.expectEqual(@as(u8, 0), dr.slots.items[0].last_len);
++    try std.testing.expectEqual(@as(u32, 0), dr.slots.items[0].last_drafts[0]);
++    try std.testing.expectEqual(std.math.maxInt(u32), dr.slots.items[0].bias_id[3]);
++    try std.testing.expectEqual(@as(f32, 0.0), dr.slots.items[0].bias_val[3]);
++}
++
+ test {
+     _ = draw;
+     _ = select;
+-- 
+2.43.0
+

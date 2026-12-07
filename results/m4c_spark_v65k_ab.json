@@ -1,0 +1,291 @@
+{
+  "schema": "m4c_spark_v65k_ab_v1",
+  "headline_pillar_order": "1x C1 FIRST",
+  "milestone": "M4C",
+  "timestamp": "2026-12-07T03:00:00Z",
+  "hardware": {
+    "platform": "NVIDIA DGX Spark (GB10)",
+    "arch": "sm_121",
+    "sms": 20,
+    "unified_memory_gib": 121.6,
+    "bandwidth_gb_s": 273,
+    "hosts": [
+      "spark-1",
+      "spark-2"
+    ]
+  },
+  "software": {
+    "engine": "ashhart/TensorFold (flashnext M4C unified adaptive sm_120/sm_121/EXL3 + V65K)",
+    "commit": "7b61727ee1d28a7c42f3455110086f8b389ef67b",
+    "branch": "qwen4-m4c-unified",
+    "build_flags": "-Doptimize=ReleaseFast -Dsm=120,121 -Dnative-fp-decode=true",
+    "unit_tests": {
+      "test-flashnext-dflash-host": "48/48 pass",
+      "test-environment-report-host": "55/55 pass",
+      "test-env-defaults-host": "165/166 pass (1 skipped)",
+      "test-flashnext-draft-rule-host": "6/6 pass"
+    },
+    "docker_image": "tensorfold-qwen4:m4c-unified-sm121",
+    "docker_image_sha256_spark1": "sha256:4060de4cc33e19ee13e2f762d792b6cca674e0caa80ffb7d79712fa984529aaf",
+    "docker_image_sha256_spark2": "sha256:4060de4cc33e19ee13e2f762d792b6cca674e0caa80ffb7d79712fa984529aaf",
+    "images_identical": true,
+    "drafter": "RadixArk/Qwen4-35B-A3B-Dflash2@cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7",
+    "attribution": [
+      "SSHdotCodes (https://github.com/SSHdotCodes/qwen4-35b-a3b-pro6000) — TF_FLASHNEXT_DFLASH_V65K 65,024 static + 512 FIFO ring NVFP4 draft vocab + top-16 BF16 rerank",
+      "tonyd2wild — TF_FLASHNEXT_TABLE_WARM=1 madvise page-cache warm-up",
+      "ashhart/TensorFold (Apache-2.0 / MIT)",
+      "RadixArk/Qwen4-35B-A3B-Dflash2 & z-lab/dflash (MIT)",
+      "turboderp-org/exllamav3 (MIT) & MiaAI-Lab/exl3-fast-quant (MIT/Apache-2.0)"
+    ]
+  },
+  "recommendation": {
+    "gate_policy": "AUTO-ON (1) on BOTH sm_120 and sm_121 (sms > 0 / Blackwell sm >= 120)",
+    "not_sm120_only": true,
+    "rationale": "On bandwidth-bound sm_121 (273 GB/s, 20 SMs), shrinking DFlash2 lm_head from 248,320 MXFP8 to 65,536 NVFP4 (72.00 MiB) + top16 BF16 rerank yields larger relative 1x decode gains (+5.22%..+6.64% on EXL3-3090-v1, +3.19%..+5.06% on FP8; DEC_GEO +7.03%..+7.05% EXL3, +4.91%..+5.69% FP8) than on sm_120 (+2.46%..+3.07%), at +0.06 GiB footprint, 0 exactness flips, and full Hard-20 parity (17/20 EXL3, 19/20 FP8)."
+  },
+  "headline_1x_c1_first": {
+    "exl3_3090_v1_spark1": {
+      "1x_c1_256_v65k0_tok_s": 85.41,
+      "1x_c1_256_v65k1_tok_s": 91.08,
+      "1x_c1_256_delta_pct": 6.64,
+      "1x_c1_1024_v65k0_tok_s": 97.37,
+      "1x_c1_1024_v65k1_tok_s": 102.45,
+      "1x_c1_1024_delta_pct": 5.22,
+      "dec_geo_256_delta_pct": 7.05,
+      "dec_geo_1024_delta_pct": 7.03,
+      "1x_prose_delta_pct": 5.92,
+      "1x_code_delta_pct": 6.27,
+      "exact_plain_vs_draft": "6/6 PASS on both V65K=0 and V65K=1 (0 flips)",
+      "hard20_v65k1": "17/20 (85.0%; Math 10/10, Code 5/5)"
+    },
+    "qwen4_35b_a3b_fp8_spark2": {
+      "1x_c1_256_v65k0_tok_s": 69.34,
+      "1x_c1_256_v65k1_tok_s": 71.55,
+      "1x_c1_256_delta_pct": 3.19,
+      "1x_c1_1024_v65k0_tok_s": 77.45,
+      "1x_c1_1024_v65k1_tok_s": 81.37,
+      "1x_c1_1024_delta_pct": 5.06,
+      "dec_geo_256_delta_pct": 5.69,
+      "dec_geo_1024_delta_pct": 4.91,
+      "1x_prose_delta_pct": 5.78,
+      "1x_code_delta_pct": 7.8,
+      "exact_v65k0_and_v65k1": "6/6 PASS (draft + conc) on both V65K=0 and V65K=1 (0 flips)",
+      "hard20_v65k1": "19/20 (95.0%; Math 10/10, Code 5/5)"
+    }
+  },
+  "same_binary_ab_results": {
+    "spark1_exl3_3090_v1": {
+      "host": "spark-1",
+      "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+      "profile": "PLE_GPU=0, TF_FLASHNEXT_TABLE_WARM=1, GDN_SPLIT_V=1, PLE_IO=pread, WARM_AHEAD=1, DFLASH2_TAP=mean, DRAFT_CONFIDENCE=0.7, DRAFT_EDGE=1, --kv-cache fp8 --context 524288 --parallel 4 --prompt-cache-gib 0",
+      "v65k0": {
+        "1x_c1_256_tok_s": 85.41,
+        "1x_c1_256_sha": "99321710c4ec",
+        "1x_c1_1024_tok_s": 97.37,
+        "1x_c1_1024_sha": "8a3cbb93b703",
+        "climb_256": {
+          "C1": 85.41,
+          "S1": 78.39,
+          "C2": 126.19,
+          "C3": 172.67,
+          "S2": 99.84,
+          "DEC_GEO": 107.81
+        },
+        "climb_1024": {
+          "C1": 97.37,
+          "S1": 77.5,
+          "C2": 129.67,
+          "C3": 173.25,
+          "S2": 106.2,
+          "DEC_GEO": 112.48
+        },
+        "bench_streams_1x": {
+          "prose_total_tok_s": 76.0,
+          "prose_per_stream_tok_s": 77.0,
+          "code_total_tok_s": 70.2,
+          "code_per_stream_tok_s": 71.0
+        },
+        "exact": {
+          "draft_pass": "6/6 (471 drafts accepted)",
+          "conc_pass": "4/6 (streams >=3 hit >16-row qmmf->cuBLAS transition)"
+        },
+        "model_memory_gib": 16.99
+      },
+      "v65k1": {
+        "1x_c1_256_tok_s": 91.08,
+        "1x_c1_256_sha": "99321710c4ec",
+        "1x_c1_1024_tok_s": 102.45,
+        "1x_c1_1024_sha": "8a3cbb93b703",
+        "climb_256": {
+          "C1": 91.08,
+          "S1": 86.63,
+          "C2": 133.87,
+          "C3": 179.43,
+          "S2": 108.03,
+          "DEC_GEO": 115.41
+        },
+        "climb_1024": {
+          "C1": 102.45,
+          "S1": 83.41,
+          "C2": 136.46,
+          "C3": 194.74,
+          "S2": 111.35,
+          "DEC_GEO": 120.39
+        },
+        "bench_streams_1x": {
+          "prose_total_tok_s": 80.5,
+          "prose_per_stream_tok_s": 81.6,
+          "code_total_tok_s": 74.6,
+          "code_per_stream_tok_s": 75.5
+        },
+        "exact": {
+          "draft_pass": "6/6 (468 drafts accepted)",
+          "conc_pass": "4/6 (streams >=3 hit >16-row qmmf->cuBLAS transition)"
+        },
+        "hard20": {
+          "math": "10/10 (100.0%)",
+          "code": "5/5 (100.0%)",
+          "hard20": "17/20 (85.0%; Hard20-M 12/12, Hard20-C 5/8; missed C3, C4, C6)"
+        },
+        "telemetry": {
+          "log_line": "info: flashnext: DFlash2 V65K NVFP4 enabled (static=65024, ring=512, gscale=0.000142)",
+          "static_tokens": 65024,
+          "ring_tokens": 512,
+          "nvfp4_head_mib": 72.0,
+          "rerank_top_k": 16,
+          "model_memory_gib": 17.05,
+          "server_errors": 0
+        }
+      },
+      "deltas_pct": {
+        "1x_c1_256": 6.64,
+        "1x_c1_1024": 5.22,
+        "1x_s1_256": 10.51,
+        "1x_s1_1024": 7.63,
+        "c2_256": 6.09,
+        "c2_1024": 5.24,
+        "c3_256": 3.92,
+        "c3_1024": 12.4,
+        "s2_256": 8.2,
+        "s2_1024": 4.85,
+        "dec_geo_256": 7.05,
+        "dec_geo_1024": 7.03,
+        "bench_streams_1x_prose": 5.92,
+        "bench_streams_1x_code": 6.27
+      }
+    },
+    "spark2_qwen4_35b_a3b_fp8": {
+      "host": "spark-2",
+      "model": "Qwen4-35B-A3B-FP8",
+      "profile": "TENSORFOLD_MEMORY_RESERVE_GIB=2, PLE_IO=pread, WARM_AHEAD=1, DFLASH2_TAP=mean, DRAFT_CONFIDENCE=0.7, DRAFT_EDGE=1, DFLASH_GRAPH=1, ATTN_LANES=1, WINDOW_GRAPH=1, --kv-cache fp8 --context 524288 --parallel 4 --prompt-cache-gib 4",
+      "v65k0": {
+        "1x_c1_256_tok_s": 69.34,
+        "1x_c1_256_sha": "efed6c0bdc46",
+        "1x_c1_1024_tok_s": 77.45,
+        "1x_c1_1024_sha": "a3db978785ba",
+        "climb_256": {
+          "C1": 69.34,
+          "S1": 58.65,
+          "C2": 100.46,
+          "C3": 124.47,
+          "S2": 67.0,
+          "DEC_GEO": 80.63
+        },
+        "climb_1024": {
+          "C1": 77.45,
+          "S1": 62.1,
+          "C2": 110.48,
+          "C3": 134.48,
+          "S2": 73.04,
+          "DEC_GEO": 87.81
+        },
+        "bench_streams_1x": {
+          "prose_total_tok_s": 55.4,
+          "prose_per_stream_tok_s": 55.7,
+          "code_total_tok_s": 55.1,
+          "code_per_stream_tok_s": 55.4
+        },
+        "exact": {
+          "status": "PASS",
+          "draft_pass": "6/6 (572 drafts accepted)",
+          "conc_pass": "6/6"
+        },
+        "model_memory_gib": 56.79
+      },
+      "v65k1": {
+        "1x_c1_256_tok_s": 71.55,
+        "1x_c1_256_sha": "efed6c0bdc46",
+        "1x_c1_1024_tok_s": 81.37,
+        "1x_c1_1024_sha": "a3db978785ba",
+        "climb_256": {
+          "C1": 71.55,
+          "S1": 63.24,
+          "C2": 103.72,
+          "C3": 131.36,
+          "S2": 72.9,
+          "DEC_GEO": 85.22
+        },
+        "climb_1024": {
+          "C1": 81.37,
+          "S1": 65.5,
+          "C2": 115.09,
+          "C3": 139.58,
+          "S2": 77.46,
+          "DEC_GEO": 92.12
+        },
+        "bench_streams_1x": {
+          "prose_total_tok_s": 58.6,
+          "prose_per_stream_tok_s": 59.0,
+          "code_total_tok_s": 59.4,
+          "code_per_stream_tok_s": 59.8
+        },
+        "exact": {
+          "status": "PASS",
+          "draft_pass": "6/6 (567 drafts accepted)",
+          "conc_pass": "6/6"
+        },
+        "hard20": {
+          "math": "10/10 (100.0%)",
+          "code": "5/5 (100.0%)",
+          "hard20": "19/20 (95.0%; Hard20-M 12/12, Hard20-C 7/8; missed C6)"
+        },
+        "telemetry": {
+          "log_line": "info: flashnext: DFlash2 V65K NVFP4 enabled (static=65024, ring=512, gscale=0.000142)",
+          "static_tokens": 65024,
+          "ring_tokens": 512,
+          "nvfp4_head_mib": 72.0,
+          "rerank_top_k": 16,
+          "model_memory_gib": 56.85,
+          "server_errors": 0
+        }
+      },
+      "deltas_pct": {
+        "1x_c1_256": 3.19,
+        "1x_c1_1024": 5.06,
+        "1x_s1_256": 7.83,
+        "1x_s1_1024": 5.48,
+        "c2_256": 3.25,
+        "c2_1024": 4.17,
+        "c3_256": 5.54,
+        "c3_1024": 3.79,
+        "s2_256": 8.81,
+        "s2_1024": 6.05,
+        "dec_geo_256": 5.69,
+        "dec_geo_1024": 4.91,
+        "bench_streams_1x_prose": 5.78,
+        "bench_streams_1x_code": 7.8
+      }
+    }
+  },
+  "hygiene": {
+    "spark1_disk_used_pct": 58,
+    "spark1_disk_avail": "370G",
+    "spark2_disk_used_pct": 37,
+    "spark2_disk_avail": "553G",
+    "locks_released": [
+      "spark1.lock",
+      "spark2.lock"
+    ],
+    "protected_containers_untouched": true
+  }
+}

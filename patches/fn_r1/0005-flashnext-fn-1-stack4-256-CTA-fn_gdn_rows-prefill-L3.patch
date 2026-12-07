@@ -16,10 +16,13 @@ Subject: [PATCH 5/6] flashnext(fn-1/stack4): 256-CTA fn_gdn_rows prefill +
   prompts while keeping `JSON-DUAL-SAM16` + `DIFF-MIRROR` active (`C1` 255.4 tok/s,
   Agentic `GEO_ALL` 349.7 tok/s).
 
-Co-authored-by: TensorFold Contributors <ashhart@users.noreply.github.com>
+Drafter: RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7)
+
 Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
 Based-on: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
-Drafter: RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash
+Co-authored-by: TensorFold Contributors <ashhart@users.noreply.github.com>
 ---
  docs/environment-names.md                     |  1 +
  zig/src/families/flashnext/cuda_batch.zig     | 20 ++---

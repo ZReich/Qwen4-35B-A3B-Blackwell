@@ -1,0 +1,1640 @@
+{
+  "schema": "m5_graduation_eval_v1",
+  "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+  "base_url": "http://127.0.0.1:8882",
+  "temp": 0.0,
+  "seed": 1234,
+  "max_tokens": 16384,
+  "enable_thinking": true,
+  "overall_total": 175,
+  "overall_passed": 83,
+  "overall_pass_rate": 0.474286,
+  "overall_cap_count": 71,
+  "overall_cap_rate": 0.405714,
+  "benchmarks": {
+    "lcb_full": {
+      "benchmark": "lcb_full",
+      "total": 175,
+      "passed": 83,
+      "pass_rate": 0.474286,
+      "cap_count": 71,
+      "cap_rate": 0.405714,
+      "elapsed_s": 5465.49,
+      "details": [
+        {
+          "id": "abc387_b",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 200,
+          "passed": 2,
+          "total": 43,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc387_f",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 13817,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc387_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 104,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc387_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3356,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc388_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 12713,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc388_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 158,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc388_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc388_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1055,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc388_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 40,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc388_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc388_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc389_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2870,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc389_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 167,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc389_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 59,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc389_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc389_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc389_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc390_e",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 11537,
+          "passed": 4,
+          "total": 42,
+          "failed_at": 4,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc390_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc390_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 223,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc390_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 294,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc390_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc390_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc390_c",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 498,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc391_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc391_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc391_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 150,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc391_e",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 9126,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc391_g",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10638,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc391_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 253,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc392_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 81,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc392_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc392_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 156,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc392_d",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1524,
+          "passed": 2,
+          "total": 42,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc392_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc392_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 381,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc393_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 266,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc393_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc393_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc393_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1475,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc393_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2253,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc394_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc394_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc394_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc394_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 54,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc394_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 41,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc394_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 362,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc394_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc395_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 593,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc395_f",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 14399,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc395_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 215,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc395_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 84,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc395_e",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5303,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc396_g",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 12366,
+          "passed": 36,
+          "total": 36
+        },
+        {
+          "id": "abc396_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1108,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc396_f",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 6804,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc396_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 157,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc396_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc396_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 619,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc396_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 96,
+          "passed": 45,
+          "total": 45
+        },
+        {
+          "id": "abc397_d",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 2830,
+          "passed": 2,
+          "total": 43,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc397_f",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc397_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 338,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc397_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc397_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc397_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 229,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc397_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2223,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc398_f",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1817,
+          "passed": 2,
+          "total": 43,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc398_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 228,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc398_d",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5634,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc398_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 570,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc398_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 161,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "abc398_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc399_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc399_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 2,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc399_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 88,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc399_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 525,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc399_f",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10984,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc399_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 240,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc400_c",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2000,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc400_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "abc400_a",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 91,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "abc400_b",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 133,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "abc400_e",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5269,
+          "passed": 5,
+          "total": 5
+        },
+        {
+          "id": "abc400_g",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 6,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc190_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc190_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc190_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc191_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc191_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 2,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc191_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc192_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc192_b",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc192_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc192_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc193_b",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc193_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc193_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 2,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc194_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc194_b",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc194_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc194_a",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc194_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc195_e",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc195_b",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc195_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 5,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc195_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 2,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc195_a",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 2840,
+          "passed": 1,
+          "total": 43,
+          "failed_at": 1,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc196_b",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 2,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc196_c",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc196_a",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 10420,
+          "passed": 4,
+          "total": 43,
+          "failed_at": 4,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "arc196_d",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3708",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1600,
+          "passed": 2,
+          "total": 34,
+          "failed_at": 2,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3677",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1253,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3720",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3674",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3731",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 241,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3714",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1892,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n  File \"/tmp/tmpssr_yyyw/solution.py\", line 1, in <module>\n    class Solution:\n  File \"/tmp/tmpssr_yyyw/solution.py\", line 2, "
+        },
+        {
+          "id": "3737",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3170,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3725",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 8895,
+          "passed": 9,
+          "total": 42,
+          "failed_at": 9,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3704",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 417,
+          "passed": 34,
+          "total": 34
+        },
+        {
+          "id": "3721",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 571,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3751",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 3140,
+          "passed": 1,
+          "total": 42,
+          "failed_at": 1,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3753",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 403,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3754",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 2966,
+          "passed": 7,
+          "total": 42,
+          "failed_at": 7,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3697",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3351,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3748",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 472,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3760",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2126,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3696",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3762",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3709",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 278,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3779",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3771",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3733",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 15393,
+          "passed": 3,
+          "total": 44,
+          "failed_at": 3,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3768",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 103,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3764",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 158,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3781",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3705",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5678,
+          "passed": 34,
+          "total": 34
+        },
+        {
+          "id": "3786",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 14216,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3722",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 14075,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3770",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3759",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2319,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3791",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1995,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3789",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3788",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1367,
+          "passed": 3,
+          "total": 34,
+          "failed_at": 3,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3750",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1164,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3795",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 498,
+          "passed": 4,
+          "total": 44,
+          "failed_at": 4,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3801",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3817",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 147,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3809",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 203,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3794",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 354,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3744",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5840,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3832",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 188,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3793",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1357,
+          "passed": 44,
+          "total": 44
+        },
+        {
+          "id": "3717",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3773",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 646,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3777",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3747",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 68,
+          "passed": 0,
+          "total": 33,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n  File \"/tmp/tmp5079mkmt/solution.py\", line 1, in <module>\n    class Solution:\n  File \"/tmp/tmp5079mkmt/solution.py\", line 2, "
+        },
+        {
+          "id": "3687",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n  File \"/tmp/tmp7hdwi1yz/solution.py\", line 1\n    Looking at this problem, the key observations are:\n            ^^\nSyntaxErro"
+        },
+        {
+          "id": "3739",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1944,
+          "passed": 42,
+          "total": 42
+        },
+        {
+          "id": "3736",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 313,
+          "passed": 34,
+          "total": 34
+        },
+        {
+          "id": "3743",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 12409,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3701",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 43,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3723",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 475,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3763",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 759,
+          "passed": 1,
+          "total": 42,
+          "failed_at": 1,
+          "reason": "wrong_answer"
+        },
+        {
+          "id": "3692",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3778",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 202,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3785",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 710,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3776",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3783",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 9165,
+          "passed": 43,
+          "total": 43
+        },
+        {
+          "id": "3799",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 440,
+          "passed": 35,
+          "total": 35
+        },
+        {
+          "id": "3784",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3811",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 172,
+          "passed": 33,
+          "total": 33
+        },
+        {
+          "id": "3805",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 16384,
+          "passed": 0,
+          "total": 44,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 7, in <module>\nTypeError: 'NoneType' object is not callable"
+        },
+        {
+          "id": "3765",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 322,
+          "passed": 0,
+          "total": 42,
+          "failed_at": 0,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 2, in <module>\n  File \"/tmp/tmpjuibkpa1/solution.py\", line 1, in <module>\n    class Solution:\n  File \"/tmp/tmpjuibkpa1/solution.py\", line 2, "
+        }
+      ]
+    }
+  },
+  "verdict": {
+    "status": "QUALITY_PASS",
+    "is_budget_arm": true,
+    "budget_pass": true,
+    "budget_blockers": [],
+    "fail_reasons": [],
+    "warn_reasons": []
+  }
+}

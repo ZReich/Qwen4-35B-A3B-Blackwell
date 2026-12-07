@@ -4,6 +4,9 @@ Date: Sat, 5 Dec 2026 16:35:31 +0000
 Subject: [PATCH 7/8] qwen4: enforce PR #33685 / C11 / C15 control-tensor
  BF16/FP8 firewall
 
+Based-on: ashhart/TensorFold (e1e2c1efb)
+Inspired-by: turboderp-org/exllamav3, MiaAI-Lab/exl3-fast-quant
+Credit: fish2lab (llama.cpp#33685), SealKV (arXiv:2612.02036), HybridQuant (arXiv:2611.38968), Bench Lab (arXiv:2611.15671)
 ---
  zig/kernels/cuda/qwen4_gdn_int8.cu           |  2 --
  zig/src/families/qwen4/quant.zig             | 12 ++++++++-

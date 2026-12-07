@@ -1,0 +1,290 @@
+{
+  "all_passed": true,
+  "platform": "sm121",
+  "power_limit_w": 300.0,
+  "max_context": 524288,
+  "require_exact_cand": true,
+  "model": "Qwen4-35B-A3B-FP8",
+  "max_model_len": 524288,
+  "decode": {
+    "C1": 63.54,
+    "C2": 96.87,
+    "C3": 120.83,
+    "S1": 55.43,
+    "S2": 68.47,
+    "DEC_GEO": 77.65,
+    "C1_SHA": "f45c2ff123f7",
+    "C1_TOKEN_SHA256": "bfbe5647bcaaa0d1f1bc47c74fd5a96cd2b1a7fd64fb41c65280426ff3d59b4b",
+    "P1": 45.94,
+    "P2": 85.36,
+    "P3": 121.24,
+    "S3": 114.44,
+    "T3": 83.34,
+    "climb_geo": 83.0
+  },
+  "agentic": {
+    "GEO_ALL": 64.26,
+    "GEO_RAW": 59.92,
+    "GEO_JSON": 68.91,
+    "AGG": 67.28,
+    "cats": {
+      "code_refactor": 74.61,
+      "edit_file_json": 65.92,
+      "write_file_json": 72.04,
+      "diff_patch": 48.13
+    },
+    "all_valid": true,
+    "tasks": {
+      "code_refactor_py": {
+        "category": "code_refactor",
+        "tps": 86.28,
+        "sha": "6c1b5811da6c",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "code_refactor_zig": {
+        "category": "code_refactor",
+        "tps": 64.52,
+        "sha": "3be75ffc5e00",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "edit_file_json_py": {
+        "category": "edit_file_json",
+        "tps": 67.74,
+        "sha": "9406b18aa9b5",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "edit_file_json_zig": {
+        "category": "edit_file_json",
+        "tps": 64.14,
+        "sha": "80712cb82c87",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "write_file_json_py": {
+        "category": "write_file_json",
+        "tps": 65.07,
+        "sha": "0b5387022f1c",
+        "esc_nl": 2,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "write_file_json_zig": {
+        "category": "write_file_json",
+        "tps": 79.75,
+        "sha": "597b50c20bc8",
+        "esc_nl": 1,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "diff_patch_py": {
+        "category": "diff_patch",
+        "tps": 53.59,
+        "sha": "062eb81d50c6",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      },
+      "diff_patch_zig": {
+        "category": "diff_patch",
+        "tps": 43.22,
+        "sha": "f4a83eb704c7",
+        "esc_nl": 0,
+        "esc_qt": 0,
+        "valid": true,
+        "detail": "ok"
+      }
+    }
+  },
+  "prefill": {
+    "buckets": {
+      "16384": {
+        "prompt_tokens": 13314,
+        "cached_tokens": 15,
+        "sec": 2.9416,
+        "tok_s": 4521.0,
+        "ok_text": "OK"
+      },
+      "32768": {
+        "prompt_tokens": 26566,
+        "cached_tokens": 15,
+        "sec": 5.8197,
+        "tok_s": 4562.3,
+        "ok_text": "OK"
+      }
+    },
+    "prefill_geo": 4541.6
+  },
+  "prompt_reuse": {
+    "cold_cached": 0,
+    "turn_ratios": [
+      0.9609,
+      0.9786,
+      0.979
+    ],
+    "min_ratio": 0.9609,
+    "passed": true
+  },
+  "needles": [
+    {
+      "target_tokens": 4096,
+      "depth": 0.5,
+      "passkey": "LAB-KEY-242489-4096",
+      "prompt_tokens": 1735,
+      "recalled": true,
+      "response": "LAB-KEY-242489-4096",
+      "ttft_ms": 579.66,
+      "turn1_cached": 15,
+      "passed": true,
+      "turn2_recalled": true,
+      "turn2_prompt_tokens": 1771,
+      "turn2_cached_tokens": 1730,
+      "turn2_reuse_ratio": 0.9768
+    },
+    {
+      "target_tokens": 16384,
+      "depth": 0.5,
+      "passkey": "LAB-KEY-406246-16384",
+      "prompt_tokens": 6802,
+      "recalled": true,
+      "response": "LAB-KEY-406246-16384",
+      "ttft_ms": 1754.2,
+      "turn1_cached": 15,
+      "passed": true,
+      "turn2_recalled": true,
+      "turn2_prompt_tokens": 6839,
+      "turn2_cached_tokens": 6797,
+      "turn2_reuse_ratio": 0.9939
+    },
+    {
+      "target_tokens": 135000,
+      "depth": 0.5,
+      "passkey": "LAB-KEY-CADA98-135000",
+      "prompt_tokens": 55731,
+      "recalled": true,
+      "response": "LAB-KEY-CADA98-135000",
+      "ttft_ms": 12861.19,
+      "turn1_cached": 15,
+      "passed": true,
+      "turn2_recalled": true,
+      "turn2_prompt_tokens": 55766,
+      "turn2_cached_tokens": 55726,
+      "turn2_reuse_ratio": 0.9993
+    },
+    {
+      "target_tokens": 262000,
+      "depth": 0.5,
+      "passkey": "LAB-KEY-D27F0D-262000",
+      "prompt_tokens": 108121,
+      "recalled": true,
+      "response": "LAB-KEY-D27F0D-262000",
+      "ttft_ms": 25752.06,
+      "turn1_cached": 15,
+      "passed": true,
+      "turn2_recalled": true,
+      "turn2_prompt_tokens": 108158,
+      "turn2_cached_tokens": 108116,
+      "turn2_reuse_ratio": 0.9996
+    }
+  ],
+  "math": {
+    "passed": 10,
+    "total": 10
+  },
+  "code": {
+    "passed": 5,
+    "total": 5
+  },
+  "hard20": {
+    "math_passed": 12,
+    "math_total": 12,
+    "code_passed": 7,
+    "code_total": 8,
+    "total_passed": 19,
+    "total": 20,
+    "acc_pct": 95.0
+  },
+  "exp224": {
+    "ans": "679",
+    "early_cancelled": true,
+    "reasoning_effort": "medium",
+    "wall_s": 5.9143,
+    "branches": [
+      {
+        "ans": "679",
+        "tokens": 387,
+        "aborted": false
+      },
+      {
+        "ans": "679",
+        "tokens": 407,
+        "aborted": false
+      },
+      {
+        "ans": "679",
+        "tokens": 1,
+        "aborted": true
+      }
+    ]
+  },
+  "exactness": {
+    "passed": true,
+    "checks": {
+      "draft_flag_match": true,
+      "speculative_counts_match": true,
+      "drafted_vs_plain_sha": true,
+      "repeatability_sha": true,
+      "solo_vs_concurrent_sha": true,
+      "token_ids_len_match": true,
+      "cold_vs_warm_cache": true,
+      "seed_control_diverges": true
+    },
+    "c1_sha": "35fcd10581b3",
+    "token_sha256": "35fcd10581b30a817fabd61424693fab38f02eadc45700f928a272466abb6a73"
+  },
+  "abba": null,
+  "candidate": null,
+  "telemetry": null,
+  "hygiene": {
+    "crlf_errors": [],
+    "privacy_errors": [],
+    "style_errors": []
+  },
+  "provenance": {
+    "git_commit": "86f911d076de79a27afec591342014279ef9241f",
+    "docker_image": "tensorfold-qwen4:m4c-unified-sm121",
+    "docker_image_sha256": "sha256:11a191529741d9d3f0f231a8431114fccdd75e68477255cecf2522a15ac2584a",
+    "host": "spark-2",
+    "prompt_cache_gib": 4,
+    "kv_cache": "fp8",
+    "context": 524288,
+    "parallel": 4,
+    "startup_summary": "info: flashnext: DFlash2 V65K NVFP4 enabled (static=65024, ring=512, gscale=0.000142)\ninfo: flashnext: GPU-direct FP8 PLE AUTO-ON (19.07 GiB uploaded; free 68.78 GiB - needed 27.68 GiB); host PLE mmaps released\n[tensorfold] CUDA sm_121 device 0 (NVIDIA GB10, memory shared with the host): model 56.85 GiB; 4 streams at once, 6.92 GiB each at a 524288-token window (fp8 caches), of 49.5 GiB left after a 2.0 GiB reserve; prompts in passes of up to 3072 rows, a 4.0 GiB prompt cache; own glue kernels\n[tensorfold] serving Qwen4-35B-A3B-FP8 at http://127.0.0.1:8889/v1 (sampling: temperature 1.0, top_k 20, top_p 0.95; drafts: DFlash2 (/models/draft) + copies; context: 524288; loaded in 72.5s)"
+  },
+  "live_unittest_tiers_1_to_4": {
+    "tier1_passed": 40,
+    "tier1_total": 40,
+    "tier2_passed": 45,
+    "tier2_total": 45,
+    "tier3_passed": 12,
+    "tier3_total": 12,
+    "tier4_initial_run": "7/8 (test_scenario_05 mock speed_scale=0.05 faster than sm_121 70 tok/s; test_scenario_04 deselected single-host)",
+    "tier4_post_fix": "test_scenario_05 aligned to mock-vs-mock (speed_scale=2.0 vs 0.2) and verified PASS; offline pytest full suite 133 passed",
+    "deselected": [
+      "test_scenario_04_full_4leg_abba_gate_passes_on_faster_exact_candidate (requires 2nd candidate endpoint)"
+    ]
+  }
+}

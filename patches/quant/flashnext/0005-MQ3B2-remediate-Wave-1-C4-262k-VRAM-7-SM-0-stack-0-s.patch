@@ -1,0 +1,614 @@
+From d14a194ced13f081bd259060302217d170c43c79 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 19:49:51 +0000
+Subject: [PATCH] MQ3B2: remediate Wave-1 C4 262k VRAM, 7-SM 0-stack/0-spill
+ kernels, Zig host tests, and Dockerfile TARGET_SM label
+
+
+Based-on: ashhart/TensorFold
+Credit: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Inspired-by: ZReich/local-ai-lab (Wave-1 C4 262k remediation, 7-SM 0-spill nvcc & Zig host gates)
+---
+ zig/build/cuda_fault_host.zig                 |  2 +-
+ zig/kernels/cuda/flashnext_attn_anchor2.cuh   | 46 +++++++--------
+ zig/kernels/cuda/flashnext_batch.cu           |  9 ++-
+ zig/kernels/cuda/flashnext_gdn_fused_ext.cuh  | 36 +++++++-----
+ zig/kernels/cuda/flashnext_gdn_tpr.cuh        | 56 +++++++++++++++----
+ .../families/flashnext/cuda_batch_kernels.zig |  8 ++-
+ .../families/flashnext/cuda_config_exl3.zig   |  4 +-
+ .../families/flashnext/cuda_dflash_load.zig   | 27 ++++++---
+ .../families/flashnext/cuda_images_test.zig   |  2 +
+ zig/src/families/flashnext/cuda_kv.zig        |  2 +-
+ zig/src/families/flashnext/cuda_lanes.zig     |  2 +-
+ .../families/flashnext/cuda_lanes_load.zig    |  5 +-
+ .../flashnext/cuda_lanes_restore_test.zig     |  2 +
+ .../flashnext/cuda_paging_batch_test.zig      |  1 +
+ .../flashnext/cuda_prompt_made_test.zig       |  4 +-
+ .../cuda_sequence_completion_test.zig         |  3 +
+ 16 files changed, 134 insertions(+), 75 deletions(-)
+
+diff --git a/zig/build/cuda_fault_host.zig b/zig/build/cuda_fault_host.zig
+index 02cb562f33..4557e727d0 100644
+--- a/zig/build/cuda_fault_host.zig
++++ b/zig/build/cuda_fault_host.zig
+@@ -7,7 +7,7 @@ pub fn steps(b: *std.Build, cuda: *std.Build.Module, flashnext: *std.Build.Modul
+     const rule_tests = b.createModule(.{ .root_source_file = b.path("zig/src/families/flashnext/cuda_lanes_draft_test.zig"), .target = b.graph.host, .optimize = .debug, .link_libc = true });
+     var rule_imports = flashnext.import_table.iterator();
+     while (rule_imports.next()) |entry| rule_tests.addImport(entry.key_ptr.*, entry.value_ptr.*);
+-    b.step("test-flashnext-draft-rule-host", "Shared greedy drafting keeps the configured confidence without devices").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = rule_tests })).step);
++    b.step("test-flashnext-draft-rule-host", "Shared greedy drafting keeps the configured confidence without devices").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = rule_tests, .filters = &.{"draft rule:"} })).step);
+     b.step("test-cuda-context-health-host", "Sticky CUDA context faults and real graph-instantiation refusal without devices").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = cuda, .filters = &.{ "CUDA context health:", "CUDA graph refusal:" } })).step);
+     b.step("test-flashnext-loader-host", "The threaded NVFP4 expert loader: the loop's words, no pinned or device memory left after a failed load, geometry first").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = flashnext, .filters = &.{"Flash Next expert loader:"} })).step);
+     b.step("test-flashnext-completion-host", "Actual CUDA sequence rollback drains asynchronous destinations before release").dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = native, .filters = &.{"Flash Next completion:"} })).step);
+diff --git a/zig/kernels/cuda/flashnext_attn_anchor2.cuh b/zig/kernels/cuda/flashnext_attn_anchor2.cuh
+index a2c2da2360..ef31077897 100644
+--- a/zig/kernels/cuda/flashnext_attn_anchor2.cuh
++++ b/zig/kernels/cuda/flashnext_attn_anchor2.cuh
+@@ -124,32 +124,26 @@ __device__ __forceinline__ void comp_widen16(uint64_t codes, uint16_t sc16, uint
+     const float sc = __half2float(*reinterpret_cast<const __half*>(&sc16)) * 0.25f;
+     constexpr float bias = (BITS == 2 ? 1.5f : (BITS == 3 ? 3.5f : 7.5f));
+     constexpr uint64_t mask = (BITS == 2 ? 3ull : (BITS == 3 ? 7ull : 15ull));
+-    float f[16];
+-#pragma unroll
+-    for (int j = 0; j < 16; ++j) {
+-        f[j] = (static_cast<float>((codes >> (BITS * j)) & mask) - bias) * sc;
+-    }
+-#pragma unroll
+-    for (int m = 1; m < 16; m <<= 1) {
+-#pragma unroll
+-        for (int k = 0; k < 16; k += 2 * m) {
+-#pragma unroll
+-            for (int t = 0; t < m; ++t) {
+-                const float a = f[k + t], b = f[k + t + m];
+-                f[k + t] = a + b;
+-                f[k + t + m] = a - b;
+-            }
+-        }
+-    }
+-    uint32_t* o0 = reinterpret_cast<uint32_t*>(&r0);
+-    uint32_t* o1 = reinterpret_cast<uint32_t*>(&r1);
+-#pragma unroll
+-    for (int j = 0; j < 4; ++j) {
+-        const __nv_bfloat162 b0 = __floats2bfloat162_rn(f[2 * j], f[2 * j + 1]);
+-        o0[j] = *reinterpret_cast<const uint32_t*>(&b0);
+-        const __nv_bfloat162 b1 = __floats2bfloat162_rn(f[8 + 2 * j], f[8 + 2 * j + 1]);
+-        o1[j] = *reinterpret_cast<const uint32_t*>(&b1);
+-    }
++    auto dec = [&](int j) -> float { return (static_cast<float>((codes >> (BITS * j)) & mask) - bias) * sc; };
++    float f0 = dec(0), f1 = dec(1), f2 = dec(2), f3 = dec(3);
++    float f4 = dec(4), f5 = dec(5), f6 = dec(6), f7 = dec(7);
++    float f8 = dec(8), f9 = dec(9), f10 = dec(10), f11 = dec(11);
++    float f12 = dec(12), f13 = dec(13), f14 = dec(14), f15 = dec(15);
++    auto step = [](float& a, float& b) { const float u = a, v = b; a = u + v; b = u - v; };
++    step(f0, f1); step(f2, f3); step(f4, f5); step(f6, f7);
++    step(f8, f9); step(f10, f11); step(f12, f13); step(f14, f15);
++    step(f0, f2); step(f1, f3); step(f4, f6); step(f5, f7);
++    step(f8, f10); step(f9, f11); step(f12, f14); step(f13, f15);
++    step(f0, f4); step(f1, f5); step(f2, f6); step(f3, f7);
++    step(f8, f12); step(f9, f13); step(f10, f14); step(f11, f15);
++    step(f0, f8); step(f1, f9); step(f2, f10); step(f3, f11);
++    step(f4, f12); step(f5, f13); step(f6, f14); step(f7, f15);
++    auto pk = [](float a, float b) -> uint32_t {
++        const __nv_bfloat162 v = __floats2bfloat162_rn(a, b);
++        return *reinterpret_cast<const uint32_t*>(&v);
++    };
++    r0.x = pk(f0, f1); r0.y = pk(f2, f3); r0.z = pk(f4, f5); r0.w = pk(f6, f7);
++    r1.x = pk(f8, f9); r1.y = pk(f10, f11); r1.z = pk(f12, f13); r1.w = pk(f14, f15);
+ }
+ 
+ }  // namespace fn_attn
+diff --git a/zig/kernels/cuda/flashnext_batch.cu b/zig/kernels/cuda/flashnext_batch.cu
+index 583634a1d8..1aeb7a2072 100644
+--- a/zig/kernels/cuda/flashnext_batch.cu
++++ b/zig/kernels/cuda/flashnext_batch.cu
+@@ -22,13 +22,12 @@ static __device__ __forceinline__ void shift_window(__nv_bfloat16* __restrict__
+                                                    long long stride, int n, int taps, int c) {
+     const int ch = blockIdx.x * blockDim.x + threadIdx.x;
+     if (ch >= c) return;
+-    __nv_bfloat16 next[16];
++    if (n <= 0) return;
+     for (int j = 0; j < taps; ++j) {
+         const int src = j + n;                       // row src of [window (taps rows); new rows]
+-        next[j] = src < taps ? win[static_cast<long long>(src) * c + ch]
+-                             : rows[static_cast<long long>(src - taps) * stride + ch];
++        win[static_cast<long long>(j) * c + ch] = src < taps ? win[static_cast<long long>(src) * c + ch]
++                                                             : rows[static_cast<long long>(src - taps) * stride + ch];
+     }
+-    for (int j = 0; j < taps; ++j) win[static_cast<long long>(j) * c + ch] = next[j];
+ }
+ 
+ extern "C" __global__ void fn_shift_window(__nv_bfloat16* __restrict__ win, const __nv_bfloat16* __restrict__ rows,
+@@ -484,7 +483,7 @@ __device__ __forceinline__ void fn_qsa_select_body(const float* __restrict__ sc,
+         const int shift = 24 - 8 * p;
+         for (int i = threadIdx.x; i < 256; i += blockDim.x) hist[i] = 0;
+         __syncthreads();
+-        constexpr int U = 8;  // a thread's keys in flight before their adds (one L2 wait a key was the pass's time)
++        constexpr int U = 4;  // a thread's keys in flight before their adds (one L2 wait a key was the pass's time)
+         for (int b0 = 0; b0 < complete; b0 += U * blockDim.x) {
+             float v[U];
+ #pragma unroll
+diff --git a/zig/kernels/cuda/flashnext_gdn_fused_ext.cuh b/zig/kernels/cuda/flashnext_gdn_fused_ext.cuh
+index 07a782ca93..9d4c530cb3 100644
+--- a/zig/kernels/cuda/flashnext_gdn_fused_ext.cuh
++++ b/zig/kernels/cuda/flashnext_gdn_fused_ext.cuh
+@@ -86,6 +86,7 @@ __device__ __forceinline__ void run_sv(const __nv_bfloat16* __restrict__ P, cons
+     if (!producer) {
+         if constexpr (BFP15) fn_gdn_bfp15::load_tpr<NV, DV, DK, TPR>(state_in, hv, v_row, t, s);
+         else {
++            #pragma unroll
+             for (int l = 0; l < L; ++l) for (int i = 0; i < 4; ++i) s[l][i] = state_in[sbase + (l * TPR + t) * 4 + i];
+         }
+     } else {
+@@ -105,7 +106,7 @@ __device__ __forceinline__ void run_sv(const __nv_bfloat16* __restrict__ P, cons
+                 const float vv = reinterpret_cast<const float*>(d + 2 * DK * 4)[row];
+                 const float2 gbv = *reinterpret_cast<const float2*>(d + (2 * DK + DV_PART) * 4);
+                 const float g = gbv.x, beta = gbv.y;
+-                float x[L];
++                float4 x0 = make_float4(0,0,0,0), x1 = make_float4(0,0,0,0), x2 = make_float4(0,0,0,0), x3 = make_float4(0,0,0,0);
+ #pragma unroll
+                 for (int l = 0; l < L; ++l) {
+                     const float4 k4 = *reinterpret_cast<const float4*>(d + (l * TPR + t) * 16);
+@@ -116,9 +117,9 @@ __device__ __forceinline__ void run_sv(const __nv_bfloat16* __restrict__ P, cons
+                         s[l][i] = s[l][i] * g;
+                         kv = kv + s[l][i] * kk[i];
+                     }
+-                    x[l] = kv;
++                    SET_TREE4(l, kv, x0, x1, x2, x3);
+                 }
+-                const float kv = gdn_tpr::tree<TPR>(x);
++                const float kv = gdn_tpr::tree4<TPR>(x0, x1, x2, x3);
+                 const float delta = (vv - kv) * beta;
+ #pragma unroll
+                 for (int l = 0; l < L; ++l) {
+@@ -131,16 +132,17 @@ __device__ __forceinline__ void run_sv(const __nv_bfloat16* __restrict__ P, cons
+                         s[l][i] = s[l][i] + kk[i] * delta;
+                         o = o + s[l][i] * qq[i];
+                     }
+-                    x[l] = o;
++                    SET_TREE4(l, o, x0, x1, x2, x3);
+                 }
+-                const float o = bf(gdn_tpr::tree<TPR>(x));
++                const float o = bf(gdn_tpr::tree4<TPR>(x0, x1, x2, x3));
+                 if (cut0 != 0 || cut1 != 0) {
+                     const int done = r0 + rr + 1;
+                     if (done == cut0 || done == cut1) {
+                         float* cs_out = done == cut0 ? cut0_state : cut1_state;
+                         if constexpr (BFP15) fn_gdn_bfp15::store_tpr<NV, DV, DK, TPR>(cs_out, hv, v_row, t, s);
+                         else {
+-                            for (int l = 0; l < L; ++l) for (int i = 0; i < 4; ++i) cs_out[sbase + (l * TPR + t) * 4 + i] = s[l][i];
++                            #pragma unroll
++            for (int l = 0; l < L; ++l) for (int i = 0; i < 4; ++i) cs_out[sbase + (l * TPR + t) * 4 + i] = s[l][i];
+                         }
+                     }
+                 }
+@@ -152,6 +154,7 @@ __device__ __forceinline__ void run_sv(const __nv_bfloat16* __restrict__ P, cons
+     if (!producer) {
+         if constexpr (BFP15) fn_gdn_bfp15::store_tpr<NV, DV, DK, TPR>(state_out, hv, v_row, t, s);
+         else {
++            #pragma unroll
+             for (int l = 0; l < L; ++l) for (int i = 0; i < 4; ++i) state_out[sbase + (l * TPR + t) * 4 + i] = s[l][i];
+         }
+     }
+@@ -279,6 +282,7 @@ __device__ __forceinline__ void run_late(const __nv_bfloat16* __restrict__ P, co
+     if (!producer) {
+         if constexpr (BFP15) fn_gdn_bfp15::load_tpr<NV, DV, DK, TPR>(state_in, hv, row, t, s);
+         else {
++            #pragma unroll
+             for (int l = 0; l < L; ++l) for (int i = 0; i < 4; ++i) s[l][i] = state_in[sbase + (l * TPR + t) * 4 + i];
+         }
+         const float* vl = log + (size_t)log_rows * NK * DK;
+@@ -287,7 +291,7 @@ __device__ __forceinline__ void run_late(const __nv_bfloat16* __restrict__ P, co
+             const size_t lr = (first + pl) % (unsigned)log_rows;
+             const float vv = vl[(lr * NV + hv) * DV + row];
+             const float g = gl[(lr * NV + hv) * 2], beta = gl[(lr * NV + hv) * 2 + 1];
+-            float x[L];
++            float4 x0 = make_float4(0,0,0,0), x1 = make_float4(0,0,0,0), x2 = make_float4(0,0,0,0), x3 = make_float4(0,0,0,0);
+ #pragma unroll
+             for (int l = 0; l < L; ++l) {
+                 const float4 k4 = *reinterpret_cast<const float4*>(log + (lr * NK + hk) * DK + (l * TPR + t) * 4);
+@@ -298,9 +302,9 @@ __device__ __forceinline__ void run_late(const __nv_bfloat16* __restrict__ P, co
+                     s[l][i] = s[l][i] * g;
+                     kv = kv + s[l][i] * kk[i];
+                 }
+-                x[l] = kv;
++                SET_TREE4(l, kv, x0, x1, x2, x3);
+             }
+-            const float kv = gdn_tpr::tree<TPR>(x);
++            const float kv = gdn_tpr::tree4<TPR>(x0, x1, x2, x3);
+             const float delta = (vv - kv) * beta;
+ #pragma unroll
+             for (int l = 0; l < L; ++l) {
+@@ -313,7 +317,8 @@ __device__ __forceinline__ void run_late(const __nv_bfloat16* __restrict__ P, co
+         if ((int)np > store_above) {
+             if constexpr (BFP15) fn_gdn_bfp15::store_tpr<NV, DV, DK, TPR>(state_in, hv, row, t, s);
+             else {
+-                for (int l = 0; l < L; ++l) for (int i = 0; i < 4; ++i) state_in[sbase + (l * TPR + t) * 4 + i] = s[l][i];
++                #pragma unroll
++            for (int l = 0; l < L; ++l) for (int i = 0; i < 4; ++i) state_in[sbase + (l * TPR + t) * 4 + i] = s[l][i];
+             }
+         }
+     }
+@@ -324,7 +329,7 @@ __device__ __forceinline__ void run_late(const __nv_bfloat16* __restrict__ P, co
+             const float vv = reinterpret_cast<const float*>(d + 2 * DK * 4)[row];
+             const float2 gbv = *reinterpret_cast<const float2*>(d + (2 * DK + DV) * 4);
+             const float g = gbv.x, beta = gbv.y;
+-            float x[L];
++            float4 x0 = make_float4(0,0,0,0), x1 = make_float4(0,0,0,0), x2 = make_float4(0,0,0,0), x3 = make_float4(0,0,0,0);
+ #pragma unroll
+             for (int l = 0; l < L; ++l) {
+                 const float4 k4 = *reinterpret_cast<const float4*>(d + (l * TPR + t) * 16);
+@@ -335,9 +340,9 @@ __device__ __forceinline__ void run_late(const __nv_bfloat16* __restrict__ P, co
+                     s[l][i] = s[l][i] * g;
+                     kv = kv + s[l][i] * kk[i];
+                 }
+-                x[l] = kv;
++                SET_TREE4(l, kv, x0, x1, x2, x3);
+             }
+-            const float kv = gdn_tpr::tree<TPR>(x);
++            const float kv = gdn_tpr::tree4<TPR>(x0, x1, x2, x3);
+             const float delta = (vv - kv) * beta;
+ #pragma unroll
+             for (int l = 0; l < L; ++l) {
+@@ -350,14 +355,15 @@ __device__ __forceinline__ void run_late(const __nv_bfloat16* __restrict__ P, co
+                     s[l][i] = s[l][i] + kk[i] * delta;
+                     o = o + s[l][i] * qq[i];
+                 }
+-                x[l] = o;
++                SET_TREE4(l, o, x0, x1, x2, x3);
+             }
+-            const float o = bf(gdn_tpr::tree<TPR>(x));
++            const float o = bf(gdn_tpr::tree4<TPR>(x0, x1, x2, x3));
+             if (t == 0) ysb[rr][row] = o;
+         }
+         norm_rows<NK, NV, STEPS_L>(ysb, P, norm_w, eps, out, xs, 0, rows, hv, rinv, reinterpret_cast<__nv_bfloat16 (*)[DV]>(stage));
+         if constexpr (BFP15) fn_gdn_bfp15::store_tpr<NV, DV, DK, TPR>(state_out, hv, row, t, s);
+         else {
++            #pragma unroll
+             for (int l = 0; l < L; ++l) for (int i = 0; i < 4; ++i) state_out[sbase + (l * TPR + t) * 4 + i] = s[l][i];
+         }
+     }
+diff --git a/zig/kernels/cuda/flashnext_gdn_tpr.cuh b/zig/kernels/cuda/flashnext_gdn_tpr.cuh
+index 053c4319f5..98a4119577 100644
+--- a/zig/kernels/cuda/flashnext_gdn_tpr.cuh
++++ b/zig/kernels/cuda/flashnext_gdn_tpr.cuh
+@@ -16,6 +16,12 @@ template <int STEPS> struct Stage {
+     static constexpr int BYTES = STEPS * ROW;
+ };
+ // warp_sum's tree over the 32 lane partials x[l'] (lane l = l' TPR + t): in-thread levels, then the threads' xor levels
++#define SET_TREE4(l, v, x0, x1, x2, x3) do { \
++    if ((l) == 0) (x0).x = (v); else if ((l) == 1) (x0).y = (v); else if ((l) == 2) (x0).z = (v); else if ((l) == 3) (x0).w = (v); \
++    else if ((l) == 4) (x1).x = (v); else if ((l) == 5) (x1).y = (v); else if ((l) == 6) (x1).z = (v); else if ((l) == 7) (x1).w = (v); \
++    else if ((l) == 8) (x2).x = (v); else if ((l) == 9) (x2).y = (v); else if ((l) == 10) (x2).z = (v); else if ((l) == 11) (x2).w = (v); \
++    else if ((l) == 12) (x3).x = (v); else if ((l) == 13) (x3).y = (v); else if ((l) == 14) (x3).z = (v); else (x3).w = (v); \
++} while (0)
+ template <int TPR>
+ __device__ __forceinline__ float tree(float (&x)[32 / TPR]) {
+ #pragma unroll
+@@ -27,6 +33,28 @@ __device__ __forceinline__ float tree(float (&x)[32 / TPR]) {
+     for (int m = TPR / 2; m >= 1; m >>= 1) r = r + __shfl_xor_sync(0xffffffffu, r, m);
+     return r;
+ }
++template <int TPR>
++__device__ __forceinline__ float tree4(float4 a0, float4 a1, float4 a2, float4 a3) {
++    if constexpr (TPR == 2) {
++        const float4 b0 = make_float4(a0.x + a2.x, a0.y + a2.y, a0.z + a2.z, a0.w + a2.w);
++        const float4 b1 = make_float4(a1.x + a3.x, a1.y + a3.y, a1.z + a3.z, a1.w + a3.w);
++        const float4 c = make_float4(b0.x + b1.x, b0.y + b1.y, b0.z + b1.z, b0.w + b1.w);
++        float r = (c.x + c.z) + (c.y + c.w);
++        r = r + __shfl_xor_sync(0xffffffffu, r, 1);
++        return r;
++    } else if constexpr (TPR == 4) {
++        const float4 c = make_float4(a0.x + a1.x, a0.y + a1.y, a0.z + a1.z, a0.w + a1.w);
++        float r = (c.x + c.z) + (c.y + c.w);
++        r = r + __shfl_xor_sync(0xffffffffu, r, 2);
++        r = r + __shfl_xor_sync(0xffffffffu, r, 1);
++        return r;
++    } else {
++        float r = (a0.x + a0.z) + (a0.y + a0.w);
++#pragma unroll
++        for (int m = TPR / 2; m >= 1; m >>= 1) r = r + __shfl_xor_sync(0xffffffffu, r, m);
++        return r;
++    }
++}
+ // NK key and NV value heads (a layer's 16 and 48, or one rank's 8 and 24), TPR threads a state row, STEPS rows a stage
+ template <int NK, int NV, int TPR, int STEPS, bool BFP15 = false>
+ __device__ __forceinline__ void chain(const float* __restrict__ qn, const float* __restrict__ kn, const float* __restrict__ v,
+@@ -38,10 +66,13 @@ __device__ __forceinline__ void chain(const float* __restrict__ qn, const float*
+     const int hv = blockIdx.x, hk = hv / (NV / NK), row = threadIdx.x / TPR, t = threadIdx.x % TPR;
+     const size_t sbase = (size_t)hv * DV * DK + (size_t)row * DK;
+     float s[L][4];
+-#pragma unroll
+-    if constexpr (BFP15) fn_gdn_bfp15::load_tpr<NV, DV, DK, TPR>(state_in, hv, row, t, s);
++if constexpr (BFP15) fn_gdn_bfp15::load_tpr<NV, DV, DK, TPR>(state_in, hv, row, t, s);
+     else {
+-        for (int l = 0; l < L; ++l) for (int i = 0; i < 4; ++i) s[l][i] = state_in[sbase + (l * TPR + t) * 4 + i];
++#pragma unroll
++        for (int l = 0; l < L; ++l) {
++#pragma unroll
++            for (int i = 0; i < 4; ++i) s[l][i] = state_in[sbase + (l * TPR + t) * 4 + i];
++        }
+     }
+     auto load = [&](int buf, int r0) {
+         unsigned char* base = smem + buf * S::BYTES;
+@@ -73,7 +104,7 @@ __device__ __forceinline__ void chain(const float* __restrict__ qn, const float*
+             const float vv = reinterpret_cast<const float*>(d + 2 * DK * 4)[row];
+             const float2 gbv = *reinterpret_cast<const float2*>(d + (2 * DK + DV) * 4);
+             const float g = gbv.x, beta = gbv.y;
+-            float x[L];
++            float4 x0 = make_float4(0,0,0,0), x1 = make_float4(0,0,0,0), x2 = make_float4(0,0,0,0), x3 = make_float4(0,0,0,0);
+             float4 kr[KREG ? L : 1];
+ #pragma unroll
+             for (int l = 0; l < L; ++l) {
+@@ -86,9 +117,9 @@ __device__ __forceinline__ void chain(const float* __restrict__ qn, const float*
+                     s[l][i] = s[l][i] * g;
+                     kv = kv + s[l][i] * kk[i];
+                 }
+-                x[l] = kv;
++                SET_TREE4(l, kv, x0, x1, x2, x3);
+             }
+-            const float kv = tree<TPR>(x);
++            const float kv = tree4<TPR>(x0, x1, x2, x3);
+             const float delta = (vv - kv) * beta;
+ #pragma unroll
+             for (int l = 0; l < L; ++l) {
+@@ -101,17 +132,20 @@ __device__ __forceinline__ void chain(const float* __restrict__ qn, const float*
+                     s[l][i] = s[l][i] + kk[i] * delta;
+                     o = o + s[l][i] * qq[i];
+                 }
+-                x[l] = o;
++                SET_TREE4(l, o, x0, x1, x2, x3);
+             }
+-            const float o = bf(tree<TPR>(x));
++            const float o = bf(tree4<TPR>(x0, x1, x2, x3));
+             if (t == 0) ys_out[((size_t)(r0 + rr) * NV + hv) * DV + row] = o;
+         }
+         __syncthreads();
+     }
+-#pragma unroll
+-    if constexpr (BFP15) fn_gdn_bfp15::store_tpr<NV, DV, DK, TPR>(state_out, hv, row, t, s);
++if constexpr (BFP15) fn_gdn_bfp15::store_tpr<NV, DV, DK, TPR>(state_out, hv, row, t, s);
+     else {
+-        for (int l = 0; l < L; ++l) for (int i = 0; i < 4; ++i) state_out[sbase + (l * TPR + t) * 4 + i] = s[l][i];
++#pragma unroll
++        for (int l = 0; l < L; ++l) {
++#pragma unroll
++            for (int i = 0; i < 4; ++i) state_out[sbase + (l * TPR + t) * 4 + i] = s[l][i];
++        }
+     }
+ }
+ }  // namespace gdn_tpr
+diff --git a/zig/src/families/flashnext/cuda_batch_kernels.zig b/zig/src/families/flashnext/cuda_batch_kernels.zig
+index 141a52f9cc..c14793daea 100644
+--- a/zig/src/families/flashnext/cuda_batch_kernels.zig
++++ b/zig/src/families/flashnext/cuda_batch_kernels.zig
+@@ -275,9 +275,13 @@ test "a split layer's DeltaNet launches, the rollback replay's front and chain t
+     const want = [_][:0]const u8{ "fn_gdn_front_h8", "fn_gdn_rows_h8", "fn_gdn_rows_to_h8", "fn_gdn_chain_tpr_h8", "fn_gdn_fused_h8", "fn_gdn_norm_h8" };
+     const names = @typeInfo(Gdn).@"struct".field_names;
+     inline for (names, want) |field, name| {
+-        try std.testing.expectEqualStrings(name, Gdn.symbol(field, "_h8"));
+-        try std.testing.expectEqualStrings(name[0 .. name.len - 3], Gdn.symbol(field, ""));
++        try std.testing.expectEqualStrings(name, Gdn.symbol(field, "_h8", false));
++        try std.testing.expectEqualStrings(name[0 .. name.len - 3], Gdn.symbol(field, "", false));
+     }
++    try std.testing.expectEqualStrings("fn_gdn_rows_bfp15", Gdn.symbol("chain", "", true));
++    try std.testing.expectEqualStrings("fn_gdn_rows_to_h8_bfp15", Gdn.symbol("chain_to", "_h8", true));
++    try std.testing.expectEqualStrings("fn_gdn_chain_tpr_bfp15", Gdn.symbol("chain_tpr", "", true));
++    try std.testing.expectEqualStrings("fn_gdn_fused", Gdn.symbol("fused", "", true));
+     var driver: cuda.Driver = undefined;
+     var k: Kernels = undefined;
+     inline for (names, 0..) |field, i| {
+diff --git a/zig/src/families/flashnext/cuda_config_exl3.zig b/zig/src/families/flashnext/cuda_config_exl3.zig
+index 4fb6f4979c..24559d65e7 100644
+--- a/zig/src/families/flashnext/cuda_config_exl3.zig
++++ b/zig/src/families/flashnext/cuda_config_exl3.zig
+@@ -80,9 +80,9 @@ test "official Qwen4 block-FP8 layout passes and wrong block size or scheme is r
+     try std.testing.expect(fp8Mismatch(text, quant) == null);
+     block.items[0] = .{ .integer = 64 };
+     try quant.put(a, "weight_block_size", .{ .array = block });
+-    try std.testing.expectEqualStrings("quantization_config.weight_block_size", cfg.fp8Mismatch(text, quant).?);
++    try std.testing.expectEqualStrings("quantization_config.weight_block_size", fp8Mismatch(text, quant).?);
+     block.items[0] = .{ .integer = 128 };
+     try quant.put(a, "weight_block_size", .{ .array = block });
+     try quant.put(a, "activation_scheme", .{ .string = "static" });
+-    try std.testing.expectEqualStrings("quantization_config.activation_scheme", cfg.fp8Mismatch(text, quant).?);
++    try std.testing.expectEqualStrings("quantization_config.activation_scheme", fp8Mismatch(text, quant).?);
+ }
+diff --git a/zig/src/families/flashnext/cuda_dflash_load.zig b/zig/src/families/flashnext/cuda_dflash_load.zig
+index 6b81404124..a0e13eb69b 100644
+--- a/zig/src/families/flashnext/cuda_dflash_load.zig
++++ b/zig/src/families/flashnext/cuda_dflash_load.zig
+@@ -264,13 +264,24 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     try addEntries(names.allocator(), text, size - 8 - hlen, &ents);
+ 
+     const d = e.driver;
+-    // Upper bound on packed BF16 weights + small norm/conv tensors + 256-byte alignments.
+-    const layer_lin_bytes: u64 = (cuda.nvfp4.padded(df.QKV) * D +
+-        cuda.nvfp4.padded(2 * KVW) * D +
+-        cuda.nvfp4.padded(D) * D +
+-        cuda.nvfp4.padded(2 * FF) * D +
+-        cuda.nvfp4.padded(D) * FF +
+-        2 * cuda.nvfp4.padded(df.DYN_W) * D) * 2;
++    // Exact upper bound on packed MXFP8/BF16 weights + small norm/conv tensors + 256-byte alignments.
++    const mxfp8LayerBytes = struct {
++        fn of(n: usize, k: usize) u64 {
++            const c = cuda.mxfp8.padded(n) * k;
++            return std.mem.alignForward(u64, c, 256) + std.mem.alignForward(u64, c / 32, 256);
++        }
++    }.of;
++    const layer_lin_bytes: u64 = if (fp8_layers)
++        mxfp8LayerBytes(df.QKV, D) + mxfp8LayerBytes(2 * KVW, D) + mxfp8LayerBytes(D, D) +
++            mxfp8LayerBytes(2 * FF, D) + mxfp8LayerBytes(D, FF) +
++            2 * std.mem.alignForward(u64, cuda.nvfp4.padded(df.DYN_W) * D * 2, 256)
++    else
++        (cuda.nvfp4.padded(df.QKV) * D +
++            cuda.nvfp4.padded(2 * KVW) * D +
++            cuda.nvfp4.padded(D) * D +
++            cuda.nvfp4.padded(2 * FF) * D +
++            cuda.nvfp4.padded(D) * FF +
++            2 * cuda.nvfp4.padded(df.DYN_W) * D) * 2;
+     const layer_small_bytes: u64 = (2 * D + 2 * df.HD + 2 * 2 * 2 * D) * 2 + 16 * 256;
+     const total_w: u64 = df.LAYERS * (layer_lin_bytes + layer_small_bytes) +
+         (cuda.nvfp4.padded(D) * 5 * D + cuda.nvfp4.padded(df.RANK) * D + 2 * D) * 2 + 32 * 256;
+@@ -478,7 +489,7 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     dr.gh = hbSlice(hb.bytes, off_h_gh, f32, df.MAX_M * df.RANK);
+ 
+     try e.stream.synchronize();
+-    std.log.info("flashnext: DFlash2 drafter loaded (BF16, tap={s}, 5 layers, mask={d}, context=1M)", .{ @tagName(dr.tap_mode), df.MASK });
++    std.log.info("flashnext: DFlash2 drafter loaded ({s}, tap={s}, 5 layers, mask={d}, context=1M)", .{ if (fp8_layers) "MXFP8" else "BF16", @tagName(dr.tap_mode), df.MASK });
+     return dr;
+ }
+ 
+diff --git a/zig/src/families/flashnext/cuda_images_test.zig b/zig/src/families/flashnext/cuda_images_test.zig
+index 5c80de11f0..50859b52bf 100644
+--- a/zig/src/families/flashnext/cuda_images_test.zig
++++ b/zig/src/families/flashnext/cuda_images_test.zig
+@@ -43,6 +43,7 @@ fn run(comptime Cuda: type, comptime open: anytype, comptime drop: anytype, draf
+     engine.eos = 7;
+     engine.round_graph = .{};
+     engine.heads = .full;
++    engine.kv = .bf16;
+     var ids = [_]u32{1};
+     var head: mtp.Head = undefined;
+     head.ids = &ids;
+@@ -147,6 +148,7 @@ fn release(comptime Cuda: type, comptime open: anytype) !void {
+     engine.eos = 7;
+     engine.round_graph = .{};
+     engine.heads = .full;
++    engine.kv = .bf16;
+     var self: Cuda = undefined;
+     self.gpa = a;
+     self.context = 64;
+diff --git a/zig/src/families/flashnext/cuda_kv.zig b/zig/src/families/flashnext/cuda_kv.zig
+index 802ca4f528..adcff618ee 100644
+--- a/zig/src/families/flashnext/cuda_kv.zig
++++ b/zig/src/families/flashnext/cuda_kv.zig
+@@ -513,8 +513,8 @@ pub fn allocLayerKv(
+             .index => lkv.indexCacheBytes(cap),
+         };
+         out[ai] = try cuda.DeviceBuffer.alloc(driver, @max(nb, @sizeOf(u32)));
+-        try out[ai].fill8(0, stream.handle);
+         init_n += 1;
++        try out[ai].fill8(0, stream.handle);
+     }
+     return out;
+ }
+diff --git a/zig/src/families/flashnext/cuda_lanes.zig b/zig/src/families/flashnext/cuda_lanes.zig
+index e5ab41b1a1..85dae53492 100644
+--- a/zig/src/families/flashnext/cuda_lanes.zig
++++ b/zig/src/families/flashnext/cuda_lanes.zig
+@@ -592,7 +592,7 @@ pub fn Namespace(comptime Tri: type) type {
+         }
+ 
+         test {
+-            _ = @import("cuda_lanes_chunk_test.zig").Cases(Cuda);
++            _ = @import("cuda_lanes_chunk_test.zig").Cases(@This());
+         }
+     };
+ }
+diff --git a/zig/src/families/flashnext/cuda_lanes_load.zig b/zig/src/families/flashnext/cuda_lanes_load.zig
+index a3fbf58fea..756e7357dc 100644
+--- a/zig/src/families/flashnext/cuda_lanes_load.zig
++++ b/zig/src/families/flashnext/cuda_lanes_load.zig
+@@ -30,10 +30,12 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+     if (o.tp != 1 and o.tp != 2) return error.FlashNextRanksOverTwo;
+     if (o.rank >= o.tp) return error.BadRank;
+     // refused before the stream, the glue or a captured set loads: the largest pass, wider at --parallel 1 on one rank
+-    const chunk = try @import("cuda_chunk.zig").soloRows(try prompt.chunkRows(), o.one_stream and o.tp == 1);
++    var chunk = try @import("cuda_chunk.zig").soloRows(try prompt.chunkRows(), o.one_stream and o.tp == 1);
+     _ = try @import("cuda_modelopt_threads.zig").configured(); // TF_FLASHNEXT_LOAD_THREADS, refused before any load
+     const checked = try config.read(gpa, io, dir);
+     const mode = checked.mode;
++    const chunk_env = @import("sys").environment.rawText("TF_FLASHNEXT_CHUNK");
++    if (mode == .exl3 and !o.one_stream and (chunk_env == null or chunk_env.?.len == 0)) chunk = @min(chunk, 1536);
+     if (captured != null and !@import("cuda_widths.zig").capturedServes(checked.widths)) {
+         std.log.err("flashnext: config.json's num_experts_per_tok is {d}; a captured kernel set routes top-{d} only", .{ checked.widths.top_k, @import("cuda_prompt_wt.zig").slots - 1 });
+         return error.FlashNextWidthsOnCapturedGlue;
+@@ -86,6 +88,7 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+     own.engine = try prompt.Engine.initRank(gpa, io, driver, &own.stream, dir, o.tp, o.rank);
+     errdefer own.engine.deinit();
+     own.engine.chunk = chunk;
++    own.engine.busy_chunk = @min(own.engine.busy_chunk, chunk);
+     own.engine.kv = req_kv;
+     if (own.ranks) |r| {
+         r.engine = own.engine;
+diff --git a/zig/src/families/flashnext/cuda_lanes_restore_test.zig b/zig/src/families/flashnext/cuda_lanes_restore_test.zig
+index dee8f7f3dd..da0a4fae09 100644
+--- a/zig/src/families/flashnext/cuda_lanes_restore_test.zig
++++ b/zig/src/families/flashnext/cuda_lanes_restore_test.zig
+@@ -63,6 +63,7 @@ pub fn run(comptime Cuda: type, comptime open: anytype, comptime restore: anytyp
+     engine.chunk = 16;
+     engine.round_graph = .{};
+     engine.heads = .full;
++    engine.kv = .bf16;
+     var pair: [2]std.posix.socket_t = undefined;
+     if (std.c.socketpair(std.posix.AF.UNIX, std.posix.SOCK.STREAM, 0, &pair) != 0) return error.SocketPair;
+     defer _ = std.c.close(pair[0]);
+@@ -154,6 +155,7 @@ fn follower(comptime Cuda: type, frames: []const wire.Header, setup: *const fn (
+     engine.eos = 7;
+     engine.chunk = 16;
+     engine.heads = .full;
++    engine.kv = .bf16;
+     engine.round_graph = .{};
+     var pair: [2]std.posix.socket_t = undefined;
+     if (std.c.socketpair(std.posix.AF.UNIX, std.posix.SOCK.STREAM, 0, &pair) != 0) return error.SocketPair;
+diff --git a/zig/src/families/flashnext/cuda_paging_batch_test.zig b/zig/src/families/flashnext/cuda_paging_batch_test.zig
+index aae9cfbb6a..5e99b8de60 100644
+--- a/zig/src/families/flashnext/cuda_paging_batch_test.zig
++++ b/zig/src/families/flashnext/cuda_paging_batch_test.zig
+@@ -160,6 +160,7 @@ test "paged grouped prompts: every current attention route receives the sequence
+     p.seq.cap = 4096;
+     p.seq.media = null;
+     p.seq.pg = .{};
++    p.seq.kv = .bf16;
+     p.seq.kc = &buffers;
+     p.seq.vc = &buffers;
+     p.seq.ikc = &buffers;
+diff --git a/zig/src/families/flashnext/cuda_prompt_made_test.zig b/zig/src/families/flashnext/cuda_prompt_made_test.zig
+index 376ac851ec..10c22a0a19 100644
+--- a/zig/src/families/flashnext/cuda_prompt_made_test.zig
++++ b/zig/src/families/flashnext/cuda_prompt_made_test.zig
+@@ -13,11 +13,11 @@ test "a failed fill frees the buffer it was filling and every one before it" {
+         live: *usize,
+         fills: *usize,
+         fail_at: usize,
+-        fn make(s: @This()) !Fake {
++        pub fn make(s: @This()) !Fake {
+             s.live.* += 1;
+             return .{ .live = s.live };
+         }
+-        fn fill(s: @This(), _: *Fake) !void {
++        pub fn fill(s: @This(), _: *Fake) !void {
+             s.fills.* += 1;
+             if (s.fills.* == s.fail_at) return error.FillFailed;
+         }
+diff --git a/zig/src/families/flashnext/cuda_sequence_completion_test.zig b/zig/src/families/flashnext/cuda_sequence_completion_test.zig
+index c274b73c4a..c818d9806a 100644
+--- a/zig/src/families/flashnext/cuda_sequence_completion_test.zig
++++ b/zig/src/families/flashnext/cuda_sequence_completion_test.zig
+@@ -99,6 +99,7 @@ test "Flash Next completion: allocation refusals drain fills before every constr
+         e.eos = 1;
+         e.round_graph = .{};
+         e.heads = .full;
++        e.kv = .bf16;
+         try t.expectError(error.OutOfDeviceMemory, e.newSeq(4));
+         _ = try cuda.memory.setAllocationLimit(null);
+         try t.expectEqual(deny, Fake.allocations);
+@@ -121,6 +122,7 @@ test "Flash Next completion: failed asynchronous fill and an interrupted prefill
+         e.eos = 1;
+         e.round_graph = .{};
+         e.heads = .full;
++        e.kv = .bf16;
+         try t.expectError(error.NotReady, e.newSeq(4));
+         try t.expectEqual(Fake.allocations, Fake.frees);
+         if (Fake.early != 0) std.log.warn("completion control: allocs={d}, fills={d}, frees={d}, syncs={d}", .{ Fake.allocations, Fake.fills, Fake.frees, Fake.syncs });
+@@ -135,6 +137,7 @@ test "Flash Next completion: failed asynchronous fill and an interrupted prefill
+     e.eos = 1;
+     e.round_graph = .{};
+     e.heads = .full;
++        e.kv = .bf16;
+     var seq = try e.newSeq(4);
+     // Model a queued prefill kernel writing every owned sequence buffer before request refusal.
+     for (Fake.pending[1 .. Fake.allocations + 1]) |*pending| pending.* = true;
+-- 
+2.43.0
+

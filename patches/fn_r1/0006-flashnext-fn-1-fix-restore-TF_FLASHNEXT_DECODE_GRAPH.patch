@@ -11,10 +11,13 @@ WINDOW_GRAPH=1 active) recovers +15.9 tok/s C1 (208.8->224.7) and +22.4 tok/s
 DEC_GEO (278.9->301.3) at 256 tokens and beats fn-sm120-base at 1024 tokens
 (C1 254.6 vs 254.4, C2 412.2 vs 405.7, C3 548.7 vs 544.2, DEC_GEO 324.1 vs 322.1).
 
-Co-authored-by: TensorFold Contributors <ashhart@users.noreply.github.com>
+Drafter: RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7)
+
 Based-on: ashhart/TensorFold (3d0b1b5043a04b595c9ec5241af0f731054613df)
 Based-on: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
-Drafter: RadixArk/Qwen4-35B-A3B-Dflash2 (cb9d9b21871526620506c9a6fb4d3f5ffff1bdc7)
+Inspired-by: devopsfortunato/Qwen4-35B-A3B-FP8-DGX-Spark-TensorFold (adapted from MiaAI-Lab)
+Credit: RadixArk/Qwen4-35B-A3B-Dflash2, z-lab/dflash
+Co-authored-by: TensorFold Contributors <ashhart@users.noreply.github.com>
 ---
  zig/src/families/flashnext/cuda_lanes_load.zig  | 2 +-
  zig/src/families/flashnext/cuda_round_graph.zig | 2 +-

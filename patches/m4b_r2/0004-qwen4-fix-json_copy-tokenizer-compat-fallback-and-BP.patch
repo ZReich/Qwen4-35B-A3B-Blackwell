@@ -4,6 +4,8 @@ Date: Sun, 6 Dec 2026 01:25:32 +0000
 Subject: [PATCH 4/4] qwen4: fix json_copy tokenizer-compat fallback and BPE
  diff cues
 
+Based-on: ashhart/TensorFold (20cf98c026e8b692bb06ce5c2c873e5f524b5df3)
+Credit: Qwen/Qwen4-35B-A3B-FP8 (@Alibaba_Qwen), HybridQuant (arXiv:2611.38968)
 ---
  zig/src/families/qwen4/diff_mirror.zig |  8 +++----
  zig/src/families/qwen4/json_copy.zig   | 32 +++++++++++++++++++++++---

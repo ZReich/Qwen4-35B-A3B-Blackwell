@@ -1,0 +1,2828 @@
+{
+  "schema": "m5_graduation_eval_v1",
+  "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+  "base_url": "http://127.0.0.1:8882",
+  "temp": 0.0,
+  "seed": 1234,
+  "max_tokens": 8192,
+  "enable_thinking": false,
+  "overall_total": 364,
+  "overall_passed": 305,
+  "overall_pass_rate": 0.837912,
+  "overall_cap_count": 1,
+  "overall_cap_rate": 0.002747,
+  "benchmarks": {
+    "humaneval_plus": {
+      "benchmark": "humaneval_plus",
+      "total": 164,
+      "passed": 145,
+      "pass_rate": 0.884146,
+      "cap_count": 1,
+      "cap_rate": 0.006098,
+      "elapsed_s": 140.39,
+      "details": [
+        {
+          "id": "HumanEval/0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 264,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/1",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 226,
+          "passed": 87,
+          "total": 87
+        },
+        {
+          "id": "HumanEval/2",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 146,
+          "passed": 974,
+          "total": 974
+        },
+        {
+          "id": "HumanEval/3",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 157,
+          "passed": 904,
+          "total": 904
+        },
+        {
+          "id": "HumanEval/4",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 343,
+          "passed": 788,
+          "total": 788
+        },
+        {
+          "id": "HumanEval/5",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 144,
+          "passed": 156,
+          "total": 156
+        },
+        {
+          "id": "HumanEval/6",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 200,
+          "passed": 69,
+          "total": 69
+        },
+        {
+          "id": "HumanEval/7",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 154,
+          "passed": 182,
+          "total": 182
+        },
+        {
+          "id": "HumanEval/8",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 163,
+          "passed": 1005,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/9",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 147,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 26, in <module>\n  File \"<cand>\", line 11, in rolling_max\nIndexError: list index out of range"
+        },
+        {
+          "id": "HumanEval/10",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 164,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 26, in <module>\n  File \"<cand>\", line 14, in make_palindrome\nNameError: name 'is_palindrome' is not defined. Did you mean: 'make_palindrome'?"
+        },
+        {
+          "id": "HumanEval/11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 192,
+          "passed": 408,
+          "total": 408
+        },
+        {
+          "id": "HumanEval/12",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 156,
+          "passed": 936,
+          "total": 936
+        },
+        {
+          "id": "HumanEval/13",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 141,
+          "passed": 991,
+          "total": 991
+        },
+        {
+          "id": "HumanEval/14",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 84,
+          "passed": 906,
+          "total": 906
+        },
+        {
+          "id": "HumanEval/15",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 145,
+          "passed": 137,
+          "total": 137
+        },
+        {
+          "id": "HumanEval/16",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 197,
+          "passed": 1005,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/17",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 297,
+          "passed": 220,
+          "total": 220
+        },
+        {
+          "id": "HumanEval/18",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 141,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/19",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 216,
+          "passed": 133,
+          "total": 133
+        },
+        {
+          "id": "HumanEval/20",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 342,
+          "passed": 1005,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/21",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 356,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/22",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 219,
+          "failed_at": 5,
+          "total": 956
+        },
+        {
+          "id": "HumanEval/23",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 53,
+          "passed": 967,
+          "total": 967
+        },
+        {
+          "id": "HumanEval/24",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 189,
+          "passed": 173,
+          "total": 173
+        },
+        {
+          "id": "HumanEval/25",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 202,
+          "passed": 146,
+          "total": 146
+        },
+        {
+          "id": "HumanEval/26",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 222,
+          "passed": 865,
+          "total": 865
+        },
+        {
+          "id": "HumanEval/27",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 93,
+          "passed": 976,
+          "total": 976
+        },
+        {
+          "id": "HumanEval/28",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 125,
+          "passed": 864,
+          "total": 864
+        },
+        {
+          "id": "HumanEval/29",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 107,
+          "passed": 998,
+          "total": 998
+        },
+        {
+          "id": "HumanEval/30",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 166,
+          "passed": 1003,
+          "total": 1003
+        },
+        {
+          "id": "HumanEval/31",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 195,
+          "passed": 167,
+          "total": 167
+        },
+        {
+          "id": "HumanEval/32",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 497,
+          "reason": "runtime_error",
+          "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 26, in <module>\n  File \"<cand>\", line 18, in find_zero\nNameError: name 'poly' is not defined"
+        },
+        {
+          "id": "HumanEval/33",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 254,
+          "passed": 965,
+          "total": 965
+        },
+        {
+          "id": "HumanEval/34",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 134,
+          "passed": 904,
+          "total": 904
+        },
+        {
+          "id": "HumanEval/35",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 97,
+          "passed": 940,
+          "total": 940
+        },
+        {
+          "id": "HumanEval/36",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "passed": 156,
+          "total": 156
+        },
+        {
+          "id": "HumanEval/37",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 355,
+          "passed": 977,
+          "total": 977
+        },
+        {
+          "id": "HumanEval/38",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 203,
+          "passed": 1099,
+          "total": 1099
+        },
+        {
+          "id": "HumanEval/39",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 253,
+          "passed": 12,
+          "total": 12
+        },
+        {
+          "id": "HumanEval/40",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 235,
+          "passed": 988,
+          "total": 988
+        },
+        {
+          "id": "HumanEval/41",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 235,
+          "passed": 83,
+          "total": 83
+        },
+        {
+          "id": "HumanEval/42",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 132,
+          "passed": 1002,
+          "total": 1002
+        },
+        {
+          "id": "HumanEval/43",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 211,
+          "passed": 983,
+          "total": 983
+        },
+        {
+          "id": "HumanEval/44",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 154,
+          "passed": 478,
+          "total": 478
+        },
+        {
+          "id": "HumanEval/45",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 101,
+          "passed": 1003,
+          "total": 1003
+        },
+        {
+          "id": "HumanEval/46",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 293,
+          "passed": 136,
+          "total": 136
+        },
+        {
+          "id": "HumanEval/47",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 240,
+          "passed": 1000,
+          "total": 1000
+        },
+        {
+          "id": "HumanEval/48",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 125,
+          "passed": 996,
+          "total": 996
+        },
+        {
+          "id": "HumanEval/49",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 183,
+          "passed": 990,
+          "total": 990
+        },
+        {
+          "id": "HumanEval/50",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 161,
+          "passed": 1100,
+          "total": 1100
+        },
+        {
+          "id": "HumanEval/51",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 166,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/52",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 166,
+          "passed": 425,
+          "total": 425
+        },
+        {
+          "id": "HumanEval/53",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 63,
+          "passed": 971,
+          "total": 971
+        },
+        {
+          "id": "HumanEval/54",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 328,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/55",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 246,
+          "passed": 50,
+          "total": 50
+        },
+        {
+          "id": "HumanEval/56",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 258,
+          "passed": 1012,
+          "total": 1012
+        },
+        {
+          "id": "HumanEval/57",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 260,
+          "passed": 979,
+          "total": 979
+        },
+        {
+          "id": "HumanEval/58",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 201,
+          "passed": 989,
+          "total": 989
+        },
+        {
+          "id": "HumanEval/59",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 271,
+          "passed": 179,
+          "total": 179
+        },
+        {
+          "id": "HumanEval/60",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 160,
+          "passed": 164,
+          "total": 164
+        },
+        {
+          "id": "HumanEval/61",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 262,
+          "passed": 1011,
+          "total": 1011
+        },
+        {
+          "id": "HumanEval/62",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 373,
+          "passed": 953,
+          "total": 953
+        },
+        {
+          "id": "HumanEval/63",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 247,
+          "passed": 70,
+          "total": 70
+        },
+        {
+          "id": "HumanEval/64",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 354,
+          "passed": 999,
+          "total": 999
+        },
+        {
+          "id": "HumanEval/65",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 312,
+          "passed": 987,
+          "total": 987
+        },
+        {
+          "id": "HumanEval/66",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 140,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/67",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 345,
+          "passed": 348,
+          "total": 348
+        },
+        {
+          "id": "HumanEval/68",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 417,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/69",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 219,
+          "passed": 1025,
+          "total": 1025
+        },
+        {
+          "id": "HumanEval/70",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 380,
+          "passed": 984,
+          "total": 984
+        },
+        {
+          "id": "HumanEval/71",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 368,
+          "passed": 1009,
+          "total": 1009
+        },
+        {
+          "id": "HumanEval/72",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 380,
+          "passed": 697,
+          "total": 697
+        },
+        {
+          "id": "HumanEval/73",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 341,
+          "passed": 970,
+          "total": 970
+        },
+        {
+          "id": "HumanEval/74",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 324,
+          "passed": 986,
+          "total": 986
+        },
+        {
+          "id": "HumanEval/75",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 574,
+          "passed": 97,
+          "total": 97
+        },
+        {
+          "id": "HumanEval/76",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 387,
+          "failed_at": 433,
+          "total": 907
+        },
+        {
+          "id": "HumanEval/77",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1004,
+          "passed": 173,
+          "total": 173
+        },
+        {
+          "id": "HumanEval/78",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 368,
+          "passed": 1013,
+          "total": 1013
+        },
+        {
+          "id": "HumanEval/79",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 273,
+          "passed": 202,
+          "total": 202
+        },
+        {
+          "id": "HumanEval/80",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 274,
+          "passed": 949,
+          "total": 949
+        },
+        {
+          "id": "HumanEval/81",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 530,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/82",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 309,
+          "passed": 978,
+          "total": 978
+        },
+        {
+          "id": "HumanEval/83",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 196,
+          "passed": 109,
+          "total": 109
+        },
+        {
+          "id": "HumanEval/84",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 368,
+          "passed": 216,
+          "total": 216
+        },
+        {
+          "id": "HumanEval/85",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 207,
+          "passed": 998,
+          "total": 998
+        },
+        {
+          "id": "HumanEval/86",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 678,
+          "passed": 1007,
+          "total": 1007
+        },
+        {
+          "id": "HumanEval/87",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 332,
+          "passed": 213,
+          "total": 213
+        },
+        {
+          "id": "HumanEval/88",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 517,
+          "passed": 1007,
+          "total": 1007
+        },
+        {
+          "id": "HumanEval/89",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 420,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/90",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 251,
+          "passed": 829,
+          "total": 829
+        },
+        {
+          "id": "HumanEval/91",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 209,
+          "failed_at": 130,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/92",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 388,
+          "passed": 1010,
+          "total": 1010
+        },
+        {
+          "id": "HumanEval/93",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 374,
+          "failed_at": 0,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/94",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 485,
+          "passed": 1009,
+          "total": 1009
+        },
+        {
+          "id": "HumanEval/95",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 372,
+          "passed": 524,
+          "total": 524
+        },
+        {
+          "id": "HumanEval/96",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 254,
+          "passed": 190,
+          "total": 190
+        },
+        {
+          "id": "HumanEval/97",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 337,
+          "failed_at": 16,
+          "total": 985
+        },
+        {
+          "id": "HumanEval/98",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 141,
+          "passed": 1007,
+          "total": 1007
+        },
+        {
+          "id": "HumanEval/99",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 380,
+          "passed": 715,
+          "total": 715
+        },
+        {
+          "id": "HumanEval/100",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 289,
+          "passed": 117,
+          "total": 117
+        },
+        {
+          "id": "HumanEval/101",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 218,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/102",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 170,
+          "passed": 952,
+          "total": 952
+        },
+        {
+          "id": "HumanEval/103",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 207,
+          "passed": 951,
+          "total": 951
+        },
+        {
+          "id": "HumanEval/104",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 247,
+          "passed": 1003,
+          "total": 1003
+        },
+        {
+          "id": "HumanEval/105",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 429,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/106",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 427,
+          "passed": 108,
+          "total": 108
+        },
+        {
+          "id": "HumanEval/107",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 307,
+          "passed": 177,
+          "total": 177
+        },
+        {
+          "id": "HumanEval/108",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 427,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/109",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 606,
+          "passed": 958,
+          "total": 958
+        },
+        {
+          "id": "HumanEval/110",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 566,
+          "passed": 1007,
+          "total": 1007
+        },
+        {
+          "id": "HumanEval/111",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 331,
+          "passed": 663,
+          "total": 663
+        },
+        {
+          "id": "HumanEval/112",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 208,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/113",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 260,
+          "passed": 986,
+          "total": 986
+        },
+        {
+          "id": "HumanEval/114",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 272,
+          "passed": 1012,
+          "total": 1012
+        },
+        {
+          "id": "HumanEval/115",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 260,
+          "passed": 806,
+          "total": 806
+        },
+        {
+          "id": "HumanEval/116",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 364,
+          "failed_at": 1,
+          "total": 730
+        },
+        {
+          "id": "HumanEval/117",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 267,
+          "passed": 1014,
+          "total": 1014
+        },
+        {
+          "id": "HumanEval/118",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 338,
+          "passed": 1013,
+          "total": 1013
+        },
+        {
+          "id": "HumanEval/119",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 420,
+          "passed": 660,
+          "total": 660
+        },
+        {
+          "id": "HumanEval/120",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 644,
+          "failed_at": 10,
+          "total": 1011
+        },
+        {
+          "id": "HumanEval/121",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 378,
+          "passed": 1005,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/122",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 395,
+          "failed_at": 171,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/123",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 326,
+          "passed": 143,
+          "total": 143
+        },
+        {
+          "id": "HumanEval/124",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 638,
+          "failed_at": 0,
+          "total": 1001
+        },
+        {
+          "id": "HumanEval/125",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 384,
+          "passed": 812,
+          "total": 812
+        },
+        {
+          "id": "HumanEval/126",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 343,
+          "passed": 1012,
+          "total": 1012
+        },
+        {
+          "id": "HumanEval/127",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 420,
+          "failed_at": 1,
+          "total": 588
+        },
+        {
+          "id": "HumanEval/128",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 230,
+          "passed": 1003,
+          "total": 1003
+        },
+        {
+          "id": "HumanEval/129",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 515,
+          "passed": 199,
+          "total": 199
+        },
+        {
+          "id": "HumanEval/130",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 990,
+          "passed": 125,
+          "total": 125
+        },
+        {
+          "id": "HumanEval/131",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "passed": 237,
+          "total": 237
+        },
+        {
+          "id": "HumanEval/132",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 2048,
+          "failed_at": 17,
+          "total": 1014
+        },
+        {
+          "id": "HumanEval/133",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 471,
+          "passed": 1010,
+          "total": 1010
+        },
+        {
+          "id": "HumanEval/134",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 433,
+          "failed_at": 3,
+          "total": 1001
+        },
+        {
+          "id": "HumanEval/135",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 284,
+          "passed": 975,
+          "total": 975
+        },
+        {
+          "id": "HumanEval/136",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 376,
+          "passed": 1009,
+          "total": 1009
+        },
+        {
+          "id": "HumanEval/137",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 354,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/138",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 269,
+          "passed": 121,
+          "total": 121
+        },
+        {
+          "id": "HumanEval/139",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 236,
+          "passed": 131,
+          "total": 131
+        },
+        {
+          "id": "HumanEval/140",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 323,
+          "passed": 1005,
+          "total": 1005
+        },
+        {
+          "id": "HumanEval/141",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 509,
+          "passed": 1026,
+          "total": 1026
+        },
+        {
+          "id": "HumanEval/142",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 241,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/143",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 478,
+          "passed": 1007,
+          "total": 1007
+        },
+        {
+          "id": "HumanEval/144",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 261,
+          "passed": 1011,
+          "total": 1011
+        },
+        {
+          "id": "HumanEval/145",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 482,
+          "failed_at": 0,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/146",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 474,
+          "passed": 995,
+          "total": 995
+        },
+        {
+          "id": "HumanEval/147",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 645,
+          "failed_at": 0,
+          "total": 119
+        },
+        {
+          "id": "HumanEval/148",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 348,
+          "passed": 982,
+          "total": 982
+        },
+        {
+          "id": "HumanEval/149",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 394,
+          "passed": 986,
+          "total": 986
+        },
+        {
+          "id": "HumanEval/150",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 221,
+          "passed": 1008,
+          "total": 1008
+        },
+        {
+          "id": "HumanEval/151",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 309,
+          "passed": 1006,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/152",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 257,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/153",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 377,
+          "passed": 203,
+          "total": 203
+        },
+        {
+          "id": "HumanEval/154",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 337,
+          "failed_at": 64,
+          "total": 1006
+        },
+        {
+          "id": "HumanEval/155",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 222,
+          "passed": 257,
+          "total": 257
+        },
+        {
+          "id": "HumanEval/156",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 381,
+          "passed": 220,
+          "total": 220
+        },
+        {
+          "id": "HumanEval/157",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 262,
+          "passed": 1011,
+          "total": 1011
+        },
+        {
+          "id": "HumanEval/158",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 257,
+          "passed": 907,
+          "total": 907
+        },
+        {
+          "id": "HumanEval/159",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 349,
+          "passed": 982,
+          "total": 982
+        },
+        {
+          "id": "HumanEval/160",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 259,
+          "passed": 452,
+          "total": 452
+        },
+        {
+          "id": "HumanEval/161",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 163,
+          "passed": 991,
+          "total": 991
+        },
+        {
+          "id": "HumanEval/162",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 264,
+          "passed": 1004,
+          "total": 1004
+        },
+        {
+          "id": "HumanEval/163",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 472,
+          "reason": "timeout",
+          "total": 986
+        }
+      ]
+    },
+    "json40": {
+      "benchmark": "json40",
+      "total": 40,
+      "passed": 40,
+      "pass_rate": 1.0,
+      "cap_count": 0,
+      "cap_rate": 0.0,
+      "elapsed_s": 9.86,
+      "details": [
+        {
+          "id": "json40_00",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 73,
+          "parsed": true
+        },
+        {
+          "id": "json40_01",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 74,
+          "parsed": true
+        },
+        {
+          "id": "json40_02",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 74,
+          "parsed": true
+        },
+        {
+          "id": "json40_03",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 74,
+          "parsed": true
+        },
+        {
+          "id": "json40_04",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "parsed": true
+        },
+        {
+          "id": "json40_05",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_06",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "parsed": true
+        },
+        {
+          "id": "json40_07",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "parsed": true
+        },
+        {
+          "id": "json40_08",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "parsed": true
+        },
+        {
+          "id": "json40_09",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_10",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_12",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_13",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_14",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_15",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_16",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "parsed": true
+        },
+        {
+          "id": "json40_17",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_18",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_19",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_20",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_21",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 79,
+          "parsed": true
+        },
+        {
+          "id": "json40_22",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_23",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_24",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_25",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 79,
+          "parsed": true
+        },
+        {
+          "id": "json40_26",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_27",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_28",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_29",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_30",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_31",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_32",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "parsed": true
+        },
+        {
+          "id": "json40_33",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_34",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 77,
+          "parsed": true
+        },
+        {
+          "id": "json40_35",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 101,
+          "parsed": true
+        },
+        {
+          "id": "json40_36",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_37",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 79,
+          "parsed": true
+        },
+        {
+          "id": "json40_38",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 78,
+          "parsed": true
+        },
+        {
+          "id": "json40_39",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 102,
+          "parsed": true
+        }
+      ]
+    },
+    "diff40": {
+      "benchmark": "diff40",
+      "total": 40,
+      "passed": 29,
+      "pass_rate": 0.725,
+      "cap_count": 0,
+      "cap_rate": 0.0,
+      "elapsed_s": 19.87,
+      "details": [
+        {
+          "id": "diff40_00",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_00.py:1\nerror: pkg/mod_00.py: patch does not apply"
+        },
+        {
+          "id": "diff40_01",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_02",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_02.py:1\nerror: pkg/mod_02.py: patch does not apply"
+        },
+        {
+          "id": "diff40_03",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_04",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_05",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_05.py:1\nerror: pkg/mod_05.py: patch does not apply"
+        },
+        {
+          "id": "diff40_06",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_07",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_08",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_09",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_10",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_10.py:1\nerror: pkg/mod_10.py: patch does not apply"
+        },
+        {
+          "id": "diff40_11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_12",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_13",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_14",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_15",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_16",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_17",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_18",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_19",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_20",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_20.py:1\nerror: pkg/mod_20.py: patch does not apply"
+        },
+        {
+          "id": "diff40_21",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_22",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_23",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_23.py:1\nerror: pkg/mod_23.py: patch does not apply"
+        },
+        {
+          "id": "diff40_24",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_24.py:1\nerror: pkg/mod_24.py: patch does not apply"
+        },
+        {
+          "id": "diff40_25",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_26",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_27",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_28",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_29",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_30",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_30.py:1\nerror: pkg/mod_30.py: patch does not apply"
+        },
+        {
+          "id": "diff40_31",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_32",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_33",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_34",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_34.py:1\nerror: pkg/mod_34.py: patch does not apply"
+        },
+        {
+          "id": "diff40_35",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_35.py:1\nerror: pkg/mod_35.py: patch does not apply"
+        },
+        {
+          "id": "diff40_36",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_37",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": false,
+          "stderr": "error: patch failed: pkg/mod_37.py:1\nerror: pkg/mod_37.py: patch does not apply"
+        },
+        {
+          "id": "diff40_38",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        },
+        {
+          "id": "diff40_39",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "git_apply_check": true
+        }
+      ]
+    },
+    "bfcl120": {
+      "benchmark": "bfcl120",
+      "total": 120,
+      "passed": 91,
+      "pass_rate": 0.758333,
+      "cap_count": 0,
+      "cap_rate": 0.0,
+      "elapsed_s": 72.38,
+      "details": [
+        {
+          "id": "simple_249",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 651,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "simple_94",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 75,
+          "calls": 1
+        },
+        {
+          "id": "simple_158",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "calls": 1
+        },
+        {
+          "id": "simple_164",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 68,
+          "calls": 1
+        },
+        {
+          "id": "simple_246",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 32,
+          "calls": 1
+        },
+        {
+          "id": "simple_228",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 43,
+          "calls": 1
+        },
+        {
+          "id": "simple_190",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 49,
+          "calls": 1
+        },
+        {
+          "id": "simple_122",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 43,
+          "calls": 1
+        },
+        {
+          "id": "simple_257",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 64,
+          "calls": 1
+        },
+        {
+          "id": "simple_292",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 81,
+          "calls": 1
+        },
+        {
+          "id": "simple_192",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 88,
+          "calls": 1
+        },
+        {
+          "id": "simple_305",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 115,
+          "calls": 1
+        },
+        {
+          "id": "simple_38",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 69,
+          "calls": 1
+        },
+        {
+          "id": "simple_338",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 60,
+          "calls": 1
+        },
+        {
+          "id": "simple_347",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 46,
+          "calls": 1
+        },
+        {
+          "id": "simple_364",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 55,
+          "calls": 1
+        },
+        {
+          "id": "simple_43",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 43,
+          "calls": 1
+        },
+        {
+          "id": "simple_217",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 73,
+          "calls": 1
+        },
+        {
+          "id": "simple_99",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 58,
+          "calls": 1
+        },
+        {
+          "id": "simple_53",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 33,
+          "calls": 1
+        },
+        {
+          "id": "multiple_122",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 63,
+          "calls": 1
+        },
+        {
+          "id": "multiple_75",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 63,
+          "calls": 1
+        },
+        {
+          "id": "multiple_54",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 58,
+          "calls": 1
+        },
+        {
+          "id": "multiple_159",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 56,
+          "calls": 1
+        },
+        {
+          "id": "multiple_195",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 54,
+          "calls": 1
+        },
+        {
+          "id": "multiple_61",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 62,
+          "calls": 1
+        },
+        {
+          "id": "multiple_127",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 66,
+          "calls": 1
+        },
+        {
+          "id": "multiple_69",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 85,
+          "calls": 1
+        },
+        {
+          "id": "multiple_119",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 102,
+          "calls": 1
+        },
+        {
+          "id": "multiple_115",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 92,
+          "calls": 1
+        },
+        {
+          "id": "multiple_198",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 45,
+          "calls": 1
+        },
+        {
+          "id": "multiple_156",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 60,
+          "calls": 1
+        },
+        {
+          "id": "multiple_154",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 46,
+          "calls": 1
+        },
+        {
+          "id": "multiple_191",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 103,
+          "calls": 1
+        },
+        {
+          "id": "multiple_47",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 60,
+          "calls": 1
+        },
+        {
+          "id": "multiple_193",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 46,
+          "calls": 1
+        },
+        {
+          "id": "multiple_83",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 48,
+          "calls": 1
+        },
+        {
+          "id": "multiple_174",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 43,
+          "calls": 1
+        },
+        {
+          "id": "multiple_88",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 48,
+          "calls": 1
+        },
+        {
+          "id": "multiple_181",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 63,
+          "calls": 1
+        },
+        {
+          "id": "parallel_102",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 389,
+          "calls": 0,
+          "expected": 2
+        },
+        {
+          "id": "parallel_187",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 118,
+          "calls": 1,
+          "expected": 3
+        },
+        {
+          "id": "parallel_94",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 171,
+          "calls": 2
+        },
+        {
+          "id": "parallel_55",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 95,
+          "calls": 2
+        },
+        {
+          "id": "parallel_131",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 167,
+          "calls": 0,
+          "expected": 3
+        },
+        {
+          "id": "parallel_46",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 197,
+          "calls": 4
+        },
+        {
+          "id": "parallel_192",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "parallel_91",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 168,
+          "calls": 3
+        },
+        {
+          "id": "parallel_144",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 128,
+          "calls": 4
+        },
+        {
+          "id": "parallel_77",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 139,
+          "calls": 2,
+          "expected": 4
+        },
+        {
+          "id": "parallel_65",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 490,
+          "calls": 4
+        },
+        {
+          "id": "parallel_150",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 115,
+          "calls": 2
+        },
+        {
+          "id": "parallel_9",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "parallel_88",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 56,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "parallel_18",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 197,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_65",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 122,
+          "calls": 1,
+          "expected": 3
+        },
+        {
+          "id": "parallel_multiple_156",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 219,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_143",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 142,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_128",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 196,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_98",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 129,
+          "calls": 2
+        },
+        {
+          "id": "parallel_multiple_35",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 122,
+          "calls": 0,
+          "expected": 2
+        },
+        {
+          "id": "parallel_multiple_86",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 112,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "parallel_multiple_112",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 282,
+          "calls": 4
+        },
+        {
+          "id": "parallel_multiple_154",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 210,
+          "mismatch_call": "predict_house_price",
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_117",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 270,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_5",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 80,
+          "calls": 2
+        },
+        {
+          "id": "parallel_multiple_119",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 164,
+          "calls": 3
+        },
+        {
+          "id": "parallel_multiple_101",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 214,
+          "calls": 4
+        },
+        {
+          "id": "parallel_multiple_63",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 256,
+          "calls": 4
+        },
+        {
+          "id": "parallel_multiple_115",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 173,
+          "calls": 3
+        },
+        {
+          "id": "live_simple_2-2-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 64,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_25-5-3",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 28,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "live_simple_231-122-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 132,
+          "mismatch_call": "reschedule_event",
+          "calls": 1
+        },
+        {
+          "id": "live_simple_156-95-13",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 30,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_91-52-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 26,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_249-131-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 33,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "live_simple_44-18-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 80,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_119-75-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 37,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_175-101-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 40,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_250-132-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 80,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_35-12-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 55,
+          "mismatch_call": "answer_string",
+          "calls": 1
+        },
+        {
+          "id": "live_simple_32-9-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 43,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_93-54-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 31,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_54-25-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 39,
+          "calls": 1
+        },
+        {
+          "id": "live_simple_152-95-9",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 46,
+          "mismatch_call": "cmd_controller_execute",
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_568-155-8",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 65,
+          "mismatch_call": "Events_3_FindEvents",
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_457-145-8",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 48,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_136-52-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 41,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_770-171-3",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 48,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_333-132-23",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 98,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "live_multiple_291-130-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 80,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_615-159-8",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 65,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_247-111-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 98,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_918-191-6",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 91,
+          "mismatch_call": "get_service_providers",
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_45-18-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 50,
+          "mismatch_call": "product_search",
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_206-91-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 28,
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_876-183-1",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 76,
+          "mismatch_call": "Travel_1_FindAttractions",
+          "calls": 1
+        },
+        {
+          "id": "live_multiple_12-4-4",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 323,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "live_multiple_344-133-8",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 65,
+          "calls": 0,
+          "expected": 1
+        },
+        {
+          "id": "live_multiple_874-182-11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 48,
+          "calls": 1
+        },
+        {
+          "id": "live_parallel_14-10-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 84,
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_8-4-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 100,
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_13-9-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 29,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "live_parallel_5-2-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 84,
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_12-8-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 406,
+          "calls": 6
+        },
+        {
+          "id": "live_parallel_multiple_6-5-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 109,
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_multiple_13-11-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 154,
+          "mismatch_call": "estimate_derivative",
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_multiple_1-1-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 92,
+          "calls": 2
+        },
+        {
+          "id": "live_parallel_multiple_10-9-0",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 60,
+          "calls": 1,
+          "expected": 2
+        },
+        {
+          "id": "live_parallel_multiple_4-3-0",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 107,
+          "calls": 2
+        },
+        {
+          "id": "irrelevance_2",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 293,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_127",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 55,
+          "calls": 1,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_133",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 34,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_70",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 366,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_177",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 52,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_72",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 337,
+          "calls": 1,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_191",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 169,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_235",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 614,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_119",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 29,
+          "calls": 0,
+          "expected": 0
+        },
+        {
+          "id": "irrelevance_117",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 699,
+          "calls": 0,
+          "expected": 0
+        }
+      ]
+    }
+  },
+  "verdict": {
+    "status": "QUALITY_PASS",
+    "is_budget_arm": true,
+    "budget_pass": true,
+    "budget_blockers": [],
+    "fail_reasons": [],
+    "warn_reasons": []
+  }
+}

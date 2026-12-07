@@ -25,8 +25,14 @@ import time
 from pathlib import Path
 from typing import Any
 
-import torch
-import torch.nn.functional as F
+import numpy as np
+
+try:
+    import torch
+    import torch.nn.functional as F
+except ImportError:
+    torch = None  # type: ignore[assignment]
+    F = None  # type: ignore[assignment]
 
 FORBIDDEN_EVAL_SUBSTRINGS = (
     "7^2026",
@@ -150,9 +156,15 @@ def build_disjoint_eval_and_cal(
     """Build strictly disjoint 40x512 eval chunks, 120 McNemar items, and multi-domain cal_ids."""
     cal_dir = Path(cal_data_dir)
     domains = ["code.utf8", "c4.utf8", "wiki.utf8", "technical.utf8"]
-    held_chunks: list[torch.Tensor] = []
+    held_chunks: list[Any] = []
     cal_heads: dict[str, list[int]] = {}
-    cal_chunks: list[torch.Tensor] = []
+    cal_chunks: list[Any] = []
+
+    def _to_arr(seq: list[int]) -> Any:
+        return torch.tensor(seq, dtype=torch.long) if torch is not None else np.array(seq, dtype=np.int64)
+
+    def _stack(items: list[Any]) -> Any:
+        return torch.stack(items, dim=0) if torch is not None else np.stack(items, axis=0)
 
     for fn in domains:
         txt = (cal_dir / fn).read_text(encoding="utf-8", errors="ignore")
@@ -163,10 +175,10 @@ def build_disjoint_eval_and_cal(
         for c_i in range(10):
             s = c_i * 512
             if s + 512 <= len(held_tail):
-                held_chunks.append(torch.tensor(held_tail[s : s + 512], dtype=torch.long))
+                held_chunks.append(_to_arr(held_tail[s : s + 512]))
 
     assert len(held_chunks) == 40, f"Expected 40 held chunks, got {len(held_chunks)}"
-    eval_40 = torch.stack(held_chunks, dim=0)  # [40, 512]
+    eval_40 = _stack(held_chunks)  # [40, 512]
     mcnemar_items = build_120_mcnemar_items()
 
     # Build 13-gram index from eval_40 + tokenized mcnemar_items to purge boilerplate overlaps
@@ -198,7 +210,7 @@ def build_disjoint_eval_and_cal(
             while s <= max_start:
                 cand = cal_head[s : s + cal_seq_len]
                 if s not in used_starts and not _has_13gram_overlap(cand):
-                    cal_chunks.append(torch.tensor(cand, dtype=torch.long))
+                    cal_chunks.append(_to_arr(cand))
                     used_starts.add(s)
                     found = True
                     break
@@ -208,13 +220,13 @@ def build_disjoint_eval_and_cal(
                 for s_w in range(0, max_start + 1, 128):
                     cand = cal_head[s_w : s_w + cal_seq_len]
                     if s_w not in used_starts and not _has_13gram_overlap(cand):
-                        cal_chunks.append(torch.tensor(cand, dtype=torch.long))
+                        cal_chunks.append(_to_arr(cand))
                         used_starts.add(s_w)
                         found = True
                         break
             assert found, f"Could not find 0-overlap 13-gram cal chunk for {fn} slot {r}"
 
-    cal_ids = torch.stack(cal_chunks, dim=0)    # [48, 512]
+    cal_ids = _stack(cal_chunks)    # [48, 512]
 
     # Add synthetic BFCL/tool-call calibration traces strictly disjoint from McNemar items
     gap4_texts = []
@@ -239,8 +251,8 @@ def build_disjoint_eval_and_cal(
         while s <= max_g_start and _has_13gram_overlap(gap4_ids[s : s + 512]):
             s += 128
         assert s <= max_g_start, f"Gap-4 overlap unresolvable at row {r}"
-        gap4_rows.append(torch.tensor(gap4_ids[s : s + 512], dtype=torch.long))
-    cal_gap4 = torch.stack(gap4_rows, dim=0)
+        gap4_rows.append(_to_arr(gap4_ids[s : s + 512]))
+    cal_gap4 = _stack(gap4_rows)
 
     # Assert strict 0 13-gram overlap across cal_ids and cal_gap4 vs eval_40 & mcnemar_items
     for row in cal_ids.tolist():
@@ -249,7 +261,7 @@ def build_disjoint_eval_and_cal(
         assert not _has_13gram_overlap(row), "13-gram overlap detected in cal_gap4"
 
     # 3072-token held-out sequence for QSA indexer 512-block capture (> 2048 budget)
-    long_3k = eval_40[:6].reshape(1, -1).clone()  # [1, 3072]
+    long_3k = eval_40[:6].reshape(1, -1).clone() if torch is not None else eval_40[:6].reshape(1, -1).copy()  # [1, 3072]
 
     return {
         "eval_40": eval_40,

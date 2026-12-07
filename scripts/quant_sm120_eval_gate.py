@@ -63,6 +63,11 @@ def _kld_and_stt(ref: np.ndarray, cand: np.ndarray, targets: list[int] | None = 
     klds = np.empty(n, dtype=np.float64)
     finite_klds: list[float] = []
     same_top = 0
+    valid_top_rows = 0
+    top5_overlap_sum = 0.0
+    top5_jacc_sum = 0.0
+    cand_in_ref_top5 = 0
+    ref_in_cand_top5 = 0
     thin_tot = 0
     thin_same = 0
     n_10 = 0
@@ -114,8 +119,20 @@ def _kld_and_stt(ref: np.ndarray, cand: np.ndarray, targets: list[int] | None = 
                 inf_rows += 1
         r_top = int(np.argmax(r))
         c_top = int(np.argmax(c))
+        valid_top_rows += 1
         if r_top == c_top:
             same_top += 1
+        k5 = min(5, r.shape[0])
+        r_top5 = set(int(x) for x in np.argpartition(r, -k5)[-k5:])
+        c_top5 = set(int(x) for x in np.argpartition(c, -k5)[-k5:])
+        inter5 = len(r_top5 & c_top5)
+        union5 = len(r_top5 | c_top5)
+        top5_overlap_sum += inter5 / max(1, k5)
+        top5_jacc_sum += inter5 / max(1, union5)
+        if c_top in r_top5:
+            cand_in_ref_top5 += 1
+        if r_top in c_top5:
+            ref_in_cand_top5 += 1
         r_part = np.partition(r, -2)
         margin = float(r_part[-1] - r_part[-2])
         if margin < 0.5:
@@ -148,6 +165,10 @@ def _kld_and_stt(ref: np.ndarray, cand: np.ndarray, targets: list[int] | None = 
         "tail_masked_entries": tail_masked_entries,
         "tail_masked_warning": tail_masked_rows > 0,
         "same_top_token_pct": round(same_top / max(1, n) * 100.0, 4),
+        "top_5_overlap_pct": round(top5_overlap_sum / max(1, valid_top_rows) * 100.0, 4),
+        "top_5_jaccard": round(top5_jacc_sum / max(1, valid_top_rows), 6),
+        "cand_top1_in_ref_top5_pct": round(cand_in_ref_top5 / max(1, valid_top_rows) * 100.0, 4),
+        "ref_top1_in_cand_top5_pct": round(ref_in_cand_top5 / max(1, valid_top_rows) * 100.0, 4),
         "thin_margin_count": thin_tot,
         "thin_margin_stt_pct": round(thin_same / max(1, thin_tot) * 100.0, 4) if thin_tot else 100.0,
     }
@@ -434,6 +455,9 @@ def cmd_analyze_eval(args: argparse.Namespace) -> None:
         "kld": overall["kld_mean"],
         "kld_net": overall["kld_net"],
         "stt_pct": overall["same_top_token_pct"],
+        "top_5_overlap_pct": overall["top_5_overlap_pct"],
+        "top_5_jaccard": overall["top_5_jaccard"],
+        "cand_top1_in_ref_top5_pct": overall["cand_top1_in_ref_top5_pct"],
     }
     if "eval" in slices:
         ev = slices["eval"]
@@ -442,6 +466,9 @@ def cmd_analyze_eval(args: argparse.Namespace) -> None:
             "kld": ev["kld_mean"],
             "kld_net": ev["kld_net"],
             "stt_pct": ev["same_top_token_pct"],
+            "top_5_overlap_pct": ev["top_5_overlap_pct"],
+            "top_5_jaccard": ev["top_5_jaccard"],
+            "cand_top1_in_ref_top5_pct": ev["cand_top1_in_ref_top5_pct"],
         }
     print(json.dumps(summary))
 

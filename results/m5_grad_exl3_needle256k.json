@@ -1,0 +1,91 @@
+{
+  "schema": "m5_graduation_eval_v1",
+  "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+  "base_url": "http://127.0.0.1:8882",
+  "temp": 0.0,
+  "seed": 1234,
+  "max_tokens": 8192,
+  "enable_thinking": false,
+  "overall_total": 8,
+  "overall_passed": 8,
+  "overall_pass_rate": 1.0,
+  "overall_cap_count": 0,
+  "overall_cap_rate": 0.0,
+  "benchmarks": {
+    "needle256k": {
+      "benchmark": "needle256k",
+      "total": 8,
+      "passed": 8,
+      "pass_rate": 1.0,
+      "cap_count": 0,
+      "cap_rate": 0.0,
+      "elapsed_s": 304.2,
+      "details": [
+        {
+          "id": "needle_256k_00",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10,
+          "depth": 0.05
+        },
+        {
+          "id": "needle_256k_01",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 11,
+          "depth": 0.18
+        },
+        {
+          "id": "needle_256k_02",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 9,
+          "depth": 0.31
+        },
+        {
+          "id": "needle_256k_03",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10,
+          "depth": 0.44
+        },
+        {
+          "id": "needle_256k_04",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 11,
+          "depth": 0.57
+        },
+        {
+          "id": "needle_256k_05",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 9,
+          "depth": 0.7
+        },
+        {
+          "id": "needle_256k_06",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10,
+          "depth": 0.83
+        },
+        {
+          "id": "needle_256k_07",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10,
+          "depth": 0.95
+        }
+      ]
+    }
+  },
+  "verdict": {
+    "status": "QUALITY_PASS",
+    "is_budget_arm": true,
+    "budget_pass": true,
+    "budget_blockers": [],
+    "fail_reasons": [],
+    "warn_reasons": []
+  }
+}

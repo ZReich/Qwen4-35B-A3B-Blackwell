@@ -1,0 +1,586 @@
+{
+  "schema": "m5_graduation_eval_v1",
+  "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+  "base_url": "http://127.0.0.1:8882",
+  "temp": 0.0,
+  "seed": 1234,
+  "max_tokens": 32768,
+  "enable_thinking": true,
+  "overall_total": 60,
+  "overall_passed": 49,
+  "overall_pass_rate": 0.816667,
+  "overall_cap_count": 7,
+  "overall_cap_rate": 0.116667,
+  "benchmarks": {
+    "aime24": {
+      "benchmark": "aime24",
+      "total": 30,
+      "passed": 25,
+      "pass_rate": 0.833333,
+      "cap_count": 4,
+      "cap_rate": 0.133333,
+      "elapsed_s": 790.48,
+      "details": [
+        {
+          "id": "aime24_00",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 703,
+          "boxed": "204",
+          "pred": 204,
+          "gold": 204
+        },
+        {
+          "id": "aime24_01",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2651,
+          "boxed": "113",
+          "pred": 113,
+          "gold": 113
+        },
+        {
+          "id": "aime24_02",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 29889,
+          "boxed": "371",
+          "pred": 371,
+          "gold": 371
+        },
+        {
+          "id": "aime24_03",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 385
+        },
+        {
+          "id": "aime24_04",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 4854,
+          "boxed": "110",
+          "pred": 110,
+          "gold": 110
+        },
+        {
+          "id": "aime24_05",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1830,
+          "boxed": "104",
+          "pred": 104,
+          "gold": 104
+        },
+        {
+          "id": "aime24_06",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3186,
+          "boxed": "721",
+          "pred": 721,
+          "gold": 721
+        },
+        {
+          "id": "aime24_07",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1279,
+          "boxed": "25",
+          "pred": 25,
+          "gold": 25
+        },
+        {
+          "id": "aime24_08",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1678,
+          "boxed": "809",
+          "pred": 809,
+          "gold": 809
+        },
+        {
+          "id": "aime24_09",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 566,
+          "boxed": "26",
+          "pred": 26,
+          "gold": 116
+        },
+        {
+          "id": "aime24_10",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2632,
+          "boxed": "104",
+          "pred": 104,
+          "gold": 104
+        },
+        {
+          "id": "aime24_11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 22977,
+          "boxed": "294",
+          "pred": 294,
+          "gold": 294
+        },
+        {
+          "id": "aime24_12",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1397,
+          "boxed": "540",
+          "pred": 540,
+          "gold": 540
+        },
+        {
+          "id": "aime24_13",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 197
+        },
+        {
+          "id": "aime24_14",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5550,
+          "boxed": "480",
+          "pred": 480,
+          "gold": 480
+        },
+        {
+          "id": "aime24_15",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 681,
+          "boxed": "73",
+          "pred": 73,
+          "gold": 73
+        },
+        {
+          "id": "aime24_16",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2282,
+          "boxed": "468",
+          "pred": 468,
+          "gold": 468
+        },
+        {
+          "id": "aime24_17",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2192,
+          "boxed": "601",
+          "pred": 601,
+          "gold": 601
+        },
+        {
+          "id": "aime24_18",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3082,
+          "boxed": "23",
+          "pred": 23,
+          "gold": 23
+        },
+        {
+          "id": "aime24_19",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1209,
+          "boxed": "321",
+          "pred": 321,
+          "gold": 321
+        },
+        {
+          "id": "aime24_20",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3374,
+          "boxed": "211",
+          "pred": 211,
+          "gold": 211
+        },
+        {
+          "id": "aime24_21",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 315
+        },
+        {
+          "id": "aime24_22",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 236
+        },
+        {
+          "id": "aime24_23",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2416,
+          "boxed": "45",
+          "pred": 45,
+          "gold": 45
+        },
+        {
+          "id": "aime24_24",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 900,
+          "boxed": "33",
+          "pred": 33,
+          "gold": 33
+        },
+        {
+          "id": "aime24_25",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 25016,
+          "boxed": "80",
+          "pred": 80,
+          "gold": 80
+        },
+        {
+          "id": "aime24_26",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1127,
+          "boxed": "55",
+          "pred": 55,
+          "gold": 55
+        },
+        {
+          "id": "aime24_27",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2074,
+          "boxed": "699",
+          "pred": 699,
+          "gold": 699
+        },
+        {
+          "id": "aime24_28",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 11871,
+          "boxed": "127",
+          "pred": 127,
+          "gold": 127
+        },
+        {
+          "id": "aime24_29",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 17011,
+          "boxed": "902",
+          "pred": 902,
+          "gold": 902
+        }
+      ]
+    },
+    "aime25": {
+      "benchmark": "aime25",
+      "total": 30,
+      "passed": 24,
+      "pass_rate": 0.8,
+      "cap_count": 3,
+      "cap_rate": 0.1,
+      "elapsed_s": 869.17,
+      "details": [
+        {
+          "id": "aime25_00",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 644,
+          "boxed": "70",
+          "pred": 70,
+          "gold": 70
+        },
+        {
+          "id": "aime25_01",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5710,
+          "boxed": "588",
+          "pred": 588,
+          "gold": 588
+        },
+        {
+          "id": "aime25_02",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 875,
+          "boxed": "16",
+          "pred": 16,
+          "gold": 16
+        },
+        {
+          "id": "aime25_03",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1070,
+          "boxed": "117",
+          "pred": 117,
+          "gold": 117
+        },
+        {
+          "id": "aime25_04",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2993,
+          "boxed": "279",
+          "pred": 279,
+          "gold": 279
+        },
+        {
+          "id": "aime25_05",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 711,
+          "boxed": "504",
+          "pred": 504,
+          "gold": 504
+        },
+        {
+          "id": "aime25_06",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 10449,
+          "boxed": "821",
+          "pred": 821,
+          "gold": 821
+        },
+        {
+          "id": "aime25_07",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1089,
+          "boxed": "77",
+          "pred": 77,
+          "gold": 77
+        },
+        {
+          "id": "aime25_08",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 17413,
+          "boxed": "62",
+          "pred": 62,
+          "gold": 62
+        },
+        {
+          "id": "aime25_09",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 15138,
+          "boxed": "81",
+          "pred": 81,
+          "gold": 81
+        },
+        {
+          "id": "aime25_10",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 8510,
+          "boxed": "259",
+          "pred": 259,
+          "gold": 259
+        },
+        {
+          "id": "aime25_11",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 3070,
+          "boxed": "510",
+          "pred": 510,
+          "gold": 510
+        },
+        {
+          "id": "aime25_12",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 23441,
+          "boxed": "204",
+          "pred": 204,
+          "gold": 204
+        },
+        {
+          "id": "aime25_13",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 60
+        },
+        {
+          "id": "aime25_14",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 735
+        },
+        {
+          "id": "aime25_15",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 922,
+          "boxed": "468",
+          "pred": 468,
+          "gold": 468
+        },
+        {
+          "id": "aime25_16",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 921,
+          "boxed": "49",
+          "pred": 49,
+          "gold": 49
+        },
+        {
+          "id": "aime25_17",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 7529,
+          "boxed": "162",
+          "pred": 162,
+          "gold": 82
+        },
+        {
+          "id": "aime25_18",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1282,
+          "boxed": "119",
+          "pred": 119,
+          "gold": 106
+        },
+        {
+          "id": "aime25_19",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 15790,
+          "boxed": "336",
+          "pred": 336,
+          "gold": 336
+        },
+        {
+          "id": "aime25_20",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1542,
+          "boxed": "293",
+          "pred": 293,
+          "gold": 293
+        },
+        {
+          "id": "aime25_21",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 559,
+          "boxed": "237",
+          "pred": 237,
+          "gold": 237
+        },
+        {
+          "id": "aime25_22",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 12416,
+          "boxed": "610",
+          "pred": 610,
+          "gold": 610
+        },
+        {
+          "id": "aime25_23",
+          "ok": false,
+          "hit_cap": false,
+          "completion_tokens": 1412,
+          "boxed": "150",
+          "pred": 150,
+          "gold": 149
+        },
+        {
+          "id": "aime25_24",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 1590,
+          "boxed": "907",
+          "pred": 907,
+          "gold": 907
+        },
+        {
+          "id": "aime25_25",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2803,
+          "boxed": "113",
+          "pred": 113,
+          "gold": 113
+        },
+        {
+          "id": "aime25_26",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 2483,
+          "boxed": "19",
+          "pred": 19,
+          "gold": 19
+        },
+        {
+          "id": "aime25_27",
+          "ok": false,
+          "hit_cap": true,
+          "completion_tokens": 32768,
+          "boxed": null,
+          "pred": null,
+          "gold": 248
+        },
+        {
+          "id": "aime25_28",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 5525,
+          "boxed": "104",
+          "pred": 104,
+          "gold": 104
+        },
+        {
+          "id": "aime25_29",
+          "ok": true,
+          "hit_cap": false,
+          "completion_tokens": 18903,
+          "boxed": "240",
+          "pred": 240,
+          "gold": 240
+        }
+      ]
+    }
+  },
+  "verdict": {
+    "status": "QUALITY_PASS",
+    "is_budget_arm": true,
+    "budget_pass": true,
+    "budget_blockers": [],
+    "fail_reasons": [],
+    "warn_reasons": []
+  }
+}

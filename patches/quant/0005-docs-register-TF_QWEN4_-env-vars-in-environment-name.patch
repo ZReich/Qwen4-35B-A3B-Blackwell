@@ -3,6 +3,9 @@ From: Zach Reichert <ZReich@users.noreply.github.com>
 Date: Sat, 5 Dec 2026 16:22:48 +0000
 Subject: [PATCH 5/8] docs: register TF_QWEN4_* env vars in environment-names
 
+Based-on: ashhart/TensorFold (e1e2c1efb)
+Inspired-by: turboderp-org/exllamav3, MiaAI-Lab/exl3-fast-quant
+Credit: fish2lab (llama.cpp#33685), SealKV (arXiv:2612.02036), HybridQuant (arXiv:2611.38968), Bench Lab (arXiv:2611.15671)
 ---
  docs/environment-names.md        | 14 +++++++++++++-
  zig/src/families/qwen4/quant.zig |  2 +-

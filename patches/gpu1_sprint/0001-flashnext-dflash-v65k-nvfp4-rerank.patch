@@ -1,0 +1,710 @@
+From 075e734e8927050c8e0c6d4c10c0886a48f51167 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 01:01:18 +0000
+Subject: [PATCH] feat(flashnext): add 65K+512 L2-pinned NVFP4 DFlash2 draft
+ vocab with top-16 BF16 rerank
+
+Implements TF_FLASHNEXT_DFLASH_V65K (default 0): 65,024 static BPE+special rows + 512 dynamic cold-token FIFO ring quantized on GPU to NVFP4 (72 MiB) plus exact top-16 BF16 rerank against resident head_slots. Passes 0-flip exactness, 19/20 Hard-20, memcheck 0 errors, and +2.73%..+3.07% 1x C1 A-B-B-A on sm_120 <= 300 W.
+
+Inspired-by: SSHdotCodes (https://github.com/SSHdotCodes/qwen4-35b-a3b-pro6000)
+---
+ zig/kernels/cuda/flashnext_dflash.cu          |   2 +
+ zig/kernels/cuda/flashnext_dflash_v65k.cuh    | 192 ++++++++++++++
+ zig/src/families/flashnext/cuda_dflash.zig    |  16 ++
+ .../families/flashnext/cuda_dflash_block.zig  |  39 ++-
+ .../families/flashnext/cuda_dflash_load.zig   |   4 +-
+ .../families/flashnext/cuda_dflash_v65k.zig   | 248 ++++++++++++++++++
+ zig/src/families/flashnext/cuda_lanes.zig     |   1 +
+ .../families/flashnext/cuda_lanes_draft.zig   |   1 +
+ .../families/flashnext/cuda_quant_remix.zig   |   8 +
+ .../platform/environment_flashnext_rules.zig  |   3 +-
+ .../platform/environment_flashnext_test.zig   |   4 +-
+ 11 files changed, 503 insertions(+), 15 deletions(-)
+ create mode 100644 zig/kernels/cuda/flashnext_dflash_v65k.cuh
+ create mode 100644 zig/src/families/flashnext/cuda_dflash_v65k.zig
+
+diff --git a/zig/kernels/cuda/flashnext_dflash.cu b/zig/kernels/cuda/flashnext_dflash.cu
+index ebda0e8ef1..35ee1f5ddd 100644
+--- a/zig/kernels/cuda/flashnext_dflash.cu
++++ b/zig/kernels/cuda/flashnext_dflash.cu
+@@ -389,3 +389,5 @@ extern "C" __global__ void __launch_bounds__(256) df_top16_merge(const float* __
+         out[r * 2 * TOP + TOP + threadIdx.x] = __float_as_int(ov[threadIdx.x]);
+     }
+ }
++
++#include "flashnext_dflash_v65k.cuh"
+diff --git a/zig/kernels/cuda/flashnext_dflash_v65k.cuh b/zig/kernels/cuda/flashnext_dflash_v65k.cuh
+new file mode 100644
+index 0000000000..b64847e388
+--- /dev/null
++++ b/zig/kernels/cuda/flashnext_dflash_v65k.cuh
+@@ -0,0 +1,192 @@
++// SSHdotCodes 65K+512 L2-pinned NVFP4 draft vocab pack/amax/top16-BF16-rerank kernels (no multi-line comments).
++#pragma once
++
++namespace {
++
++__device__ __forceinline__ uint8_t v65k_encode_e4m3_pos(float a) {
++    if (!(a > 0.0f) || !isfinite(a)) return 0u;
++    if (a > 448.0f) a = 448.0f;
++    if (a < 0.0009765625f) return 0u;
++    if (a < 0.015625f) {
++        const int q = (int)rintf(a * 512.0f);
++        return (q >= 8) ? 0x08u : (uint8_t)q;
++    }
++    int e = (int)floorf(log2f(a));
++    if (e < -6) e = -6;
++    if (e > 8) e = 8;
++    const float step = ldexpf(1.0f, e - 3);
++    int q = (int)rintf(a / step);
++    if (q >= 16) { q = 8; ++e; }
++    if (e > 8) return 0x7Eu;
++    const uint8_t eb = (uint8_t)(e + 7);
++    uint8_t mb = (q >= 8) ? (uint8_t)(q - 8) : 0u;
++    if (eb == 15u && mb >= 7u) mb = 6u;
++    return (eb << 3) | mb;
++}
++
++__device__ __forceinline__ float v65k_decode_e4m3_pos(uint8_t b) {
++    const int eb = (b >> 3) & 15;
++    const int mb = b & 7;
++    if (eb == 0) return ldexpf((float)mb, -9);
++    return ldexpf((float)(8 + mb), eb - 10);
++}
++
++__device__ __forceinline__ uint8_t v65k_quant_e2m1(float x) {
++    const uint8_t s = (x < 0.0f) ? 8u : 0u;
++    const float a = fabsf(x);
++    uint8_t c;
++    if (a <= 0.25f) c = 0u;
++    else if (a < 0.75f) c = 1u;
++    else if (a <= 1.25f) c = 2u;
++    else if (a < 1.75f) c = 3u;
++    else if (a <= 2.5f) c = 4u;
++    else if (a < 3.5f) c = 5u;
++    else if (a <= 5.0f) c = 6u;
++    else c = 7u;
++    return s | c;
++}
++
++}  // namespace
++
++extern "C" __global__ void __launch_bounds__(256) df_v65k_amax(const __nv_bfloat16* __restrict__ bf16_w,
++                                                              int elems, float* __restrict__ out_amax) {
++    const int nvec = elems >> 3;
++    const uint4* wv = reinterpret_cast<const uint4*>(bf16_w);
++    const int tid = blockIdx.x * blockDim.x + threadIdx.x;
++    const int stride = gridDim.x * blockDim.x;
++    float mx = 0.0f;
++    for (int i = tid; i < nvec; i += stride) {
++        const uint4 u = wv[i];
++        const __nv_bfloat16* b = reinterpret_cast<const __nv_bfloat16*>(&u);
++#pragma unroll
++        for (int p = 0; p < 8; ++p) {
++            const float v = fabsf(bf(b[p]));
++            if (isfinite(v) && v > mx) mx = v;
++        }
++    }
++    for (int o = 16; o > 0; o >>= 1) {
++        const float ov = __shfl_xor_sync(0xffffffffu, mx, o);
++        if (ov > mx) mx = ov;
++    }
++    __shared__ float sm[8];
++    const int w = threadIdx.x >> 5, lane = threadIdx.x & 31;
++    if (lane == 0) sm[w] = mx;
++    __syncthreads();
++    if (threadIdx.x == 0) {
++        float bm = sm[0];
++        for (int i = 1; i < 8; ++i) if (sm[i] > bm) bm = sm[i];
++        if (bm > 0.0f) atomicMax(reinterpret_cast<int*>(out_amax), __float_as_int(bm));
++    }
++}
++
++extern "C" __global__ void __launch_bounds__(128) df_v65k_pack_rows(const __nv_bfloat16* __restrict__ bf16_w,
++                                                                   uint32_t* __restrict__ words,
++                                                                   uint8_t* __restrict__ scales,
++                                                                   int* __restrict__ v65k_map,
++                                                                   const int* __restrict__ slots,
++                                                                   const int* __restrict__ gids,
++                                                                   int count, float global_scale, int vocab) {
++    const int b = blockIdx.x;
++    if (b >= count) return;
++    const int slot = slots[b];
++    const int gid = gids[b];
++    if (slot < 0 || slot >= 65536) return;
++    const int tid = threadIdx.x;
++    const int t = slot >> 6, c = slot & 63;
++    const int g_s = tid >> 2, q_s = tid & 3;
++    __shared__ uint8_t sh_nib[D];
++    if (gid < 0 || gid >= vocab) {
++        scales[((t * 32 + g_s) * 64 + c) * 4 + q_s] = 0u;
++        for (int k = 0; k < 2; ++k) {
++            const int wi = tid * 2 + k;
++            const int g = wi >> 3, v = (wi >> 2) & 1, ql = wi & 3;
++            const size_t oi = (((size_t)(t * 32 + g) * 8 + (c >> 3)) * 32 + ((c & 7) * 4 + ql)) * 2 + v;
++            words[oi] = 0u;
++        }
++        if (tid == 0) v65k_map[slot] = -1;
++        return;
++    }
++    const uint4* rvec = reinterpret_cast<const uint4*>(bf16_w + (size_t)gid * D + tid * 16);
++    const uint4 u0 = rvec[0], u1 = rvec[1];
++    const __nv_bfloat16* b0 = reinterpret_cast<const __nv_bfloat16*>(&u0);
++    const __nv_bfloat16* b1 = reinterpret_cast<const __nv_bfloat16*>(&u1);
++    float vals[16];
++    float amax = 0.0f;
++#pragma unroll
++    for (int m = 0; m < 8; ++m) {
++        const float x0 = bf(b0[m]), x1 = bf(b1[m]);
++        vals[m] = isfinite(x0) ? x0 : 0.0f;
++        vals[8 + m] = isfinite(x1) ? x1 : 0.0f;
++        amax = fmaxf(amax, fmaxf(fabsf(vals[m]), fabsf(vals[8 + m])));
++    }
++    const float raw_s = amax / (6.0f * global_scale);
++    const uint8_t sb = v65k_encode_e4m3_pos(raw_s);
++    const float ds = v65k_decode_e4m3_pos(sb) * global_scale;
++    const float inv_s = (ds > 0.0f) ? (1.0f / ds) : 0.0f;
++    scales[((t * 32 + g_s) * 64 + c) * 4 + q_s] = sb;
++#pragma unroll
++    for (int m = 0; m < 16; ++m) sh_nib[tid * 16 + m] = v65k_quant_e2m1(vals[m] * inv_s);
++    __syncthreads();
++    const int offs[8] = {0, 8, 16, 24, 1, 9, 17, 25};
++    for (int k = 0; k < 2; ++k) {
++        const int wi = tid * 2 + k;
++        const int g = wi >> 3, v = (wi >> 2) & 1, ql = wi & 3;
++        uint32_t word = 0u;
++#pragma unroll
++        for (int p = 0; p < 8; ++p) {
++            const uint32_t nib = (uint32_t)sh_nib[g * 64 + v * 32 + ql * 2 + offs[p]];
++            word |= (nib << (4 * p));
++        }
++        const size_t oi = (((size_t)(t * 32 + g) * 8 + (c >> 3)) * 32 + ((c & 7) * 4 + ql)) * 2 + v;
++        words[oi] = word;
++    }
++    if (tid == 0) v65k_map[slot] = gid;
++}
++
++extern "C" __global__ void __launch_bounds__(512) df_v65k_rerank(const __nv_bfloat16* __restrict__ hn,
++                                                                 const __nv_bfloat16* __restrict__ bf16_w,
++                                                                 const int* __restrict__ v65k_map,
++                                                                 int* __restrict__ tk, int vocab) {
++    const int r = blockIdx.x;
++    if ((r & (BLOCK - 1)) == 0) return;
++    __shared__ float sh_x[D];
++    const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
++    if (tid < (D >> 3)) {
++        const uint4 u = reinterpret_cast<const uint4*>(hn + (size_t)r * D)[tid];
++        const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&u);
++        const int k0 = tid << 3;
++#pragma unroll
++        for (int p = 0; p < 4; ++p) {
++            const float2 f = __bfloat1622float2(b2[p]);
++            sh_x[k0 + p * 2] = f.x;
++            sh_x[k0 + p * 2 + 1] = f.y;
++        }
++    }
++    __syncthreads();
++    const int local_id = tk[r * 2 * TOP + warp];
++    const int vid = (local_id >= 0 && local_id < 65536) ? v65k_map[local_id] : -1;
++    if (vid < 0 || vid >= vocab) {
++        if (lane == 0) {
++            tk[r * 2 * TOP + warp] = -1;
++            tk[r * 2 * TOP + TOP + warp] = __float_as_int(-INFINITY);
++        }
++        return;
++    }
++    const uint4* wv = reinterpret_cast<const uint4*>(bf16_w + (size_t)vid * D);
++    float acc = 0.0f;
++    for (int i = lane; i < (D >> 3); i += 32) {
++        const uint4 u = wv[i];
++        const __nv_bfloat162* b2 = reinterpret_cast<const __nv_bfloat162*>(&u);
++        const int k0 = i << 3;
++#pragma unroll
++        for (int p = 0; p < 4; ++p) {
++            const float2 wf = __bfloat1622float2(b2[p]);
++            acc += sh_x[k0 + p * 2] * wf.x + sh_x[k0 + p * 2 + 1] * wf.y;
++        }
++    }
++    for (int o = 16; o > 0; o >>= 1) acc += __shfl_xor_sync(0xffffffffu, acc, o);
++    if (lane == 0) {
++        tk[r * 2 * TOP + warp] = vid;
++        tk[r * 2 * TOP + TOP + warp] = __float_as_int(acc);
++    }
++}
+diff --git a/zig/src/families/flashnext/cuda_dflash.zig b/zig/src/families/flashnext/cuda_dflash.zig
+index 7e8db3d12b..df58638e0c 100644
+--- a/zig/src/families/flashnext/cuda_dflash.zig
++++ b/zig/src/families/flashnext/cuda_dflash.zig
+@@ -7,6 +7,7 @@ const taps_mod = @import("cuda_taps.zig");
+ const draw = @import("cuda_dflash_draw.zig");
+ const select = @import("cuda_dflash_select.zig");
+ const block = @import("cuda_dflash_block.zig");
++pub const v65k_mod = @import("cuda_dflash_v65k.zig");
+ pub const load = @import("cuda_dflash_load.zig").load;
+ 
+ pub const BLOCK: usize = 8;
+@@ -214,6 +215,7 @@ pub const Drafter = struct {
+     npart_async: u64 = 0,
+     async_on: bool = false,
+     async_ready: bool = false,
++    v65k: ?v65k_mod.V65k = null,
+ 
+     pub fn deinit(dr: *Drafter) void {
+         for (&dr.block_graphs) |*bg| if (bg.*) |*ex| {
+@@ -225,6 +227,7 @@ pub const Drafter = struct {
+         if (dr.ev_done) |*ev| ev.deinit();
+         if (dr.ev_l35) |*ev| ev.deinit();
+         if (dr.async_stream) |*st| st.deinit();
++        if (dr.v65k) |*v| v.deinit();
+         dr.scratch.free();
+         dr.weights.free();
+         dr.module.unload();
+@@ -322,6 +325,14 @@ pub const Drafter = struct {
+ 
+     pub const promptSegment = ingestPrompt;
+ 
++    pub fn observeV65kPrompt(dr: *Drafter, e: anytype, toks: []const u32) !void {
++        if (dr.v65k) |*v| try v.observeSlice(e.stream.*, toks);
++    }
++
++    pub fn observeV65kTokens(dr: *Drafter, e: anytype, toks: []const u32) !void {
++        if (dr.v65k) |*v| for (toks) |tok| try v.observeToken(e.stream.*, tok);
++    }
++
+     pub fn ingest(dr: *Drafter, e: anytype, runs: []const Run) !void {
+         var N: usize = 0;
+         for (runs) |r| N += r.n;
+@@ -392,6 +403,10 @@ pub const Drafter = struct {
+             S += 1;
+         };
+         if (S == 0) return;
++        if (dr.v65k) |*v| {
++            for (reqs) |q| try v.observeToken(e.stream.*, q.anchor);
++            try v.flush(e.stream.*);
++        }
+         for (active[0..S], 0..) |q, i| {
+             const s = &dr.slots.items[q.slot];
+             dr.h_rings[i] = s.ring.?.ptr;
+@@ -500,4 +515,5 @@ test {
+     _ = draw;
+     _ = select;
+     _ = @import("cuda_dflash_load.zig");
++    _ = v65k_mod;
+ }
+diff --git a/zig/src/families/flashnext/cuda_dflash_block.zig b/zig/src/families/flashnext/cuda_dflash_block.zig
+index 908427f672..9f846851ce 100644
+--- a/zig/src/families/flashnext/cuda_dflash_block.zig
++++ b/zig/src/families/flashnext/cuda_dflash_block.zig
+@@ -186,17 +186,34 @@ pub fn pass(dr: *Drafter, e: anytype, glue: anytype, S: usize) !void {
+         try conv(dr, e, dr.a, 1, l.m_base + 2 * D * 2, dr.x, true, M);
+     }
+     try norm(dr, e, dr.x, dr.norm, dr.hn, M);
+-    if (e.head_q.native == null) {
+-        var g: cuda.Args = .{};
+-        g.add(dr.hn);
+-        g.add(@as(i32, @intCast(D)));
+-        g.add(@as(i32, @intCast(D)));
+-        g.add(dr.xs);
+-        try go(dr.k.gsum32, .{ .x = @intCast(M) }, 128, e, &g);
+-    }
+-    _ = try tiles.matmul(&e.batch_k, e.stream.*, dr.hn, dr.xs, e.head_q, dr.logits, dr.native_part, dr.native_part, M, 1);
+-    const chunks = (wt.vocab + 4095) / 4096;
+-    {
++    if (dr.v65k) |*v| {
++        try lin(dr, e, dr.hn, v.weight, dr.logits, M, .bf16);
++        const chunks = df.v65k_mod.CHUNKS_V65K;
++        var a: cuda.Args = .{};
++        a.add(dr.logits);
++        a.add(@as(i32, @intCast(df.v65k_mod.VOCAB_V65K)));
++        a.add(@as(i32, 0));
++        a.add(dr.pv);
++        a.add(dr.pi);
++        try go(dr.k.top16_part, .{ .x = @intCast(M), .y = @intCast(chunks) }, 256, e, &a);
++        var b: cuda.Args = .{};
++        b.add(dr.pv);
++        b.add(dr.pi);
++        b.add(@as(i32, @intCast(chunks)));
++        b.add(dr.tk);
++        try go(dr.k.top16_merge, .{ .x = @intCast(M) }, 256, e, &b);
++        try v.rerank(e.stream.*, dr.hn, dr.tk, M);
++    } else {
++        if (e.head_q.native == null) {
++            var g: cuda.Args = .{};
++            g.add(dr.hn);
++            g.add(@as(i32, @intCast(D)));
++            g.add(@as(i32, @intCast(D)));
++            g.add(dr.xs);
++            try go(dr.k.gsum32, .{ .x = @intCast(M) }, 128, e, &g);
++        }
++        _ = try tiles.matmul(&e.batch_k, e.stream.*, dr.hn, dr.xs, e.head_q, dr.logits, dr.native_part, dr.native_part, M, 1);
++        const chunks = (wt.vocab + 4095) / 4096;
+         var a: cuda.Args = .{};
+         a.add(dr.logits);
+         a.add(@as(i32, @intCast(wt.vocab)));
+diff --git a/zig/src/families/flashnext/cuda_dflash_load.zig b/zig/src/families/flashnext/cuda_dflash_load.zig
+index c1e147584d..9fc8abbe6a 100644
+--- a/zig/src/families/flashnext/cuda_dflash_load.zig
++++ b/zig/src/families/flashnext/cuda_dflash_load.zig
+@@ -245,6 +245,7 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     const log_n = try @import("sys").environment.read(u64, "TF_FLASHNEXT_DFLASH2_LOG", 0);
+     const prof_on = try @import("sys").environment.read(bool, "TF_FLASHNEXT_DFLASH2_PROF", false);
+     const fp8_layers = try @import("sys").environment.read(bool, "TF_FLASHNEXT_DFLASH2_FP8", true);
++    const v65k_bf16 = if (df.v65k_mod.on() and e.head_q.native != null) @import("cuda_quant_remix.zig").lookupHeadBf16(e.head_q.native.?) else 0;
+ 
+     const path = try std.fs.path.join(gpa, &.{ dir, "model.safetensors" });
+     defer gpa.free(path);
+@@ -366,7 +367,7 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     const off_hn = S.add(&sb, df.MAX_M * D * 2);
+     const off_xs = S.add(&sb, df.MAX_M * (D / 32) * 4);
+     const off_g = S.add(&sb, df.MAX_M * df.RANK * 4);
+-    const off_logits = S.add(&sb, df.MAX_M * df.VOCAB * 2);
++    const off_logits = S.add(&sb, df.MAX_M * (if (v65k_bf16 != 0) df.v65k_mod.VOCAB_V65K else df.VOCAB) * 2);
+     const off_npart = S.add(&sb, native_part_bytes);
+     const off_cin = S.add(&sb, df.MAX_CTX * df.TAP_ROW);
+     const off_c1 = S.add(&sb, df.MAX_CTX * D * 2);
+@@ -477,6 +478,7 @@ pub fn load(gpa: std.mem.Allocator, io: std.Io, e: anytype, dir: []const u8, bit
+     dr.cand = hbSlice(hb.bytes, off_h_cand, i32, df.MAX_M * df.CW);
+     dr.gh = hbSlice(hb.bytes, off_h_gh, f32, df.MAX_M * df.RANK);
+ 
++    if (v65k_bf16 != 0) dr.v65k = try df.v65k_mod.V65k.init(gpa, d, e.stream.*, module, v65k_bf16, df.VOCAB, D);
+     try e.stream.synchronize();
+     std.log.info("flashnext: DFlash2 drafter loaded ({s}, tap={s}, 5 layers, mask={d}, context=1M)", .{ if (fp8_layers) "MXFP8" else "BF16", @tagName(dr.tap_mode), df.MASK });
+     return dr;
+diff --git a/zig/src/families/flashnext/cuda_dflash_v65k.zig b/zig/src/families/flashnext/cuda_dflash_v65k.zig
+new file mode 100644
+index 0000000000..4d27f42904
+--- /dev/null
++++ b/zig/src/families/flashnext/cuda_dflash_v65k.zig
+@@ -0,0 +1,248 @@
++//! SSHdotCodes 65K+512 L2-pinned NVFP4 draft vocab + top-16 BF16 rerank for DFlash2.
++const std = @import("std");
++const cuda = @import("cuda");
++const df = @import("cuda_dflash.zig");
++
++pub const VOCAB_V65K: usize = 65536;
++pub const STATIC_N: usize = 65024;
++pub const RING_N: usize = 512;
++pub const SPECIAL_START: u32 = 248044;
++pub const SPECIAL_END: u32 = 248077;
++pub const BPE_STATIC_N: u32 = STATIC_N - (SPECIAL_END - SPECIAL_START);
++pub const CHUNKS_V65K: usize = (VOCAB_V65K + 4095) / 4096;
++
++pub fn on() bool {
++    return @import("sys").environment.read(bool, "TF_FLASHNEXT_DFLASH_V65K", false) catch false;
++}
++
++pub const V65k = struct {
++    words: cuda.DeviceBuffer,
++    scales: cuda.DeviceBuffer,
++    map: cuda.DeviceBuffer,
++    slots_dev: cuda.DeviceBuffer,
++    gids_dev: cuda.DeviceBuffer,
++    bf16_ptr: u64,
++    weight: cuda.qmmf.Weight,
++    global_scale: f32,
++    k_pack: cuda.Function,
++    k_rerank: cuda.Function,
++    present: [(df.VOCAB + 7) / 8]u8 = @splat(0),
++    ring_ids: [RING_N]u32 = @splat(std.math.maxInt(u32)),
++    ring_head: u16 = 0,
++    pending_slots: [RING_N]i32 = undefined,
++    pending_gids: [RING_N]i32 = undefined,
++    pending_len: usize = 0,
++    inserts_total: u64 = 0,
++
++    pub fn init(
++        gpa: std.mem.Allocator,
++        d: *const cuda.Driver,
++        stream: cuda.Stream,
++        module: cuda.Module,
++        bf16_ptr: u64,
++        vocab: usize,
++        dim: usize,
++    ) !V65k {
++        if (vocab != df.VOCAB or dim != df.D or bf16_ptr == 0) return error.UnexpectedTensor;
++        const k_amax = try module.function("df_v65k_amax");
++        const k_pack = try module.function("df_v65k_pack_rows");
++        const k_rerank = try module.function("df_v65k_rerank");
++
++        var amax_dev = try cuda.DeviceBuffer.alloc(d, 4);
++        defer amax_dev.free();
++        try amax_dev.fill32(0, stream.handle);
++        {
++            var a: cuda.Args = .{};
++            a.add(bf16_ptr);
++            a.add(@as(i32, @intCast(vocab * dim)));
++            a.add(amax_dev.ptr);
++            try cuda.launch.launch(k_amax, .{ .grid = .{ .x = 256 }, .block = .{ .x = 256 } }, stream, &a);
++        }
++        try stream.synchronize();
++        var amax: f32 = 0;
++        try amax_dev.download(0, std.mem.asBytes(&amax));
++        const global_scale: f32 = if (std.math.isFinite(amax) and amax > 0) amax / (6.0 * 448.0) else 1.0;
++
++        const words_bytes = (VOCAB_V65K / 64) * (dim / 64) * 512 * 4;
++        const scales_bytes = VOCAB_V65K * (dim / 16);
++        var words = try cuda.DeviceBuffer.alloc(d, words_bytes);
++        errdefer words.free();
++        var scales = try cuda.DeviceBuffer.alloc(d, scales_bytes);
++        errdefer scales.free();
++        var map = try cuda.DeviceBuffer.alloc(d, VOCAB_V65K * @sizeOf(i32));
++        errdefer map.free();
++        var slots_dev = try cuda.DeviceBuffer.alloc(d, RING_N * @sizeOf(i32));
++        errdefer slots_dev.free();
++        var gids_dev = try cuda.DeviceBuffer.alloc(d, RING_N * @sizeOf(i32));
++        errdefer gids_dev.free();
++
++        try words.fill32(0, stream.handle);
++        try scales.fill32(0, stream.handle);
++        try map.fill32(0xffffffff, stream.handle);
++
++        var out: V65k = .{
++            .words = words,
++            .scales = scales,
++            .map = map,
++            .slots_dev = slots_dev,
++            .gids_dev = gids_dev,
++            .bf16_ptr = bf16_ptr,
++            .weight = cuda.nvfp4.weight(words.ptr, scales.ptr, global_scale, VOCAB_V65K, dim),
++            .global_scale = global_scale,
++            .k_pack = k_pack,
++            .k_rerank = k_rerank,
++        };
++
++        const h_slots = try gpa.alloc(i32, STATIC_N);
++        defer gpa.free(h_slots);
++        const h_gids = try gpa.alloc(i32, STATIC_N);
++        defer gpa.free(h_gids);
++        var idx: usize = 0;
++        for (0..BPE_STATIC_N) |t| {
++            h_slots[idx] = @intCast(idx);
++            h_gids[idx] = @intCast(t);
++            out.markPresent(@intCast(t), true);
++            idx += 1;
++        }
++        for (SPECIAL_START..SPECIAL_END) |t| {
++            h_slots[idx] = @intCast(idx);
++            h_gids[idx] = @intCast(t);
++            out.markPresent(@intCast(t), true);
++            idx += 1;
++        }
++        std.debug.assert(idx == STATIC_N);
++
++        var init_slots = try cuda.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(h_slots));
++        defer init_slots.free();
++        var init_gids = try cuda.DeviceBuffer.fromHost(d, std.mem.sliceAsBytes(h_gids));
++        defer init_gids.free();
++        try launchPack(k_pack, stream, bf16_ptr, words.ptr, scales.ptr, map.ptr, init_slots.ptr, init_gids.ptr, STATIC_N, global_scale);
++        try stream.synchronize();
++
++        std.log.info("flashnext: DFlash2 V65K NVFP4 enabled (static={d}, ring={d}, gscale={d:.6})", .{ STATIC_N, RING_N, global_scale });
++        return out;
++    }
++
++    pub fn deinit(self: *V65k) void {
++        self.gids_dev.free();
++        self.slots_dev.free();
++        self.map.free();
++        self.scales.free();
++        self.words.free();
++    }
++
++    fn isPresent(self: *const V65k, tok: u32) bool {
++        return (self.present[tok >> 3] & (@as(u8, 1) << @intCast(tok & 7))) != 0;
++    }
++
++    fn markPresent(self: *V65k, tok: u32, val: bool) void {
++        const mask = @as(u8, 1) << @intCast(tok & 7);
++        if (val) self.present[tok >> 3] |= mask else self.present[tok >> 3] &= ~mask;
++    }
++
++    pub fn observeToken(self: *V65k, stream: cuda.Stream, tok: u32) !void {
++        if (tok >= df.VOCAB or self.isPresent(tok)) return;
++        if (self.pending_len == RING_N) try self.flush(stream);
++        const old = self.ring_ids[self.ring_head];
++        if (old < df.VOCAB) self.markPresent(old, false);
++        self.ring_ids[self.ring_head] = tok;
++        self.markPresent(tok, true);
++        self.pending_slots[self.pending_len] = @intCast(STATIC_N + self.ring_head);
++        self.pending_gids[self.pending_len] = @intCast(tok);
++        self.pending_len += 1;
++        self.ring_head = @intCast((@as(usize, self.ring_head) + 1) & (RING_N - 1));
++    }
++
++    pub fn observeSlice(self: *V65k, stream: cuda.Stream, toks: []const u32) !void {
++        for (toks) |t| try self.observeToken(stream, t);
++        try self.flush(stream);
++    }
++
++    pub fn flush(self: *V65k, stream: cuda.Stream) !void {
++        if (self.pending_len == 0) return;
++        const n = self.pending_len;
++        try self.slots_dev.uploadAsync(0, std.mem.sliceAsBytes(self.pending_slots[0..n]), stream.handle);
++        try self.gids_dev.uploadAsync(0, std.mem.sliceAsBytes(self.pending_gids[0..n]), stream.handle);
++        try launchPack(
++            self.k_pack,
++            stream,
++            self.bf16_ptr,
++            self.words.ptr,
++            self.scales.ptr,
++            self.map.ptr,
++            self.slots_dev.ptr,
++            self.gids_dev.ptr,
++            n,
++            self.global_scale,
++        );
++        self.inserts_total += n;
++        self.pending_len = 0;
++    }
++
++    pub fn rerank(self: *const V65k, stream: cuda.Stream, hn: u64, tk: u64, m: usize) !void {
++        var a: cuda.Args = .{};
++        a.add(hn);
++        a.add(self.bf16_ptr);
++        a.add(self.map.ptr);
++        a.add(tk);
++        a.add(@as(i32, @intCast(df.VOCAB)));
++        try cuda.launch.launch(self.k_rerank, .{ .grid = .{ .x = @intCast(m) }, .block = .{ .x = 512 } }, stream, &a);
++    }
++};
++
++fn launchPack(
++    k_pack: cuda.Function,
++    stream: cuda.Stream,
++    bf16_ptr: u64,
++    words: u64,
++    scales: u64,
++    map: u64,
++    slots: u64,
++    gids: u64,
++    count: usize,
++    global_scale: f32,
++) !void {
++    var a: cuda.Args = .{};
++    a.add(bf16_ptr);
++    a.add(words);
++    a.add(scales);
++    a.add(map);
++    a.add(slots);
++    a.add(gids);
++    a.add(@as(i32, @intCast(count)));
++    a.add(global_scale);
++    a.add(@as(i32, @intCast(df.VOCAB)));
++    try cuda.launch.launch(k_pack, .{ .grid = .{ .x = @intCast(count) }, .block = .{ .x = 128 } }, stream, &a);
++}
++
++test "flashnext v65k: static map covers 65024 tokens and ring evicts FIFO" {
++    const t = std.testing;
++    try t.expectEqual(@as(usize, 65024), @as(usize, BPE_STATIC_N) + (SPECIAL_END - SPECIAL_START));
++    var v: V65k = .{
++        .words = undefined,
++        .scales = undefined,
++        .map = undefined,
++        .slots_dev = undefined,
++        .gids_dev = undefined,
++        .bf16_ptr = 0,
++        .weight = undefined,
++        .global_scale = 1.0,
++        .k_pack = undefined,
++        .k_rerank = undefined,
++    };
++    for (0..BPE_STATIC_N) |i| v.markPresent(@intCast(i), true);
++    for (SPECIAL_START..SPECIAL_END) |i| v.markPresent(@intCast(i), true);
++    const dummy: cuda.Stream = .{ .d = undefined, .handle = null };
++    try v.observeToken(dummy, 42);
++    try v.observeToken(dummy, 248046);
++    try t.expectEqual(@as(usize, 0), v.pending_len);
++
++    // Fill 511 slots (leaving 1 free so flush is not called on dummy stream).
++    for (0..511) |i| try v.observeToken(dummy, @intCast(70000 + i));
++    try t.expectEqual(@as(usize, 511), v.pending_len);
++    try t.expect(v.isPresent(70000));
++    try v.observeToken(dummy, 70000); // duplicate skipped
++    try t.expectEqual(@as(usize, 511), v.pending_len);
++    try t.expectEqual(@as(i32, 65024), v.pending_slots[0]);
++    try t.expectEqual(@as(i32, 70000), v.pending_gids[0]);
++}
+diff --git a/zig/src/families/flashnext/cuda_lanes.zig b/zig/src/families/flashnext/cuda_lanes.zig
+index d3996a62d8..99721202bf 100644
+--- a/zig/src/families/flashnext/cuda_lanes.zig
++++ b/zig/src/families/flashnext/cuda_lanes.zig
+@@ -385,6 +385,7 @@ pub fn Namespace(comptime Tri: type) type {
+                         .marks = marks,
+                     });
+                     if (l.draft != null) try dr.promptSegment(self.engine, l.slot, at, cut.stop - at, ids.len, 0);
++                    if (l.draft != null) try dr.observeV65kPrompt(self.engine, ids[at..cut.stop]);
+                 } else if (l.draft) |*d| {
+                     try self.ops().prefillChunk(&l.seq, d, ids, at, cut.stop, marks);
+                 } else if (self.ranks) |r| {
+diff --git a/zig/src/families/flashnext/cuda_lanes_draft.zig b/zig/src/families/flashnext/cuda_lanes_draft.zig
+index c8172e93df..01af22c691 100644
+--- a/zig/src/families/flashnext/cuda_lanes_draft.zig
++++ b/zig/src/families/flashnext/cuda_lanes_draft.zig
+@@ -138,6 +138,7 @@ pub fn draftDFlash(comptime dflash: type, comptime dflash_draw: type, self: anyt
+             for (path, 0..) |row, j| if (row != j) return error.TreesNotBuilt;
+             if (r.follow.len < path.len) return error.PositionMismatch;
+             n = path.len;
++            try dr.observeV65kTokens(self.engine, r.follow[0..n]);
+             break :a r.follow[path.len - 1];
+         } else self.value(r.first orelse return error.NoFirstToken);
+         const room = if (l.seq.cap > l.seq.fed + 1) l.seq.cap - l.seq.fed - 1 else 0;
+diff --git a/zig/src/families/flashnext/cuda_quant_remix.zig b/zig/src/families/flashnext/cuda_quant_remix.zig
+index bea7ffb1bd..3fd31cea8f 100644
+--- a/zig/src/families/flashnext/cuda_quant_remix.zig
++++ b/zig/src/families/flashnext/cuda_quant_remix.zig
+@@ -36,6 +36,14 @@ pub fn registerHeadBf16(key: u64, buf: cuda.DeviceBuffer) void {
+     tmp.free();
+ }
+ 
++pub fn lookupHeadBf16(w: cuda.qmmf.Weight) u64 {
++    if (w.codes == 0) return 0;
++    lockHead();
++    defer unlockHead();
++    for (&head_slots) |*sl| if (sl.key == w.codes) return sl.bf16.ptr;
++    return 0;
++}
++
+ pub fn freeExtra(key: u64) void {
+     if (key == 0) return;
+     lockHead();
+diff --git a/zig/src/platform/environment_flashnext_rules.zig b/zig/src/platform/environment_flashnext_rules.zig
+index 392c207e3d..d8164149d4 100644
+--- a/zig/src/platform/environment_flashnext_rules.zig
++++ b/zig/src/platform/environment_flashnext_rules.zig
+@@ -1,5 +1,5 @@
+ //! Track A FN-1 runtime rules kept separate so environment.zig remains <= 600 lines.
+-pub fn rules(comptime Rule: type) [12]Rule {
++pub fn rules(comptime Rule: type) [13]Rule {
+     return .{
+         .{ .name = "TF_FLASHNEXT_L35_ASYNC", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+         .{ .name = "TF_FLASHNEXT_GITTINS", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; Gittins optimal block-depth cutoff for DFlash2)" },
+@@ -13,5 +13,6 @@ pub fn rules(comptime Rule: type) [12]Rule {
+         .{ .name = "TF_FLASHNEXT_HEAD_FP8", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; quantize lm_head BF16->MXFP8 at load)" },
+         .{ .name = "TF_FLASHNEXT_HEAD_RERANK", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; FR-B2-07 exact BF16 Top-96 lm_head rerank)" },
+         .{ .name = "TF_FLASHNEXT_DRAFTER_BIAS", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; Opus W10-D02 online sparse drafter bias)" },
++        .{ .name = "TF_FLASHNEXT_DFLASH_V65K", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0; SSHdotCodes 65K+512 NVFP4 DFlash2 vocab + top16 BF16 rerank)" },
+     };
+ }
+diff --git a/zig/src/platform/environment_flashnext_test.zig b/zig/src/platform/environment_flashnext_test.zig
+index c972b948e3..7b9bf541f6 100644
+--- a/zig/src/platform/environment_flashnext_test.zig
++++ b/zig/src/platform/environment_flashnext_test.zig
+@@ -33,13 +33,13 @@ fn check(name: []const u8, raw: []const u8, valid: bool) !void {
+     try t.expect(std.mem.endsWith(u8, why.?, e.rule(name).forms));
+ }
+ 
+-test "Flash Next strict env: the table holds all 80 settings: 47 switches, 15 integers, 8 reals, 10 structured" {
++test "Flash Next strict env: the table holds all 81 settings: 48 switches, 15 integers, 8 reals, 10 structured" {
+     var counts: [4]usize = @splat(0);
+     for (e.rules) |r| if (r.scope == .flashnext) {
+         try t.expect(std.mem.startsWith(u8, r.name, "TF_FLASHNEXT_") or std.mem.startsWith(u8, r.name, "FZ_") or std.mem.eql(u8, r.name, "TENSORFOLD_CHECKPOINT_SHA256"));
+         counts[@backingInt(group(r))] += 1;
+     };
+-    try t.expectEqual([4]usize{ 47, 15, 8, 10 }, counts);
++    try t.expectEqual([4]usize{ 48, 15, 8, 10 }, counts);
+ }
+ 
+ test "Flash Next strict env: unset reads the caller default and every row keeps its blank contract" {
+-- 
+2.43.0
+

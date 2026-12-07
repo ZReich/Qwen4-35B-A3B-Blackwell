@@ -1,0 +1,86 @@
+{
+  "milestone": "M4C",
+  "scope": "Unified 3-Track TensorFold (Tracks A+B+C) sm_120 Official FP8 Zero-Regression Verification",
+  "commit": "5a48b8c284b60a57c4437120943a5ac139bccf13",
+  "branch": "qwen4-m4c-unified",
+  "image": "tensorfold-qwen4:m4c-unified-sm120-121",
+  "image_digest": "sha256:97b30c9a7da4b2207ab528040d3610a94217f203ded715fa2b53a269a4283cff",
+  "tf_sm": "120,121",
+  "hardware": "RTX PRO 6000 Blackwell Max-Q Workstation Edition (sm_120, 188 SMs, 300.00 W power limit)",
+  "single_stream_1x": {
+    "C1_256_tok_s": 294.01,
+    "C1_256_sha": "efed6c0bdc46",
+    "C1_256_target_tok_s": 291.12,
+    "C1_1024_tok_s": 331.63,
+    "C1_1024_sha": "a3db978785ba",
+    "C1_1024_target_tok_s": 328.69,
+    "S1_256_tok_s": 242.2,
+    "S1_1024_tok_s": 252.24,
+    "agentic_geo_all": 622.2,
+    "agentic_geo_raw": 539.3,
+    "agentic_geo_json": 717.9,
+    "agentic_agg_tps": 634.6,
+    "agentic_cats": {
+      "code_refactor": 811.3,
+      "edit_file_json": 741.1,
+      "write_file_json": 695.5,
+      "diff_patch": 358.5
+    }
+  },
+  "multi_stream": {
+    "decode_256": {
+      "C2": 445.31,
+      "C3": 560.9,
+      "S2": 291.32,
+      "DEC_GEO": 349.05
+    },
+    "decode_1024": {
+      "C2": 497.16,
+      "C3": 586.27,
+      "S2": 317.7,
+      "DEC_GEO": 378.28
+    }
+  },
+  "prefill_tok_s": {
+    "16384": 13437.26,
+    "32768": 13296.59,
+    "65536": 12999.74,
+    "131072": 12192.82
+  },
+  "quality_and_exactness": {
+    "math": "10/10 (100.0%)",
+    "code": "5/5 (100.0%)",
+    "hard20": "19/20 (95.0%)",
+    "hard20_math_ok": 12,
+    "hard20_code_ok": 7,
+    "tokens_per_solve": 288.1,
+    "exactness": {
+      "r1_vs_b5": "6/6",
+      "r1_vs_b4": "6/6",
+      "plain_vs_draft": "2/2",
+      "warm_pad3072": "1/1",
+      "s4_parallel": "4/4",
+      "flips": 0
+    }
+  },
+  "adaptive_sm120_defaults": {
+    "head_fp8": true,
+    "head_host": false,
+    "ple_gpu": "AUTO-ON (19.07 GiB)",
+    "slot_tilt": false,
+    "fp8_lb1": false,
+    "qsa_4x4": false,
+    "gdn_split_v": 8,
+    "gdn_fused_min_rows": "maxInt (fn_gdn_rows)",
+    "hc_fuse_min_rows": 64,
+    "gittins_alpha": 0.035
+  },
+  "nvml_telemetry": {
+    "samples": 216,
+    "avg_W": 204.42,
+    "max_W": 302.42,
+    "power_limit_W": 300.0,
+    "over_300W_transient_samples": 17,
+    "max_vram_MiB": 68982
+  }
+}
