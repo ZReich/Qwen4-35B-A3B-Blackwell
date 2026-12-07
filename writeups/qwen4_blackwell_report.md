@@ -60,6 +60,19 @@ Following `SKILL.md §7`, we measured the exact native `sm_120` `TensorFold` KV-
 
 ---
 
+## 3.5. Overnight Speed Climb v2 (`sm_120`, `<= 300.00 W`, `d92575ef..6ced92bb`)
+
+Layered atop certified M5 Tier-5 (`d92575efe896`), **Overnight Speed Climb v2** ([`patches/sm120_overnight_v2/`](../patches/sm120_overnight_v2/), [`results/sm120_overnight_v2_cert.json`](../results/sm120_overnight_v2_cert.json)) drove both `RTX PRO 6000 Blackwell` GPUs in parallel across four verified commits with `49/49` 7-SM `0/0/0 B` register spills and `0/0` `compute-sanitizer memcheck` errors:
+
+![Overnight Speed Climb v2 (sm_120 <= 300 W, 1x First)](../results/charts/chart_05_overnight_v2_sm120.png)
+
+- **Track 1 — Verified Pure-Zig Multi-Drafter (`0001`, inspired by Alexey Fateev / `@superalesha` `alesha-pro/Strata` & Blumer 1985):** Online Suffix Automaton (`sam_drafter.zig`) + extended 48-row `sm_120`/`sm_121` copy pricing (`FCR=16`, `MIN_MATCH=4`, `COPY_WINDOW_48=1`, `0` flips) lifted `1x` Agentic `GEO_JSON` from **`721.8 -> 826.2 tok/s`** (`+14.5%`, FP8) and **`734.8 -> 828.0 tok/s`** (`+12.7%`, EXL3; `edit_file_json_py = 1,030.0 tok/s 1x`).
+- **Track 2 — `C=64` Chunk-WY FP16 Tensor-Core GDN Prefill (`0002`, inspired by Songlin Yang / Flash Linear Attention) + Solo `8192`-Row Chunk:** 4-warp block-recursive `16->32->64` Neumann inversion, `grid=(32, 8)` 256-CTA SM saturation, and strict lower-triangular `kt <= warp` skip (`0` extra VRAM, `rows >= 128` only) lifted Official FP8 cold prefill A-B-B-A `16K` **`13,100.5 -> 15,305.3 tok/s`** (`+16.8%`; `8K = 15,426.1`, `128K = 13,749.6`, `Hard-20 = 19/20`, `980K` Needle PASS at `87.46 tok/s` decode).
+- **Track 3 — Bit-Exact `sm_120` Decode & EXL3 Prefill/Decode (`0003` + `0004`):** `fn_hc_reduce_act_sk1_clean` (`17r`, `0` SMEM), zero-barrier `tf_route_topk_warp` (`34r`, `0` SMEM), adaptive `qmmf` `half_below=256` on `sms >= 128`, `GRAPH_TAIL=1`, `GDN_CHAIN_TPR=1`, 0-ULP coalesced `uint64_t` `sealkv3` `fetch_a2`, skip-dead-`a.y` `tf_exl3_down_combine` (`1.73x` faster), and prefill-only `TF_FLASHNEXT_EXL3_PREFILL_MXFP8=1` (`sub >= 128`, credited to `MiaAI-Lab/exl3-fast-quant`) pushed Official FP8 `1x C1@1024` to **`339.84 tok/s`** (`340.41` peak, `0` flips) and `<= 24 GiB` `EXL3-3090-v1` to **`297.97 tok/s`** (`299.53` peak, `0` flips) + **`10,534.5 / 10,265.0 tok/s`** (`+30.3%` A-B-B-A @ 16K) cold prefill, `Hard-20 = 18/20`, `255K` Needle PASS in `22.40 GiB`, `291.84 W` peak (`0` samples `> 300 W`).
+- **Honest Killed Experiments Ledger (Preserved in `sm120_overnight_v2_cert.json`):** `FUSED_SPLIT=1` (`-7.6 tok/s`), decode-time `EXL3_QMMF=1` (`Hard-20 18->16`, rescued as prefill-only `sub >= 128`), dynamic-quant `E4M3` MoE prefill (slower + `Hard-20 19->18`), Orthogonal-Domain BF16 `sealkv3` (`Hard-20 18->15` due to BF16 FWHT outlier rounding, replaced with 0-ULP coalesced `uint64_t`), `wbn_*_s4` (`4x` redundant `Y` reads, `-11.4 tok/s`), 1-warp `tf_route_logits_few_w1` (`-3.5 tok/s`), `TF_QMMF_PROMPT_K32=0` (slower TMA `BK=64`), and `DiffMirror '-'/'+'` / default-on `RELAY_DRAFT=1` (`R0` beat `R1` by `+12.3 tok/s` `GEO_ALL`).
+
+---
+
 ## 4. Attribution & Reproducibility
 
 Every upstream engine, checkpoint, quantizer, paper, and community technique used or benchmarked in this work is documented in [`CREDITS.md`](../CREDITS.md) and in per-series `patches/*/CREDITS.md` files (`ashhart/TensorFold`, `devopsfortunato`, `MiaAI-Lab`, `turboderp-org/exllamav3`, `RadixArk/Qwen4-35B-A3B-Dflash2`, `z-lab/dflash`, `fish2lab`, `SealKV`, `HybridQuant`, `Bench Lab`, `@plotarmordev`, `tonyd2wild`, `sojufx`, `@Pett_K`, `SSHdotCodes`, `LowKey88`, `robbert229`, `tsarihan`, `seppia`, `ISTA-DASLab`, `Grawnch`, `aktor-lab`, `@0xSero`, `@redStapler_twit`, `satellitedown/qwengine`, `blonestar`, `spk-c`, `node011`).

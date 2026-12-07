@@ -1,0 +1,120 @@
+From 6ced92bbf6af873d75bb93397c8d3032d6bdb603 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 08:54:35 +0000
+Subject: [PATCH 4/4] flashnext: EXL3 coalesced sealkv3, skip-y down_combine,
+ and prefill-only MXFP8
+
+- Replace 4 serial 16-bit uncoalesced loads per thread in sealkv3 fetch_a2
+  with half-warp coalesced uint64_t loads (13x8 B = 104 B) + __shfl_sync
+  (0-ULP bit-exact, 0/0/0 B spills across sm_80..sm_121).
+- Skip dead per-slot a.y global FP32 writes in tf_exl3_down_combine when
+  a.wts != nullptr (1.73x faster down_combine, 0-ULP bit-exact).
+- Add TF_FLASHNEXT_EXL3_PREFILL_MXFP8 (default 1 on sm >= 120) routing
+  sub >= 128 prefill chunks to Blackwell exl3_mxfp8 while keeping decode
+  (sub < 128) 100% bit-exact (preserves Hard-20 18/20 & 255K Needle PASS).
+
+Inspired-by: MiaAI-Lab / @MiaAI_lab (exl3_mxfp8.cu)
+Inspired-by: turboderp-org/exllamav3
+Inspired-by: SealKV (Lijie Yang, Tri Dao et al., arXiv:2612.02036)
+Based-on: ashhart/TensorFold
+---
+ zig/kernels/cuda/exl3_experts.cu              |  2 +-
+ zig/kernels/cuda/flashnext_attn.cu            | 21 ++++++++++++++++---
+ .../flashnext/cuda_flashnext_exl3_experts.zig |  8 +++++--
+ 3 files changed, 25 insertions(+), 6 deletions(-)
+
+diff --git a/zig/kernels/cuda/exl3_experts.cu b/zig/kernels/cuda/exl3_experts.cu
+index d308e5d4ce..90f380f037 100644
+--- a/zig/kernels/cuda/exl3_experts.cu
++++ b/zig/kernels/cuda/exl3_experts.cu
+@@ -262,7 +262,7 @@ extern "C" __global__ void tf_exl3_down_combine(const DownArgs a) {
+ #pragma unroll
+         for (int j = 0; j < 4; ++j) {
+             o[j] = v[j] * HAD_SCALE * __half2float(a.svh_d[(size_t)e * a.d + n + j]);
+-            a.y[(size_t)p * a.d + n + j] = o[j];
++            if (!a.wts) a.y[(size_t)p * a.d + n + j] = o[j];
+         }
+     } else {
+ #pragma unroll
+diff --git a/zig/kernels/cuda/flashnext_attn.cu b/zig/kernels/cuda/flashnext_attn.cu
+index 3572fb3148..eaa733ee58 100644
+--- a/zig/kernels/cuda/flashnext_attn.cu
++++ b/zig/kernels/cuda/flashnext_attn.cu
+@@ -127,12 +127,27 @@ __device__ __forceinline__ void attn_chunks(const __nv_bfloat16* __restrict__ Q,
+                             c16 = static_cast<uint64_t>(p[sub4 * 2]) | (static_cast<uint64_t>(p[sub4 * 2 + 1]) << 16);
+                             s16 = p[8];
+                         } else {
+-                            c16 = static_cast<uint64_t>(p[sub4 * 3]) | (static_cast<uint64_t>(p[sub4 * 3 + 1]) << 16) |
+-                                  (static_cast<uint64_t>(p[sub4 * 3 + 2]) << 32);
+-                            s16 = p[12];
++                            // Handled below via half-warp coalesced 64-bit load + __shfl_sync (0-ULP bit-exact)
+                         }
+                     }
+                 }
++                if constexpr (CB == 3) {
++                    const uint64_t w64 = (key >= A2_SINK && cc16 < 13)
++                        ? __ldg(reinterpret_cast<const uint64_t*>(src + comp_qoff<3>(key, hk, HK)) + cc16)
++                        : 0ull;
++                    const int hb = lane & 16;
++                    const int bc = (cc16 >> 2) * 26 + (cc16 & 3) * 6;
++                    const int q0 = bc >> 3;
++                    const int sh = (bc & 7) << 3;
++                    const uint64_t lo = __shfl_sync(0xffffffffu, w64, hb + q0);
++                    const uint64_t hi = __shfl_sync(0xffffffffu, w64, hb + (q0 < 12 ? q0 + 1 : 12));
++                    const int bs = (cc16 >> 2) * 26 + 24;
++                    const uint64_t sw = __shfl_sync(0xffffffffu, w64, hb + (bs >> 3));
++                    if (key >= A2_SINK) {
++                        c16 = ((lo >> sh) | (sh > 16 ? (hi << (64 - sh)) : 0ull)) & 0x0000ffffffffffffull;
++                        s16 = static_cast<uint16_t>((sw >> ((bs & 7) << 3)) & 0xffffu);
++                    }
++                }
+             }
+             if (pass == 0) { a2_ck[i] = c16; a2_sk[i] = s16; } else { a2_cv[i] = c16; a2_sv[i] = s16; }
+         }
+diff --git a/zig/src/families/flashnext/cuda_flashnext_exl3_experts.zig b/zig/src/families/flashnext/cuda_flashnext_exl3_experts.zig
+index 97b6de809e..d170d9b7e4 100644
+--- a/zig/src/families/flashnext/cuda_flashnext_exl3_experts.zig
++++ b/zig/src/families/flashnext/cuda_flashnext_exl3_experts.zig
+@@ -66,6 +66,7 @@ pub const Runtime = struct {
+     mxfp8: ?Mxfp8,
+     rows: usize,
+     use_mxfp8: bool,
++    use_prefill_mxfp8: bool,
+     use_down_nk: bool,
+     deterministic_splitk: bool,
+ 
+@@ -108,11 +109,13 @@ pub const Runtime = struct {
+         errdefer picks_buf.free();
+ 
+         const qmmf_env = @import("sys").environment.read(bool, "TF_FLASHNEXT_EXL3_QMMF", false) catch false;
++        const pf_mxfp8_env = @import("sys").environment.read(bool, "TF_FLASHNEXT_EXL3_PREFILL_MXFP8", true) catch true;
+         const det_env = @import("sys").environment.read(bool, "TF_FLASHNEXT_EXL3_DETERMINISTIC", true) catch true;
+         const dnk_idx = @import("sys").environment.read(u32, "TF_FLASHNEXT_EXL3_DOWN_NK", 0) catch 0;
+         const use_down_nk = switch (dnk_idx) { 1 => false, 2 => true, else => (cap == 121) };
+         const use_mxfp8 = cap >= 120 and qmmf_env and cuda.kernels.exl3_mxfp8.len > 0;
+-        var mxfp8: ?Mxfp8 = if (use_mxfp8) try initMxfp8(d, rows) else null;
++        const use_prefill_mxfp8 = cap >= 120 and pf_mxfp8_env and cuda.kernels.exl3_mxfp8.len > 0;
++        var mxfp8: ?Mxfp8 = if (use_mxfp8 or use_prefill_mxfp8) try initMxfp8(d, rows) else null;
+         errdefer if (mxfp8) |*m| { m.buf.free(); m.mod.unload(); };
+ 
+         return .{
+@@ -138,6 +141,7 @@ pub const Runtime = struct {
+             .mxfp8 = mxfp8,
+             .rows = rows,
+             .use_mxfp8 = use_mxfp8,
++            .use_prefill_mxfp8 = use_prefill_mxfp8,
+             .use_down_nk = use_down_nk,
+             .deterministic_splitk = det_env,
+         };
+@@ -273,7 +277,7 @@ pub fn run(self: anytype, native: anytype, lb: *const LayerBuf, n: usize) !void
+         const x_ptr = s.mixed + r0 * dims * 2;
+         const out_ptr = s.moe_f32 + r0 * dims * 4;
+         var ran_mxfp8 = false;
+-        if (sub >= 16 and rt.use_mxfp8 and lb.codebook == .mcg and dims % 256 == 0 and width % 128 == 0 and width <= 512) {
++        if (((sub >= 16 and rt.use_mxfp8) or (sub >= 128 and rt.use_prefill_mxfp8)) and lb.codebook == .mcg and dims % 256 == 0 and width % 128 == 0 and width <= 512) {
+             if (rt.mxfp8) |*mx| {
+                 if (Runtime.mxfp8GuFn(mx, lb.uniform_k2_gu)) |gu_fn| {
+                     if (Runtime.mxfp8DnFn(mx, lb.uniform_k2_d)) |dn_fn| {
+-- 
+2.43.0
+

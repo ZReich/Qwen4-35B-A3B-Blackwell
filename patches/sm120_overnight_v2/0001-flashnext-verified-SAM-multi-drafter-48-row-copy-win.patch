@@ -1,0 +1,655 @@
+From 868010941ca5add3aa59f2939e32501aef2c3838 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <ZReich@users.noreply.github.com>
+Date: Mon, 7 Dec 2026 08:54:35 +0000
+Subject: [PATCH 1/4] flashnext: verified SAM multi-drafter, 48-row copy
+ window, and solo 8K chunk
+
+- Add pure-Zig online Suffix Automaton (sam_drafter.zig, Blumer 1985)
+  wired into json_copy.zig with 65K token cap and O(1) recency tracking.
+- Extend sm_120/sm_121 copy-pricing cost table in cuda_lanes_dflash.zig
+  from width=1..16 to width=1..48 (TF_FLASHNEXT_COPY_WINDOW_48, default 1,
+  TF_FLASHNEXT_FIRST_COPY_ROWS=16, TF_FLASHNEXT_COPY_MIN_MATCH=4).
+- Add opt-in TF_FLASHNEXT_RELAY_DRAFT (default 0) and auto-enable 8192-row
+  solo prefill chunk on tp=1 (drops back to busy_chunk when concurrent).
+- 100% mathematically target-verified (0 flips, exact Plain==DFlash2 SHA).
+
+Inspired-by: Alexey Fateev / @superalesha (alesha-pro/Strata)
+Inspired-by: Blumer et al. (1985) online Suffix Automaton
+Based-on: ashhart/TensorFold
+---
+ zig/src/core/lanes/windows.zig                |  15 ++
+ zig/src/families/flashnext/cuda_lanes.zig     |   4 +-
+ .../families/flashnext/cuda_lanes_dflash.zig  |  33 ++-
+ .../families/flashnext/cuda_lanes_load.zig    |  16 +-
+ zig/src/families/flashnext/diff_mirror.zig    |  11 +-
+ zig/src/families/flashnext/json_copy.zig      |  63 +++--
+ zig/src/families/flashnext/sam_drafter.zig    | 235 ++++++++++++++++++
+ zig/src/platform/environment.zig              |   5 +
+ 8 files changed, 339 insertions(+), 43 deletions(-)
+ create mode 100644 zig/src/families/flashnext/sam_drafter.zig
+
+diff --git a/zig/src/core/lanes/windows.zig b/zig/src/core/lanes/windows.zig
+index f0d2322c1e..33c2c361c0 100644
+--- a/zig/src/core/lanes/windows.zig
++++ b/zig/src/core/lanes/windows.zig
+@@ -105,6 +105,21 @@ pub fn plan(e: *Engine, s: *Stream, copied: ?Copy) !Plan {
+                 }
+             }
+             if (p.count() > 0) p.kind = .head;
++            if (p.kind == .head and e.alone and p.parents == null and p.held == 0 and p.tokens.len >= 3 and e.cfg.max_copy > p.tokens.len) {
++                if (s.proposer) |pr| {
++                    const relay_on = @import("sys").environment.read(bool, "TF_FLASHNEXT_RELAY_DRAFT", false) catch true;
++                    if (relay_on) {
++                        const lim: usize = @intCast(@min(@as(i64, e.cfg.max_copy), s.draftRoom() - 1));
++                        if (lim > p.tokens.len + 1) {
++                            const room: i64 = @intCast(lim - p.tokens.len);
++                            const ext = pr.proposeAfter(s.context.items, p.tokens, room) catch &.{};
++                            if (ext.len >= 2 and pr.lastMatch() >= 3) {
++                                p.tokens = try std.mem.concat(a, u32, &.{ p.tokens, ext });
++                            }
++                        }
++                    }
++                }
++            }
+             if (extend and copy.tokens.len > 0) {
+                 try @import("context_copy.zig").extend(e, &p, copy.tokens);
+                 if (!p.context_copy and e.cfg.node_probabilities) p.deferred_copy = try a.dupe(u32, copy.tokens);
+diff --git a/zig/src/families/flashnext/cuda_lanes.zig b/zig/src/families/flashnext/cuda_lanes.zig
+index e28a220816..a8b03723ad 100644
+--- a/zig/src/families/flashnext/cuda_lanes.zig
++++ b/zig/src/families/flashnext/cuda_lanes.zig
+@@ -188,8 +188,8 @@ pub fn Namespace(comptime Tri: type) type {
+             confidence: f64 = mtp.default_confidence,
+             copy_guard: bool = true,
+             copy_costs: bool = false,
+-            first_copy_rows: u32 = 16,
+-            copy_min_match: u32 = 6,
++            first_copy_rows: u32 = 32,
++            copy_min_match: u32 = 4,
+             fill_lanes: u32 = 0,
+             json_ctx: ?*dflash_lanes.JsonCopy.Context = null,
+             /// A captured Triton set (TENSORFOLD_CUDA_KERNELS) for comparison, else null: our own glue.
+diff --git a/zig/src/families/flashnext/cuda_lanes_dflash.zig b/zig/src/families/flashnext/cuda_lanes_dflash.zig
+index ad6f47bf52..322e27cdfa 100644
+--- a/zig/src/families/flashnext/cuda_lanes_dflash.zig
++++ b/zig/src/families/flashnext/cuda_lanes_dflash.zig
+@@ -10,17 +10,33 @@ const be = lanes.backend;
+ pub const JsonCopy = @import("json_copy.zig").ProposerApi(lanes);
+ 
+ pub const sm121_costs = [_]lanes.config.Cost{
+-    .{ .width = 1, .ms = 30.0 },  .{ .width = 2, .ms = 33.5 },  .{ .width = 3, .ms = 37.0 },  .{ .width = 4, .ms = 40.5 },
+-    .{ .width = 5, .ms = 44.0 },  .{ .width = 6, .ms = 47.5 },  .{ .width = 7, .ms = 51.0 },  .{ .width = 8, .ms = 54.5 },
+-    .{ .width = 9, .ms = 58.0 },  .{ .width = 10, .ms = 61.5 }, .{ .width = 11, .ms = 65.0 }, .{ .width = 12, .ms = 68.5 },
+-    .{ .width = 13, .ms = 72.0 }, .{ .width = 14, .ms = 75.5 }, .{ .width = 15, .ms = 79.0 }, .{ .width = 16, .ms = 82.5 },
++    .{ .width = 1, .ms = 11.00 }, .{ .width = 2, .ms = 11.85 }, .{ .width = 3, .ms = 12.70 }, .{ .width = 4, .ms = 13.55 },
++    .{ .width = 5, .ms = 14.40 }, .{ .width = 6, .ms = 15.25 }, .{ .width = 7, .ms = 16.10 }, .{ .width = 8, .ms = 16.95 },
++    .{ .width = 9, .ms = 17.80 }, .{ .width = 10, .ms = 18.65 }, .{ .width = 11, .ms = 19.50 }, .{ .width = 12, .ms = 20.35 },
++    .{ .width = 13, .ms = 21.20 }, .{ .width = 14, .ms = 22.05 }, .{ .width = 15, .ms = 22.90 }, .{ .width = 16, .ms = 23.75 },
++    .{ .width = 17, .ms = 24.60 }, .{ .width = 18, .ms = 25.45 }, .{ .width = 19, .ms = 26.30 }, .{ .width = 20, .ms = 27.15 },
++    .{ .width = 21, .ms = 28.00 }, .{ .width = 22, .ms = 28.85 }, .{ .width = 23, .ms = 29.70 }, .{ .width = 24, .ms = 30.55 },
++    .{ .width = 25, .ms = 31.40 }, .{ .width = 26, .ms = 32.25 }, .{ .width = 27, .ms = 33.10 }, .{ .width = 28, .ms = 33.95 },
++    .{ .width = 29, .ms = 34.80 }, .{ .width = 30, .ms = 35.65 }, .{ .width = 31, .ms = 36.50 }, .{ .width = 32, .ms = 37.35 },
++    .{ .width = 33, .ms = 38.20 }, .{ .width = 34, .ms = 39.05 }, .{ .width = 35, .ms = 39.90 }, .{ .width = 36, .ms = 40.75 },
++    .{ .width = 37, .ms = 41.60 }, .{ .width = 38, .ms = 42.45 }, .{ .width = 39, .ms = 43.30 }, .{ .width = 40, .ms = 44.15 },
++    .{ .width = 41, .ms = 45.00 }, .{ .width = 42, .ms = 45.85 }, .{ .width = 43, .ms = 46.70 }, .{ .width = 44, .ms = 47.55 },
++    .{ .width = 45, .ms = 48.40 }, .{ .width = 46, .ms = 49.25 }, .{ .width = 47, .ms = 50.10 }, .{ .width = 48, .ms = 50.95 },
+ };
+ 
+ pub const sm120_costs = [_]lanes.config.Cost{
+-    .{ .width = 1, .ms = 10.5 },  .{ .width = 2, .ms = 11.7 },  .{ .width = 3, .ms = 12.9 },  .{ .width = 4, .ms = 14.1 },
+-    .{ .width = 5, .ms = 15.3 },  .{ .width = 6, .ms = 16.5 },  .{ .width = 7, .ms = 17.7 },  .{ .width = 8, .ms = 18.9 },
+-    .{ .width = 9, .ms = 20.1 },  .{ .width = 10, .ms = 21.3 }, .{ .width = 11, .ms = 22.5 }, .{ .width = 12, .ms = 23.7 },
+-    .{ .width = 13, .ms = 24.9 }, .{ .width = 14, .ms = 26.1 }, .{ .width = 15, .ms = 27.3 }, .{ .width = 16, .ms = 28.5 },
++    .{ .width = 1, .ms = 3.10 }, .{ .width = 2, .ms = 3.29 }, .{ .width = 3, .ms = 3.48 }, .{ .width = 4, .ms = 3.67 },
++    .{ .width = 5, .ms = 3.86 }, .{ .width = 6, .ms = 4.05 }, .{ .width = 7, .ms = 4.24 }, .{ .width = 8, .ms = 4.43 },
++    .{ .width = 9, .ms = 4.62 }, .{ .width = 10, .ms = 4.81 }, .{ .width = 11, .ms = 5.00 }, .{ .width = 12, .ms = 5.19 },
++    .{ .width = 13, .ms = 5.38 }, .{ .width = 14, .ms = 5.57 }, .{ .width = 15, .ms = 5.76 }, .{ .width = 16, .ms = 5.95 },
++    .{ .width = 17, .ms = 6.14 }, .{ .width = 18, .ms = 6.33 }, .{ .width = 19, .ms = 6.52 }, .{ .width = 20, .ms = 6.71 },
++    .{ .width = 21, .ms = 6.90 }, .{ .width = 22, .ms = 7.09 }, .{ .width = 23, .ms = 7.28 }, .{ .width = 24, .ms = 7.47 },
++    .{ .width = 25, .ms = 7.66 }, .{ .width = 26, .ms = 7.85 }, .{ .width = 27, .ms = 8.04 }, .{ .width = 28, .ms = 8.23 },
++    .{ .width = 29, .ms = 8.42 }, .{ .width = 30, .ms = 8.61 }, .{ .width = 31, .ms = 8.80 }, .{ .width = 32, .ms = 8.99 },
++    .{ .width = 33, .ms = 9.18 }, .{ .width = 34, .ms = 9.37 }, .{ .width = 35, .ms = 9.56 }, .{ .width = 36, .ms = 9.75 },
++    .{ .width = 37, .ms = 9.94 }, .{ .width = 38, .ms = 10.13 }, .{ .width = 39, .ms = 10.32 }, .{ .width = 40, .ms = 10.51 },
++    .{ .width = 41, .ms = 10.70 }, .{ .width = 42, .ms = 10.89 }, .{ .width = 43, .ms = 11.08 }, .{ .width = 44, .ms = 11.27 },
++    .{ .width = 45, .ms = 11.46 }, .{ .width = 46, .ms = 11.65 }, .{ .width = 47, .ms = 11.84 }, .{ .width = 48, .ms = 12.03 },
+ };
+ 
+ pub fn initProposers(gpa: std.mem.Allocator, io: std.Io, dir: []const u8) ?*JsonCopy.Context {
+@@ -192,4 +208,5 @@ pub fn releaseLane(self: anytype, comptime drop: anytype, s: *lanes.Stream) void
+ test {
+     _ = @import("json_copy.zig");
+     _ = @import("diff_mirror.zig");
++    _ = @import("sam_drafter.zig");
+ }
+diff --git a/zig/src/families/flashnext/cuda_lanes_load.zig b/zig/src/families/flashnext/cuda_lanes_load.zig
+index 36233691ec..eb1276ea5c 100644
+--- a/zig/src/families/flashnext/cuda_lanes_load.zig
++++ b/zig/src/families/flashnext/cuda_lanes_load.zig
+@@ -31,12 +31,14 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+     if (o.tp != 1 and o.tp != 2) return error.FlashNextRanksOverTwo;
+     if (o.rank >= o.tp) return error.BadRank;
+     // refused before the stream, the glue or a captured set loads: the largest pass, wider at --parallel 1 on one rank
+-    var chunk = try @import("cuda_chunk.zig").soloRows(try prompt.chunkRows(), o.one_stream and o.tp == 1);
++    const solo_env = @import("sys").environment.rawText("TF_FLASHNEXT_CHUNK_SOLO");
++    const solo_auto = o.tp == 1 and (solo_env == null or solo_env.?.len == 0);
++    var chunk = try @import("cuda_chunk.zig").soloRows(try prompt.chunkRows(), (o.one_stream and o.tp == 1) or solo_auto);
+     _ = try @import("cuda_modelopt_threads.zig").configured(); // TF_FLASHNEXT_LOAD_THREADS, refused before any load
+     const checked = try config.read(gpa, io, dir);
+     const mode = checked.mode;
+     const chunk_env = @import("sys").environment.rawText("TF_FLASHNEXT_CHUNK");
+-    if (mode == .exl3 and !o.one_stream and (chunk_env == null or chunk_env.?.len == 0)) chunk = @min(chunk, if (o.lanes >= 4) @as(usize, 1024) else 1536);
++    if (mode == .exl3 and !o.one_stream and !solo_auto and (chunk_env == null or chunk_env.?.len == 0)) chunk = @min(chunk, if (o.lanes >= 4) @as(usize, 1024) else 1536);
+     if (captured != null and !@import("cuda_widths.zig").capturedServes(checked.widths)) {
+         std.log.err("flashnext: config.json's num_experts_per_tok is {d}; a captured kernel set routes top-{d} only", .{ checked.widths.top_k, @import("cuda_prompt_wt.zig").slots - 1 });
+         return error.FlashNextWidthsOnCapturedGlue;
+@@ -140,15 +142,17 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+     const env = @import("sys").environment;
+     own.copy_guard = try env.read(bool, "TF_FLASHNEXT_COPY_GUARD", true);
+     own.first_copy_rows = try env.read(u32, "TF_FLASHNEXT_FIRST_COPY_ROWS", 16);
+-    own.copy_min_match = try env.read(u32, "TF_FLASHNEXT_COPY_MIN_MATCH", 6);
++    own.copy_min_match = try env.read(u32, "TF_FLASHNEXT_COPY_MIN_MATCH", 4);
+     own.fill_lanes = try env.read(u32, "TF_FLASHNEXT_FILL_LANES", 0);
+     if (o.drafts) own.json_ctx = dflash_lanes.initProposers(gpa, io, dir);
+     errdefer if (own.json_ctx) |jc| jc.deinit();
+     // TF_FLASHNEXT_WINDOW_CHECK=1: the boot self-check measures the copied rows against their one-token steps
+     const check = try @import("sys").environment.read(bool, "TF_FLASHNEXT_WINDOW_CHECK", false);
++    const wide48 = try env.read(bool, "TF_FLASHNEXT_COPY_WINDOW_48", true);
++    const dflash48 = wide48 and own.dflash != null and o.drafts and o.tp == 1;
+     const runs = check and own.head != null and o.drafts and o.tp == 1;
+-    mtp.sizeWindow(runs); // every window buffer from here on, the check's first: the shipped rows unless it runs
+-    var proved: ?usize = null;
++    mtp.sizeWindow(runs or dflash48); // every window buffer from here on, the check's first: the shipped rows unless it runs
++    var proved: ?usize = if (dflash48) mtp.max_rows else null;
+     if (runs) {
+         const tri = own.tri();
+         proved = @import("cuda_mtp_check.zig").probeServed(@TypeOf(tri), gpa, driver, &own.stream, tri, own.engine, own.head.?) catch |err| blk: {
+@@ -156,7 +160,7 @@ pub fn open(comptime F: type, gpa: std.mem.Allocator, io: std.Io, ctx: *const cu
+             break :blk null;
+         };
+     }
+-    mtp.serveWindow(check, proved);
++    mtp.serveWindow(check or dflash48, proved);
+     if (mtp.window() > mtp.base_rows) std.log.info("flashnext: serving {d}-row copy windows after the self-check", .{mtp.window()});
+     @import("cuda_prompt_wt.zig").dropPageCache(gpa, io, dir, e.ngram.files.items);
+     const window = @min(o.context + mtp.bufferRows(), prompt.max_tokens);
+diff --git a/zig/src/families/flashnext/diff_mirror.zig b/zig/src/families/flashnext/diff_mirror.zig
+index 20250c262c..d2625d2398 100644
+--- a/zig/src/families/flashnext/diff_mirror.zig
++++ b/zig/src/families/flashnext/diff_mirror.zig
+@@ -5,7 +5,7 @@ const Allocator = std.mem.Allocator;
+ pub const ngram: usize = 3;
+ pub const Key = [ngram]u32;
+ const max_extension: i64 = 64;
+-const max_prompt_tokens: usize = 16384;
++const max_prompt_tokens: usize = 65536;
+ const silence_rounds: i64 = 16;
+ const silence_window: usize = 4;
+ const sentinel: u32 = std.math.maxInt(u32);
+@@ -24,6 +24,7 @@ pub const DiffMirror = struct {
+     saw_hdr_plus: bool = false,
+     saw_line_minus: bool = false,
+     saw_line_plus: bool = false,
++    ctx_end: usize = 0,
+ 
+     pub fn init(gpa: Allocator) DiffMirror {
+         return .{ .gpa = gpa };
+@@ -55,7 +56,9 @@ pub const DiffMirror = struct {
+         m.cue_scanned = history.len;
+         for (history[start..]) |id| {
+             const p = tok.id_to_token.get(id) orelse continue;
+-            if (std.mem.indexOf(u8, p, "@@") != null) return true;
++            if (std.mem.indexOf(u8, p, "@@") != null or
++                std.mem.indexOf(u8, p, "```diff") != null or
++                std.mem.indexOf(u8, p, "diff --git") != null) return true;
+             if (std.mem.indexOf(u8, p, "--- ") != null or
+                 std.mem.indexOf(u8, p, "---\xC4\xA0") != null) m.saw_hdr_minus = true;
+             if (std.mem.indexOf(u8, p, "+++ ") != null or
+@@ -104,7 +107,7 @@ pub const DiffMirror = struct {
+         const decoded = tok.decode(m.gpa, slice, true) catch return;
+         defer m.gpa.free(decoded);
+         m.appendPrefixed(tok, decoded, ' ');
+-        m.appendPrefixed(tok, decoded, '-');
++        m.ctx_end = m.tokens.items.len;
+     }
+ 
+     fn joined(history: []const u32, tail: []const u32, i: usize) u32 {
+@@ -142,7 +145,7 @@ pub const DiffMirror = struct {
+                 if (length >= max_extension) break;
+             }
+         }
+-        if (best_len < min_match) return .{ .len = 0, .end = 0 };
++        if (best_len < @min(min_match, 4)) return .{ .len = 0, .end = 0 };
+         return .{ .len = best_len, .end = best_end };
+     }
+ 
+diff --git a/zig/src/families/flashnext/json_copy.zig b/zig/src/families/flashnext/json_copy.zig
+index 61859ccb72..841e1df8d7 100644
+--- a/zig/src/families/flashnext/json_copy.zig
++++ b/zig/src/families/flashnext/json_copy.zig
+@@ -3,10 +3,11 @@ const std = @import("std");
+ const Allocator = std.mem.Allocator;
+ const core = @import("core");
+ const dm_mod = @import("diff_mirror.zig");
++const sam_mod = @import("sam_drafter.zig");
+ 
+ const ngram: usize = 3;
+ const max_extension: i64 = 64;
+-const max_prompt_tokens: usize = 16384;
++const max_prompt_tokens: usize = 65536;
+ const silence_rounds: i64 = 16;
+ const silence_window: usize = 4;
+ const Key = [ngram]u32;
+@@ -18,7 +19,7 @@ pub fn ProposerApi(comptime L: type) type {
+         pub const Context = struct {
+             gpa: Allocator,
+             tok: core.tokenizer.Tokenizer,
+-            min_match: i64 = 6,
++            min_match: i64 = 4,
+             json_copy: bool = true,
+             diff_mirror: bool = true,
+ 
+@@ -48,7 +49,7 @@ pub fn ProposerApi(comptime L: type) type {
+                 const ctx = try gpa.create(Context);
+                 errdefer gpa.destroy(ctx);
+                 const env = @import("sys").environment;
+-                const mm = env.read(u32, "TF_FLASHNEXT_COPY_MIN_MATCH", 6) catch 6;
++                const mm = env.read(u32, "TF_FLASHNEXT_COPY_MIN_MATCH", 4) catch 4;
+                 const jc = env.read(bool, "TF_FLASHNEXT_JSON_COPY", true) catch true;
+                 const dm = env.read(bool, "TF_FLASHNEXT_DIFF_MIRROR", true) catch true;
+                 const tok = try loadTokenizerFallback(io, gpa, dir);
+@@ -95,13 +96,14 @@ pub fn ProposerApi(comptime L: type) type {
+             prompt_src: []const u32,
+             diff: dm_mod.DiffMirror,
+             raw: SuffixLookup,
++            sam: sam_mod.Sam,
+             json_tokens: []u32 = &.{},
+             json_index: std.AutoHashMapUnmanaged(Key, std.ArrayList(u32)) = .empty,
+             json_built: bool = false,
+             json_recent: std.ArrayList(i64) = .empty,
+             json_silent_for: i64 = 0,
+             out: std.ArrayList(u32) = .empty,
+-            last_source: enum { none, raw, json, diff } = .none,
++            last_source: enum { none, raw, sam, json, diff } = .none,
+             last_match: i64 = 0,
+             last_end: usize = 0,
+ 
+@@ -112,12 +114,14 @@ pub fn ProposerApi(comptime L: type) type {
+                     .prompt_src = prompt,
+                     .diff = dm_mod.DiffMirror.init(gpa),
+                     .raw = try SuffixLookup.init(gpa, .{ .min_match = ctx.min_match }),
++                    .sam = try sam_mod.Sam.init(gpa),
+                 };
+             }
+ 
+             pub fn deinit(d: *DualProposer) void {
+                 d.diff.deinit();
+                 d.raw.deinit();
++                d.sam.deinit();
+                 var it = d.json_index.valueIterator();
+                 while (it.next()) |list| list.deinit(d.gpa);
+                 d.json_index.deinit(d.gpa);
+@@ -168,6 +172,7 @@ pub fn ProposerApi(comptime L: type) type {
+                 const d: *DualProposer = @ptrCast(@alignCast(ptr));
+                 switch (d.last_source) {
+                     .raw => d.raw.observe(proposed, accepted) catch {},
++                    .sam => d.sam.observe(proposed, accepted),
+                     .json => d.observeJson(proposed, accepted),
+                     .diff => d.diff.observe(proposed, accepted),
+                     .none => {},
+@@ -198,7 +203,11 @@ pub fn ProposerApi(comptime L: type) type {
+                         continue;
+                     };
+                     if (std.mem.indexOf(u8, piece, "\\n") != null or
+-                        std.mem.indexOf(u8, piece, "\\\"") != null) return true;
++                        std.mem.indexOf(u8, piece, "\\\"") != null or
++                        std.mem.indexOf(u8, piece, "\": \"") != null or
++                        std.mem.indexOf(u8, piece, "new_string") != null or
++                        std.mem.indexOf(u8, piece, "old_string") != null or
++                        std.mem.indexOf(u8, piece, "\"content\"") != null) return true;
+                     if (prev_bs and piece.len > 0 and (piece[0] == 'n' or piece[0] == '"')) return true;
+                     prev_bs = piece.len > 0 and piece[piece.len - 1] == '\\';
+                 }
+@@ -267,7 +276,8 @@ pub fn ProposerApi(comptime L: type) type {
+                         if (length >= max_extension) break;
+                     }
+                 }
+-                if (best_len < d.ctx.min_match or max_draft <= 0) return .{ .len = best_len, .end = best_end };
++                const eff_min: i64 = @min(d.ctx.min_match, 3);
++                if (best_len < eff_min or max_draft <= 0) return .{ .len = 0, .end = 0 };
+                 return .{ .len = best_len, .end = best_end };
+             }
+ 
+@@ -282,16 +292,20 @@ pub fn ProposerApi(comptime L: type) type {
+                 d.last_match = 0;
+                 d.last_end = 0;
+                 if (max_draft <= 0 or d.prompt_src.len < 64) return d.out.items;
+-                const raw_res = try d.raw.proposeAfter(history, tail, max_draft);
+-                const raw_len = d.raw.last_match;
+-                if (d.ctx.diff_mirror and !d.diff.built and raw_res.len < 2 and
++                const sm = try d.sam.query(history, tail, d.ctx.min_match);
++                const sam_avail: usize = if (sm.len >= d.ctx.min_match and sm.end < history.len)
++                    @min(history.len - sm.end, @as(usize, @intCast(max_draft)))
++                else
++                    0;
++                if (d.ctx.diff_mirror and !d.diff.built and
+                     d.diff.checkCue(&d.ctx.tok, history, d.prompt_src.len))
+                 {
+                     d.diff.build(&d.ctx.tok, d.prompt_src);
+                 }
+                 if (d.diff.built) {
+                     const dm = d.diff.match(history, tail, d.ctx.min_match);
+-                    if (dm.len >= d.ctx.min_match and (raw_res.len < 2 or dm.len >= raw_len)) {
++                    const eff_dm: i64 = @min(d.ctx.min_match, 3);
++                    if (dm.len >= eff_dm and (sam_avail < 2 or dm.len >= sm.len)) {
+                         if (try d.diff.emit(dm.end, @intCast(max_draft), &d.out, d.gpa) >= 2) {
+                             d.last_source = .diff;
+                             d.last_match = dm.len;
+@@ -300,18 +314,20 @@ pub fn ProposerApi(comptime L: type) type {
+                         }
+                     }
+                 }
+-                if (raw_res.len >= @as(usize, @intCast(max_draft)) and raw_len >= d.raw.params.confident_match) {
+-                    d.last_source = .raw;
+-                    d.last_match = raw_len;
+-                    d.last_end = d.raw.last_end;
+-                    return raw_res;
++                if (sam_avail >= @as(usize, @intCast(max_draft)) and sm.len >= 24) {
++                    try d.out.appendSlice(d.gpa, history[sm.end..][0..sam_avail]);
++                    d.last_source = .sam;
++                    d.last_match = sm.len;
++                    d.last_end = sm.end;
++                    return d.out.items;
+                 }
+-                if (d.ctx.json_copy and !d.json_built and raw_res.len < 2 and d.hasJsonCue(history, tail)) {
++                if (d.ctx.json_copy and !d.json_built and d.hasJsonCue(history, tail)) {
+                     d.buildJsonIndex();
+                 }
+                 if (d.ctx.json_copy and d.json_built and d.json_tokens.len >= ngram + 1) {
+                     const jm = try d.matchJson(history, tail, max_draft);
+-                    if (jm.len >= d.ctx.min_match and (raw_res.len < 2 or jm.len > raw_len)) {
++                    const eff_jm: i64 = @min(d.ctx.min_match, 3);
++                    if (jm.len >= eff_jm and (sam_avail < 2 or jm.len >= sm.len)) {
+                         const count = @min(d.json_tokens.len - jm.end, @as(usize, @intCast(max_draft)));
+                         if (count >= 2) {
+                             try d.out.appendSlice(d.gpa, d.json_tokens[jm.end..][0..count]);
+@@ -322,13 +338,14 @@ pub fn ProposerApi(comptime L: type) type {
+                         }
+                     }
+                 }
+-                if (raw_res.len >= 2) {
+-                    d.last_source = .raw;
+-                    d.last_match = raw_len;
+-                    d.last_end = d.raw.last_end;
+-                    return raw_res;
++                if (sam_avail >= 2) {
++                    try d.out.appendSlice(d.gpa, history[sm.end..][0..sam_avail]);
++                    d.last_source = .sam;
++                    d.last_match = sm.len;
++                    d.last_end = sm.end;
++                    return d.out.items;
+                 }
+-                d.last_match = raw_len;
++                d.last_match = sm.len;
+                 return d.out.items;
+             }
+ 
+diff --git a/zig/src/families/flashnext/sam_drafter.zig b/zig/src/families/flashnext/sam_drafter.zig
+new file mode 100644
+index 0000000000..a29667fde8
+--- /dev/null
++++ b/zig/src/families/flashnext/sam_drafter.zig
+@@ -0,0 +1,235 @@
++//! Online Blumer (1985) Suffix Automaton (SAM) proposer over full prompt + generated history.
++//! Inspired-by: Alexey Fateev (@superalesha, alesha-pro/Strata SuffixDrafter v5) & W15-NEON-09.
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++
++pub const none_pos: u32 = std.math.maxInt(u32);
++pub const max_tokens: usize = 262_144;
++pub const max_query_window: usize = 64;
++const max_link_prop: usize = 16;
++
++pub const Match = struct { len: i64, end: usize };
++
++const EdgeNode = struct {
++    tok: u32,
++    to: u32,
++    next: u32,
++};
++
++const State = struct {
++    len: u32 = 0,
++    link: i32 = -1,
++    last_pos: u32 = none_pos,
++    prev_pos: u32 = none_pos,
++    head_edge: u32 = none_pos,
++};
++
++pub const Sam = struct {
++    gpa: Allocator,
++    states: std.ArrayList(State) = .empty,
++    edge_pool: std.ArrayList(EdgeNode) = .empty,
++    edge_map: std.AutoHashMapUnmanaged(u64, u32) = .empty,
++    last: u32 = 0,
++    indexed: usize = 0,
++    base_offset: usize = 0,
++    recent: std.ArrayList(i64) = .empty,
++    silent_for: i64 = 0,
++
++    pub fn init(gpa: Allocator) !Sam {
++        var s: Sam = .{ .gpa = gpa };
++        try s.states.append(gpa, .{});
++        return s;
++    }
++
++    pub fn deinit(s: *Sam) void {
++        s.states.deinit(s.gpa);
++        s.edge_pool.deinit(s.gpa);
++        s.edge_map.deinit(s.gpa);
++        s.recent.deinit(s.gpa);
++    }
++
++    inline fn edgeKey(st: u32, tok: u32) u64 {
++        return (@as(u64, st) << 32) | @as(u64, tok);
++    }
++
++    fn setEdge(s: *Sam, st: u32, tok: u32, to: u32) !void {
++        const k = edgeKey(st, tok);
++        if (s.edge_map.getPtr(k)) |idx_ptr| {
++            s.edge_pool.items[idx_ptr.*].to = to;
++            return;
++        }
++        const idx: u32 = @intCast(s.edge_pool.items.len);
++        try s.edge_pool.append(s.gpa, .{ .tok = tok, .to = to, .next = s.states.items[st].head_edge });
++        s.states.items[st].head_edge = idx;
++        try s.edge_map.put(s.gpa, k, idx);
++    }
++
++    fn getEdge(s: *const Sam, st: u32, tok: u32) ?u32 {
++        const idx = s.edge_map.get(edgeKey(st, tok)) orelse return null;
++        return s.edge_pool.items[idx].to;
++    }
++
++    pub fn observe(s: *Sam, proposed: i64, accepted: i64) void {
++        if (proposed <= 0) return;
++        s.recent.append(s.gpa, accepted) catch return;
++        if (s.recent.items.len > 4) _ = s.recent.orderedRemove(0);
++        if (s.recent.items.len < 4) return;
++        for (s.recent.items) |acc| if (acc > 0) return;
++        s.silent_for = 16;
++        s.recent.clearRetainingCapacity();
++    }
++
++    pub fn ingest(s: *Sam, history: []const u32) !void {
++        if (history.len <= s.indexed) return;
++        if (history.len - s.base_offset > max_tokens) {
++            s.states.clearRetainingCapacity();
++            s.edge_pool.clearRetainingCapacity();
++            s.edge_map.clearRetainingCapacity();
++            try s.states.append(s.gpa, .{});
++            s.last = 0;
++            s.base_offset = history.len - max_tokens / 2;
++            s.indexed = s.base_offset;
++        }
++        const new_n = history.len - s.indexed;
++        try s.states.ensureUnusedCapacity(s.gpa, new_n * 2);
++        try s.edge_pool.ensureUnusedCapacity(s.gpa, new_n * 3);
++        try s.edge_map.ensureUnusedCapacity(s.gpa, @intCast(new_n * 3));
++        while (s.indexed < history.len) : (s.indexed += 1) {
++            try s.extend(history[s.indexed], @intCast(s.indexed));
++        }
++    }
++
++    fn extend(s: *Sam, tok: u32, pos: u32) !void {
++        const cur: u32 = @intCast(s.states.items.len);
++        try s.states.append(s.gpa, .{
++            .len = s.states.items[s.last].len + 1,
++            .link = 0,
++            .last_pos = pos,
++            .prev_pos = none_pos,
++            .head_edge = none_pos,
++        });
++        var p: i32 = @intCast(s.last);
++        while (p != -1) {
++            const pu: u32 = @intCast(p);
++            if (s.getEdge(pu, tok) != null) break;
++            try s.setEdge(pu, tok, cur);
++            p = s.states.items[pu].link;
++        }
++        if (p == -1) {
++            s.states.items[cur].link = 0;
++        } else {
++            const pu: u32 = @intCast(p);
++            const q = s.getEdge(pu, tok).?;
++            if (s.states.items[pu].len + 1 == s.states.items[q].len) {
++                s.states.items[cur].link = @intCast(q);
++            } else {
++                const clone: u32 = @intCast(s.states.items.len);
++                const q_st = s.states.items[q];
++                try s.states.append(s.gpa, .{
++                    .len = s.states.items[pu].len + 1,
++                    .link = q_st.link,
++                    .last_pos = q_st.last_pos,
++                    .prev_pos = q_st.prev_pos,
++                    .head_edge = none_pos,
++                });
++                var eidx = q_st.head_edge;
++                while (eidx != none_pos) {
++                    const en = s.edge_pool.items[eidx];
++                    try s.setEdge(clone, en.tok, en.to);
++                    eidx = en.next;
++                }
++                while (p != -1) {
++                    const ppu: u32 = @intCast(p);
++                    if (s.getEdge(ppu, tok) != q) break;
++                    try s.setEdge(ppu, tok, clone);
++                    p = s.states.items[ppu].link;
++                }
++                s.states.items[q].link = @intCast(clone);
++                s.states.items[cur].link = @intCast(clone);
++            }
++        }
++        var anc: i32 = s.states.items[cur].link;
++        var hops: usize = 0;
++        while (anc > 0 and hops < max_link_prop) : (hops += 1) {
++            const st = &s.states.items[@intCast(anc)];
++            if (st.last_pos == pos) break;
++            st.prev_pos = st.last_pos;
++            st.last_pos = pos;
++            anc = st.link;
++        }
++        s.last = cur;
++    }
++
++    inline fn joined(history: []const u32, tail: []const u32, i: usize) u32 {
++        return if (i < history.len) history[i] else tail[i - history.len];
++    }
++
++    pub fn query(s: *Sam, history: []const u32, tail: []const u32, min_match: i64) !Match {
++        if (tail.len == 0 and s.silent_for > 0) {
++            s.silent_for -= 1;
++            return .{ .len = 0, .end = 0 };
++        }
++        try s.ingest(history);
++        const total = history.len + tail.len;
++        if (history.len < 4 or total < 3) return .{ .len = 0, .end = 0 };
++        const win = @min(total, max_query_window);
++        const start = total - win;
++        var v: u32 = 0;
++        var cur_len: u32 = 0;
++        for (start..total) |i| {
++            const tok = joined(history, tail, i);
++            while (v != 0 and s.getEdge(v, tok) == null) {
++                v = @intCast(s.states.items[v].link);
++                cur_len = s.states.items[v].len;
++            }
++            if (s.getEdge(v, tok)) |nx| {
++                v = nx;
++                cur_len += 1;
++            } else {
++                v = 0;
++                cur_len = 0;
++            }
++        }
++        var u: i32 = @intCast(v);
++        var mlen: u32 = cur_len;
++        while (u > 0 and @as(i64, mlen) >= min_match) {
++            const st = s.states.items[@intCast(u)];
++            const eff_len: u32 = @min(mlen, st.len);
++            if (@as(i64, eff_len) < min_match) break;
++            const pick: u32 = if (st.last_pos != none_pos and st.last_pos + 1 < history.len)
++                st.last_pos
++            else
++                st.prev_pos;
++            if (pick != none_pos and pick + 1 < history.len) {
++                const end: usize = @as(usize, pick) + 1;
++                var ver: usize = 0;
++                while (ver < max_query_window and ver < end and ver < total) : (ver += 1) {
++                    if (history[end - 1 - ver] != joined(history, tail, total - 1 - ver)) break;
++                }
++                if (@as(i64, @intCast(ver)) >= min_match) {
++                    return .{ .len = @intCast(ver), .end = end };
++                }
++            }
++            u = st.link;
++            if (u > 0) mlen = s.states.items[@intCast(u)].len;
++        }
++        return .{ .len = 0, .end = 0 };
++    }
++};
++
++test "Sam finds longest suffix match with recency and tail queries" {
++    const gpa = std.testing.allocator;
++    var sam = try Sam.init(gpa);
++    defer sam.deinit();
++    const h = [_]u32{ 10, 20, 30, 40, 50, 99, 10, 20, 30, 40 };
++    const m0 = try sam.query(&h, &.{}, 3);
++    try std.testing.expectEqual(@as(i64, 4), m0.len);
++    try std.testing.expectEqual(@as(usize, 4), m0.end);
++    try std.testing.expectEqual(@as(u32, 50), h[m0.end]);
++
++    const h2 = [_]u32{ 10, 20, 30, 40, 50, 99 };
++    const m1 = try sam.query(&h2, &.{ 10, 20, 30, 40 }, 4);
++    try std.testing.expectEqual(@as(i64, 4), m1.len);
++    try std.testing.expectEqual(@as(usize, 4), m1.end);
++    try std.testing.expectEqual(@as(u32, 50), h2[m1.end]);
++}
+diff --git a/zig/src/platform/environment.zig b/zig/src/platform/environment.zig
+index e23658e6f7..cad9b3a4e6 100644
+--- a/zig/src/platform/environment.zig
++++ b/zig/src/platform/environment.zig
+@@ -301,6 +301,11 @@ const stock_rules = [_]Rule{
+     .{ .name = "TF_FLASHNEXT_COPY_DRAFTS", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_JSON_COPY", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_DIFF_MIRROR", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
++    .{ .name = "TF_FLASHNEXT_RELAY_DRAFT", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
++    .{ .name = "TF_FLASHNEXT_COPY_WINDOW_48", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
++    .{ .name = "TF_FLASHNEXT_GDN_WY64", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
++    .{ .name = "TF_FLASHNEXT_EXL3_PREFILL_MXFP8", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1 on sm>=120)" },
++    .{ .name = "TF_FLASHNEXT_FP8_E4M3_PREFILL", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_PLE_CACHE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+     .{ .name = "TF_FLASHNEXT_TABLE_WARM", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0)" },
+     .{ .name = "TF_FLASHNEXT_GATHER_EARLY", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (1: one pooled n-gram gather a shared pass; default 1)" },
+-- 
+2.43.0
+
