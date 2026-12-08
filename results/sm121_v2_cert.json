@@ -1,0 +1,303 @@
+{
+  "release": "sm121_v2",
+  "date": "2026-12-08",
+  "headline_pillar_order": "1x SINGLE-STREAM FIRST",
+  "base_commit": "86f911d076de79a27afec591342014279ef9241f",
+  "head_commit": "f382ff65f7",
+  "patch_stack": [
+    "patches/m5_tier5/0001-fix-flashnext-server-Tier-5-adversarial-hardening-fi.patch",
+    "patches/sm120_overnight_v2/0001-flashnext-verified-SAM-multi-drafter-48-row-copy-win.patch",
+    "patches/sm120_overnight_v2/0002-flashnext-C-64-Chunk-WY-FP16-Tensor-Core-GDN-prefill.patch",
+    "patches/sm120_overnight_v2/0003-flashnext-bit-exact-sm_120-decode-kernels-reduce_act.patch",
+    "patches/sm120_overnight_v2/0004-flashnext-EXL3-coalesced-sealkv3-skip-y-down_combine.patch"
+  ],
+  "docker_images": {
+    "baseline_A": {
+      "tag": "tensorfold-qwen4:m4c-unified-sm121",
+      "sha256": "sha256:11a191529741d9d3f0f231a8431114fccdd75e68477255cecf2522a15ac2584a"
+    },
+    "candidate_B": {
+      "tag": "tensorfold-qwen4:sm121-v2",
+      "spark1_sha256": "sha256:c9fc9f40b5fae9613156ca03605029d2d65e741d90fa5b011ad8ca90f91bbe0e",
+      "spark2_sha256": "sha256:c9fc9f40b5fae9613156ca03605029d2d65e741d90fa5b011ad8ca90f91bbe0e",
+      "sha_identical_over_200gbe_qsfp": true
+    }
+  },
+  "hardware": {
+    "platform": "2x NVIDIA DGX Spark (GB10, aarch64, sm_121 / sm_121a)",
+    "memory_per_node": "128 GiB unified LPDDR5X (121.6 GiB OS-visible, 273 GB/s)",
+    "interconnect": "200 GbE QSFP direct link",
+    "spark1_role": "EXL3-3090-v1 (2.6333 bpw MoE)",
+    "spark2_role": "Official FP8 (HF block-128x128)"
+  },
+  "prompt_cache_gib": 0,
+  "verification": {
+    "zig_host_unit_tests": {
+      "status": "PASS",
+      "total_passed": 126,
+      "total_tests": 126,
+      "suites": {
+        "test-flashnext-dflash-host": "53/53",
+        "test-flashnext-tier5-host": "60/60",
+        "test-tool-xml-host": "7/7",
+        "test-flashnext-draft-rule-host": "6/6"
+      }
+    },
+    "ptxas_sm121_zero_spill": {
+      "status": "PASS",
+      "count": "18/18",
+      "sm_121_kernels": {
+        "fn_gdn_wy64_stage1": "64r (0/0/0 B, 44544 B smem)",
+        "fn_gdn_wy64_stage2": "96r (0/0/0 B, 34832 B smem)",
+        "fn_hc_reduce_act_sk1_clean": "17r (0/0/0 B)",
+        "tf_route_topk_warp": "34r (0/0/0 B)",
+        "tf_exl3_down_combine": "42r (0/0/0 B, 16384 B smem)",
+        "fn_attn_chunks_s3": "141r (0/0/0 B, 768 B smem)",
+        "fn_attn_fused_s3": "161r (0/0/0 B, 768 B smem)",
+        "df_v65k_mask": "32r (0/0/0 B)"
+      },
+      "sm_121a_kernels": {
+        "tf_exl3_prompt_down_mxfp8_k8_fuse": "126r (0/0/0 B, 22784 B smem)",
+        "tf_exl3_prompt_gu_mxfp8_q_k8": "124r (0/0/0 B, 21760 B smem)",
+        "tf_exl3_prompt_gu_mxfp8_k8": "124r (0/0/0 B, 21760 B smem)",
+        "tf_exl3_prompt_down_mxfp8_k6_fuse": "126r (0/0/0 B, 19712 B smem)",
+        "tf_exl3_prompt_gu_mxfp8_q_k6": "126r (0/0/0 B, 18688 B smem)",
+        "tf_exl3_prompt_gu_mxfp8_k6": "126r (0/0/0 B, 18688 B smem)",
+        "tf_exl3_prompt_down_mxfp8_k4_fuse": "126r (0/0/0 B, 17920 B smem)",
+        "tf_exl3_prompt_gu_mxfp8_q_k4": "127r (0/0/0 B, 17152 B smem)",
+        "tf_exl3_prompt_gu_mxfp8_k4": "127r (0/0/0 B, 17152 B smem)",
+        "tf_exl3_quant_x_row_perm16": "19r (0/0/0 B)"
+      }
+    },
+    "compute_sanitizer_memcheck": {
+      "exl3_3090_v1_spark1": {
+        "status": "PASS",
+        "errors": 0,
+        "summary": "ERROR SUMMARY: 0 errors",
+        "prompt_tokens": 368,
+        "completion_tokens": 18
+      },
+      "fp8_official_spark2": {
+        "status": "PASS",
+        "errors": 0,
+        "summary": "ERROR SUMMARY: 0 errors",
+        "prompt_tokens": 368,
+        "completion_tokens": 18
+      }
+    }
+  },
+  "spark1_exl3_3090_v1": {
+    "model": "Qwen4-35B-A3B-EXL3-3090-v1",
+    "kv_cache": "fp8",
+    "context": 524288,
+    "abba_1x_c1_256_tok_s": {
+      "A_m4c_sm121": {"mean": 92.06, "A1": 91.70, "A2": 92.41, "sha": "99321710c4ec"},
+      "B_sm121_v2": {"mean": 92.11, "B1": 90.68, "B2": 93.53, "peak": 93.53, "sha": "99321710c4ec"},
+      "delta_tok_s": 0.05,
+      "delta_pct": 0.05,
+      "plain_256_tok_s": 38.89,
+      "plain_256_sha": "99321710c4ec",
+      "plain_equals_dflash2": true,
+      "exact_sha_match": true
+    },
+    "abba_1x_c1_1024_tok_s": {
+      "A_m4c_sm121": {"mean": 103.57, "A1": 102.87, "A2": 104.27, "sha": "8a3cbb93b703"},
+      "B_sm121_v2": {"mean": 103.14, "B1": 102.40, "B2": 103.87, "peak": 103.87, "sha": "8a3cbb93b703"},
+      "delta_tok_s": -0.43,
+      "delta_pct": -0.42,
+      "plain_1024_tok_s": 38.83,
+      "plain_1024_sha": "8a3cbb93b703",
+      "plain_equals_dflash2": true,
+      "exact_sha_match": true
+    },
+    "abba_decode_multi_stream_256": {
+      "A_mean": {"C2": 135.21, "C3": 181.77, "S1": 87.69, "S2": 109.09, "DEC_GEO": 116.70},
+      "B_mean": {"C2": 135.76, "C3": 176.62, "S1": 84.25, "S2": 109.35, "DEC_GEO": 115.26}
+    },
+    "abba_1x_agentic_copy_reps3": {
+      "A_m4c_sm121": {
+        "geo_all_mean": 201.85, "A1_geo_all": 203.9, "A2_geo_all": 199.8,
+        "geo_raw_mean": 168.30, "geo_json_mean": 242.10, "A1_geo_json": 244.2, "A2_geo_json": 240.0,
+        "agg_mean": 208.95
+      },
+      "B_sm121_v2": {
+        "geo_all_mean": 212.65, "B1_geo_all": 216.6, "B2_geo_all": 208.7,
+        "geo_raw_mean": 173.75, "geo_json_mean": 260.25, "B1_geo_json": 265.7, "B2_geo_json": 254.8,
+        "agg_mean": 216.85,
+        "peak_tasks_b1": {"code_refactor_py": 333.1, "edit_file_json_py": 326.8, "write_file_json_py": 286.2}
+      },
+      "delta_geo_all_pct": 5.35,
+      "delta_geo_json_pct": 7.50
+    },
+    "abba_cold_prefill_tok_s": {
+      "8K": {"A_mean": 3596.41, "A1": 3693.73, "A2": 3499.08, "B_mean": 4235.92, "B1": 4299.44, "B2": 4172.40, "peak": 4303.79, "delta_pct": 17.78},
+      "16K": {"A_mean": 3609.50, "A1": 3718.24, "A2": 3500.75, "B_mean": 4302.45, "B1": 4398.19, "B2": 4206.71, "peak": 4403.82, "delta_pct": 19.20},
+      "32K": {"A_mean": 3589.16, "A1": 3695.97, "A2": 3482.34, "B_mean": 4298.48, "B1": 4378.69, "B2": 4218.26, "peak": 4380.04, "delta_pct": 19.76},
+      "131K": {"A_mean": 3324.39, "A1": 3378.08, "A2": 3270.70, "B_mean": 3975.34, "B1": 4050.84, "B2": 3899.83, "peak": 4053.37, "delta_pct": 19.58}
+    },
+    "hard20": {
+      "math": "10/10",
+      "code": "5/5",
+      "hard20": "17/20 (85.0%)",
+      "hard_math": "12/12",
+      "hard_code": "5/8",
+      "failed": ["C3_topo_lex_smallest", "C4_regex_star_dot_plus", "C6_lru_ttl_cache"]
+    },
+    "needle_982k": {
+      "status": "PASS",
+      "prompt_tokens": 982038,
+      "cached_tokens": 0,
+      "depth": 0.5,
+      "secret": "gilded-prism-4557",
+      "answer": "gilded-prism-4557",
+      "prefill_seconds": 495.73,
+      "prefill_tok_s": 1981.00,
+      "vs_m5_1830_69_pct": 8.21,
+      "decode_tok_s": 21.25,
+      "peak_cuda_gib": 32.82
+    },
+    "kprof_16k_prefill_top": [
+      {"kernel": "fn_gdn_fused", "pct": 12.5, "us_per_call": 4914.30},
+      {"kernel": "tf_exl3_prompt_gu_mxfp8_q_k4", "pct": 9.9, "us_per_call": 504.84},
+      {"kernel": "fn_attn_fused_kv8", "pct": 9.6, "us_per_call": 2262.25},
+      {"kernel": "tf_exl3_prompt_down_mxfp8_k6_fuse", "pct": 9.4, "us_per_call": 291.61},
+      {"kernel": "qmmf_prompt_k32_kernel", "pct": 7.9, "us_per_call": 4966.39},
+      {"kernel": "tf_exl3_prompt_gu_mxfp8_q_k6", "pct": 7.8, "us_per_call": 548.47}
+    ]
+  },
+  "spark2_fp8_official": {
+    "model": "Qwen4-35B-A3B-FP8",
+    "kv_cache": "fp8",
+    "context": 262144,
+    "abba_1x_c1_256_tok_s": {
+      "A_m4c_sm121": {"mean": 71.80, "A1": 73.39, "A2": 70.21, "sha": "efed6c0bdc46"},
+      "B_sm121_v2": {"mean": 71.58, "B1": 71.77, "B2": 71.39, "peak": 71.77, "sha": "efed6c0bdc46"},
+      "delta_tok_s": -0.22,
+      "delta_pct": -0.31,
+      "plain_256_tok_s": 34.92,
+      "plain_256_sha": "efed6c0bdc46",
+      "plain_equals_dflash2": true,
+      "exact_sha_match": true
+    },
+    "abba_1x_c1_1024_tok_s": {
+      "A_m4c_sm121": {"mean": 79.79, "A1": 79.93, "A2": 79.65, "sha": "a3db978785ba"},
+      "B_sm121_v2": {"mean": 78.30, "B1": 79.11, "B2": 77.49, "peak": 79.11, "sha": "a3db978785ba"},
+      "delta_tok_s": -1.49,
+      "delta_pct": -1.87,
+      "plain_1024_tok_s": 35.02,
+      "plain_1024_sha": "a3db978785ba",
+      "plain_equals_dflash2": true,
+      "exact_sha_match": true
+    },
+    "abba_decode_multi_stream_256": {
+      "A_mean": {"C2": 102.42, "C3": 131.33, "S1": 62.17, "S2": 73.09, "DEC_GEO": 84.81},
+      "B_mean": {"C2": 101.51, "C3": 130.43, "S1": 60.57, "S2": 72.70, "DEC_GEO": 83.97}
+    },
+    "abba_1x_agentic_copy_reps3": {
+      "A_m4c_sm121": {
+        "geo_all_mean": 145.60, "A1_geo_all": 146.6, "A2_geo_all": 144.6,
+        "geo_raw_mean": 125.15, "geo_json_mean": 169.50, "A1_geo_json": 170.6, "A2_geo_json": 168.4,
+        "agg_mean": 149.30
+      },
+      "B_sm121_v2": {
+        "geo_all_mean": 154.35, "B1_geo_all": 155.9, "B2_geo_all": 152.8,
+        "geo_raw_mean": 127.55, "geo_json_mean": 186.70, "B1_geo_json": 189.0, "B2_geo_json": 184.4,
+        "agg_mean": 157.00,
+        "exact_sha_match_all_8_tasks": true,
+        "peak_tasks_b1": {"code_refactor_py": 232.3, "edit_file_json_py": 220.8, "write_file_json_py": 201.6}
+      },
+      "delta_geo_all_pct": 6.01,
+      "delta_geo_json_pct": 10.15
+    },
+    "abba_cold_prefill_tok_s": {
+      "8K": {"A_mean": 4507.96, "A1": 4545.33, "A2": 4470.59, "B_steady_mean": 4527.63, "B1_rep2": 4540.23, "B2_mean": 4515.03, "B1_raw_mean_with_cold_jit": 3848.36, "delta_steady_pct": 0.44},
+      "16K": {"A_mean": 4546.61, "A1": 4598.81, "A2": 4494.41, "B_mean": 4639.76, "B1": 4642.85, "B2": 4636.66, "peak": 4646.79, "delta_pct": 2.05},
+      "32K": {"A_mean": 4535.90, "A1": 4597.71, "A2": 4474.09, "B_steady_mean": 4635.00, "B1": 4636.70, "B2_rep2": 4633.29, "B2_raw_mean": 4333.23, "delta_steady_pct": 2.18},
+      "131K": {"A_mean": 4147.14, "A1": 4240.75, "A2": 4053.53, "B_mean": 4209.72, "B1": 4192.68, "B2": 4226.75, "peak": 4251.44, "delta_pct": 1.51}
+    },
+    "hard20": {
+      "math": "10/10",
+      "code": "5/5",
+      "hard20": "19/20 (95.0%)",
+      "hard_math": "12/12",
+      "hard_code": "7/8",
+      "failed": ["C6_lru_ttl_cache"]
+    },
+    "needle_982k": {
+      "status": "PASS",
+      "prompt_tokens": 982038,
+      "cached_tokens": 0,
+      "depth": 0.5,
+      "secret": "gilded-prism-4557",
+      "answer": "gilded-prism-4557",
+      "prefill_seconds": 455.35,
+      "prefill_tok_s": 2156.65,
+      "vs_m5_2149_78_pct": 0.32,
+      "decode_tok_s": 19.75,
+      "vs_m5_18_62_pct": 6.07,
+      "peak_cuda_gib": 71.82
+    },
+    "kprof_decode_top": [
+      {"kernel": "fp8_expert_kernel_lb1 (gu)", "pct": 20.1, "us_per_call": 287.88},
+      {"kernel": "qmmf_kernel (4x16x32)", "pct": 15.2, "us_per_call": 104.21},
+      {"kernel": "qmmf_kernel (4x16x64)", "pct": 14.3, "us_per_call": 79.77},
+      {"kernel": "fp8_expert_kernel_lb1 (down)", "pct": 10.1, "us_per_call": 144.96},
+      {"kernel": "fn_hc_reduce_act_sk1_clean", "pct": 0.5, "us_per_call": 3.40},
+      {"kernel": "tf_route_topk_warp", "pct": 0.4, "us_per_call": 6.07}
+    ]
+  },
+  "killed_sm121_experiments": [
+    {
+      "id": "K1_sm121",
+      "name": "Forcing 4-pass C=64 Chunk-WY GDN prefill on sm_121 via TF_FLASHNEXT_GDN_FUSED=0",
+      "reason": "Regressed cold prefill by -3.6% to -5.6% on EXL3 (16K: 4302 -> 4150, 131K: 3975 -> 3752) and -5.7% to -7.5% on FP8 (16K: 4640 -> 4362, 32K: 4635 -> 4369) because 273 GB/s LPDDR5X UMA is bandwidth-bound on 4-pass intermediate DRAM traffic (gq, gk, gv, ggb, ys), whereas single-pass fn_gdn_fused keeps all intermediates in registers/SMEM. Existing sms < 96 guard (gdn_fused_min_rows=2) is confirmed optimal for sm_121."
+    },
+    {
+      "id": "K2_sm121",
+      "name": "TF_FLASHNEXT_GDN_SPLIT_V=2 and 4 on sm_121 EXL3 prefill",
+      "reason": "Regressed EXL3 16K cold prefill by -23.3% (sv=2: 3300 tok/s) and -24.1% (sv=4: 3267 tok/s) vs sv=1 (4302 tok/s) due to 2x/4x redundant reads of proj over 273 GB/s LPDDR5X. Kept sm_121 default SPLIT_V=1."
+    }
+  ],
+  "hygiene": {
+    "spark1": {
+      "root_disk_used_pct": 60,
+      "root_disk_avail_gb": 352,
+      "reclaimable_images_gb": 2.62,
+      "protected_containers_intact": [
+        "spark-voice",
+        "rove-maria",
+        "dspark-nfs",
+        "gh-runner-spark-1",
+        "gh-runner-spark-1b",
+        "gh-runner-mrab-spark-1",
+        "gh-runner-mrab-spark-1b"
+      ]
+    },
+    "spark2": {
+      "root_disk_used_pct": 38,
+      "root_disk_avail_gb": 540,
+      "reclaimable_images_gb": 1.51,
+      "protected_containers_intact": [
+        "inkling2-small-exl3-255bpw-g28-pin",
+        "rove-maria",
+        "spark-grafana",
+        "spark-prometheus",
+        "gh-runner-spark-2",
+        "gh-runner-spark-2b",
+        "gh-runner-mrab-spark-2",
+        "gh-runner-mrab-spark-2b"
+      ]
+    }
+  },
+  "attribution": [
+    "ashhart/TensorFold (Apache-2.0 / MIT)",
+    "Alexey Fateev / @superalesha (alesha-pro/Strata) - SAM multi-drafter inspiration",
+    "Blumer et al. (1985) - online Suffix Automaton",
+    "Songlin Yang / Flash Linear Attention - Chunk-WY GDN formulation",
+    "MiaAI-Lab / @MiaAI_lab - exl3_mxfp8.cu & exl3-fast-quant",
+    "turboderp-org/exllamav3 (MIT)",
+    "SSHdotCodes (V65K AUTO-ON) & tonyd2wild (TF_FLASHNEXT_TABLE_WARM)",
+    "RadixArk/Qwen4-35B-A3B-Dflash2 & z-lab/dflash (MIT)",
+    "SealKV (arXiv:2612.02036) & HybridQuant (arXiv:2611.38968)"
+  ]
+}

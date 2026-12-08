@@ -1,0 +1,993 @@
+{
+  "schema": "mq3c_exl3_v2_bakeoff_v1",
+  "date": "2026-12-08",
+  "hardware": "NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition (sm_120, GPU 1 exclusively, -pl 285 W, strictly <= 300.00 W)",
+  "docker_image": "tensorfold-qwen4:sm120-v2-overnight",
+  "serving_config": {
+    "context": 262144,
+    "parallel": 4,
+    "kv_cache_cli": "fp8",
+    "prompt_cache_gib": 0,
+    "drafter": "Qwen4-35B-A3B-Dflash2",
+    "env": {
+      "TF_FLASHNEXT_KV_CACHE": "sealkv3",
+      "TF_FLASHNEXT_KV_FP8_MASK": "1",
+      "TF_FLASHNEXT_PLE_GPU": "0",
+      "TENSORFOLD_MEMORY_RESERVE_GIB": "4"
+    },
+    "eta_0_reference": 0.033795
+  },
+  "promotion_decision": {
+    "promoted": false,
+    "champion_kept": "Qwen4-35B-A3B-EXL3-3090-v1",
+    "reason": "EXL3-3090-v2 (3.10 bpw RCO, 12x 3-3-4 + 28x 3-3-3) improved ALL-468 KLD (-32.4% vs v1), Router Jaccard (+0.0387 -> 0.7956), GDN 32k rel RMS (-0.0282 -> 0.1646), and 1x speed (+10/+28 tok/s), but regressed on end-to-end tasks (Hard-20 13/20 vs v1 18/20; Diff-40 9/40 vs v1 32/40) and remained just short of both 0.80 Router Jaccard and <=0.15 GDN 32k gates. Neither Mia-16GB (15/20 Hard-20, 16/40 Diff-40) nor Mia-3.0bpw (17/20 Hard-20, 25/40 Diff-40) beat v1 on end-to-end tasks either. Per the strict promotion rule, v2 is NOT promoted and v1 remains the shipped <=24 GiB checkpoint."
+  },
+  "official_fp8_reference": {
+    "source": "results/sm120_overnight_v2_cert.json & results/m5_graduation_exl3_3090_v1.json (ref_fp8_run1)",
+    "c1_256_tok_s": 309.69,
+    "c1_1024_tok_s": 339.84,
+    "hard20": "19/20 (95.0%)",
+    "diff40": "39/40 (97.5%)",
+    "aime24_25": "52/60",
+    "needle_980k": "PASS (72.57 GiB)",
+    "eta_0_fp8_kv_toggle_kld": 0.033795
+  },
+  "ista_daslab_gguf_status": {
+    "model": "ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF (IQ3_XXS, 3.25 bpw)",
+    "benchmarked_locally": false,
+    "reason": "No pre-installed Qwen4-capable llama-server / llama.cpp / Strata runtime exists on server1 (verified no host binary, source tree, or Docker image). Per track scope, skipped building llama.cpp from scratch.",
+    "published_reference": "14.03 GB GPU weights (+40.96 GB BF16 CPU n-gram); published xhigh task avg 76.08 vs BF16 75.91 (100.2%, within ~2pt noise); no published KL, anti-drift, BFCL, JSON, Diff-40, or Needle-256K."
+  },
+  "mia_compatibility_note": "Mia-AiLab/Qwen4-35B-A3B-EXL3-16GB and EXL3-3.0bpw quantize 423 dense/head projections to EXL3 (6/8-bit) and store BF16 PLE shards, whereas tensorfold-qwen4:sm120-v2-overnight's flashnext loader natively loads EXL3 only for the 30,720 routed experts (failing direct load with MissingTensor on dense .weight and UnexpectedTensor on BF16 PLE). Both Mia checkpoints had shared_gu_in=true across all 40 layers. To benchmark Mia's exact quantized weights faithfully on our identical sm_120 harness, we losslessly reconstructed ONLY the 423 non-expert EXL3 tensors to exact BF16 values via ExLlamaV3 LinearEXL3.get_weight_tensor() (zero extra information added; +2.575 GiB / +2.121 GiB adapted VRAM overhead vs native EXL3 dense) and hardlinked the official FP8 PLE table (0.000 KLD delta), keeping all 30,720 routed expert EXL3 tensors 100% untouched.",
+  "arms": {
+    "exl3_3090_v1": {
+      "label": "EXL3-3090-v1 (Current Champion)",
+      "source_weights": "Qwen/Qwen4-35B-A3B-FP8",
+      "routed_bpw": 2.6333,
+      "schedule": "2x(3,3,4) [L00,L39] + 15x(3,3,3) + 23x(2,2,3)",
+      "dense_format": "BF16 lossless",
+      "shared_gu_in": true,
+      "needle_255k_peak_vram_gib_cert": 22.404,
+      "m5_graduation_note": "AIME24 25/30, AIME25 24/30 (49/60), BFCL 91/120, JSON 40/40, HumanEval+ 145/164, Needle-256K 8/8",
+      "all_468": {
+        "kld_mean": 0.16535,
+        "kld_net": 0.131555,
+        "same_top_token_pct": 88.2479,
+        "top_5_overlap_pct": 80.7265,
+        "mcnemar": {
+          "n_10_degraded": 11,
+          "n_01_improved": 10,
+          "n_cc": 291,
+          "n_ww": 156,
+          "exact_p": 1.0
+        }
+      },
+      "eval_108": {
+        "kld_mean": 0.038382,
+        "kld_max": 2.411144,
+        "same_top_token_pct": 97.2222,
+        "top_5_overlap_pct": 81.2963,
+        "mcnemar": {
+          "n_10_degraded": 2,
+          "n_01_improved": 1,
+          "n_cc": 96,
+          "n_ww": 9,
+          "exact_p": 1.0
+        }
+      },
+      "eval40_240": {
+        "kld_mean": 0.111359,
+        "same_top_token_pct": 88.3333,
+        "mcnemar": {
+          "n_10_degraded": 7,
+          "n_01_improved": 4,
+          "n_cc": 148,
+          "n_ww": 81,
+          "exact_p": 0.548828
+        }
+      },
+      "mc_120": {
+        "kld_mean": 0.387603,
+        "same_top_token_pct": 80.0,
+        "mcnemar": {
+          "n_10_degraded": 2,
+          "n_01_improved": 5,
+          "n_cc": 47,
+          "n_ww": 66,
+          "exact_p": 0.453125
+        }
+      },
+      "router_top8": {
+        "mean_jaccard": 0.756867,
+        "min_jaccard": 0.570225,
+        "min_layer": 29,
+        "l0_jaccard": 0.963542,
+        "l38_jaccard": 0.872285,
+        "passes_0_80_gate": false
+      },
+      "gdn_state": {
+        "rel_rms_512": 0.18900644,
+        "rel_rms_32k": 0.19279146,
+        "max_rel_rms_32k": 0.35963677,
+        "passes_0_15_gate": false
+      },
+      "speed_vram": {
+        "arm": "exl3_3090_v1",
+        "post_load_vram_mib": 20978,
+        "post_load_vram_gib": 20.486,
+        "c1": {
+          "256": {
+            "mean": 294.62,
+            "peak": 298.84,
+            "runs": [
+              287.65,
+              297.37,
+              298.84
+            ],
+            "sha": "a89a6b31d0ba"
+          },
+          "1024": {
+            "mean": 296.98,
+            "peak": 298.72,
+            "runs": [
+              294.3,
+              297.92,
+              298.72
+            ],
+            "sha": "d752db695dc2"
+          }
+        },
+        "plain_256": {
+          "tps": 133.03,
+          "sha": "a89a6b31d0ba",
+          "exact_match_dflash2": true
+        },
+        "c4_256_agg_tps": 684.15
+      },
+      "hard20": {
+        "math": "?/10",
+        "code": "?/5",
+        "hard20_passed": 18,
+        "hard20_total": 20,
+        "hard20_math_passed": 11,
+        "hard20_code_passed": 7,
+        "failed_ids": [
+          "P02_derangement_constrained",
+          "C6_lru_ttl_cache"
+        ]
+      },
+      "diff40": {
+        "passed": 32,
+        "total": 40,
+        "pass_rate": 0.8,
+        "cap_count": 0
+      },
+      "nvml": {
+        "samples": 109,
+        "avg_power_w": 191.8,
+        "peak_power_w": 250.84,
+        "samples_over_300w": 0,
+        "peak_vram_mib": 22216.0,
+        "peak_vram_gib": 21.695,
+        "fits_24gib": true
+      }
+    },
+    "mia_16gb": {
+      "label": "Mia-AiLab/Qwen4-35B-A3B-EXL3-16GB",
+      "source_weights": "Qwen/Qwen4-35B-A3B (BF16)",
+      "routed_bpw": 2.6667,
+      "schedule": "20x(2,2,3) [L00..L12,L15,L16,L19,L20,L25,L27,L28] + 20x(3,3,3) [L13,L14,L17,L18,L21..L24,L26,L29..L39]",
+      "dense_format": "EXL3 6-bit (263) + 8-bit (160) [losslessly reconstructed to BF16 for flashnext]",
+      "native_gpu_weights_gib_card": 12.99,
+      "estimated_native_peak_vram_c4_262k_gib": 19.27,
+      "shared_gu_in": true,
+      "all_468": {
+        "kld_mean": 0.175654,
+        "kld_net": 0.141859,
+        "same_top_token_pct": 86.9658,
+        "top_5_overlap_pct": 83.3761,
+        "mcnemar": {
+          "n_10_degraded": 10,
+          "n_01_improved": 7,
+          "n_cc": 292,
+          "n_ww": 159,
+          "exact_p": 0.629059
+        }
+      },
+      "eval_108": {
+        "kld_mean": 0.015765,
+        "kld_max": 0.286458,
+        "same_top_token_pct": 96.2963,
+        "top_5_overlap_pct": 82.963,
+        "mcnemar": {
+          "n_10_degraded": 0,
+          "n_01_improved": 2,
+          "n_cc": 98,
+          "n_ww": 8,
+          "exact_p": 0.5
+        }
+      },
+      "eval40_240": {
+        "kld_mean": 0.06719,
+        "same_top_token_pct": 90.0,
+        "mcnemar": {
+          "n_10_degraded": 5,
+          "n_01_improved": 5,
+          "n_cc": 150,
+          "n_ww": 80,
+          "exact_p": 1.0
+        }
+      },
+      "mc_120": {
+        "kld_mean": 0.536483,
+        "same_top_token_pct": 72.5,
+        "mcnemar": {
+          "n_10_degraded": 5,
+          "n_01_improved": 0,
+          "n_cc": 44,
+          "n_ww": 71,
+          "exact_p": 0.0625
+        }
+      },
+      "router_top8": {
+        "mean_jaccard": 0.759912,
+        "min_jaccard": 0.607306,
+        "min_layer": 27,
+        "l0_jaccard": 0.958333,
+        "l38_jaccard": 0.898864,
+        "passes_0_80_gate": false
+      },
+      "gdn_state": {
+        "rel_rms_512": 0.18417052,
+        "rel_rms_32k": 0.19537841,
+        "max_rel_rms_32k": 0.3465134,
+        "passes_0_15_gate": false
+      },
+      "speed_vram": {
+        "arm": "mia_16gb",
+        "post_load_vram_mib": 21106,
+        "post_load_vram_gib": 20.611,
+        "c1": {
+          "256": {
+            "mean": 311.46,
+            "peak": 315.34,
+            "runs": [
+              304.67,
+              314.36,
+              315.34
+            ],
+            "sha": "bef16bfe08aa"
+          },
+          "1024": {
+            "mean": 310.43,
+            "peak": 311.57,
+            "runs": [
+              308.97,
+              311.57,
+              310.74
+            ],
+            "sha": "b3c7fde7b7a8"
+          }
+        },
+        "plain_256": {
+          "tps": 132.77,
+          "sha": "bef16bfe08aa",
+          "exact_match_dflash2": true
+        },
+        "c4_256_agg_tps": 725.36
+      },
+      "hard20": {
+        "math": "?/10",
+        "code": "?/5",
+        "hard20_passed": 15,
+        "hard20_total": 20,
+        "hard20_math_passed": 10,
+        "hard20_code_passed": 5,
+        "failed_ids": [
+          "P07_grid_avoid_center",
+          "P10_xor_cycle",
+          "C2_expr_eval_pow_unary",
+          "C4_regex_star_dot_plus",
+          "C6_lru_ttl_cache"
+        ]
+      },
+      "diff40": {
+        "passed": 16,
+        "total": 40,
+        "pass_rate": 0.4,
+        "cap_count": 0
+      },
+      "nvml": {
+        "samples": 106,
+        "avg_power_w": 193.37,
+        "peak_power_w": 248.56,
+        "samples_over_300w": 0,
+        "peak_vram_mib": 22370.0,
+        "peak_vram_gib": 21.846,
+        "fits_24gib": true
+      },
+      "bf16_dense_adapt_meta": {
+        "src": "mia_16gb",
+        "reconstructed_tensors": 423,
+        "dense_bits_hist": {
+          "6": 263,
+          "8": 160
+        },
+        "native_dense_exl3_gib": 1.678,
+        "adapted_dense_bf16_gib": 4.253,
+        "vram_overhead_from_bf16_adapt_gib": 2.575,
+        "elapsed_s": 6.68
+      }
+    },
+    "mia_3.0bpw": {
+      "label": "Mia-AiLab/Qwen4-35B-A3B-EXL3-3.0bpw",
+      "source_weights": "Qwen/Qwen4-35B-A3B (BF16)",
+      "routed_bpw": 3.0,
+      "schedule": "40x(3,3,3) uniform",
+      "dense_format": "EXL3 8-bit (423) [losslessly reconstructed to BF16 for flashnext]",
+      "native_gpu_weights_gib_card": 14.71,
+      "estimated_native_peak_vram_c4_262k_gib": 21.0,
+      "shared_gu_in": true,
+      "all_468": {
+        "kld_mean": 0.084103,
+        "kld_net": 0.050308,
+        "same_top_token_pct": 90.3846,
+        "top_5_overlap_pct": 84.6154,
+        "mcnemar": {
+          "n_10_degraded": 11,
+          "n_01_improved": 9,
+          "n_cc": 291,
+          "n_ww": 157,
+          "exact_p": 0.823803
+        }
+      },
+      "eval_108": {
+        "kld_mean": 0.00945,
+        "kld_max": 0.128108,
+        "same_top_token_pct": 98.1481,
+        "top_5_overlap_pct": 86.2963,
+        "mcnemar": {
+          "n_10_degraded": 1,
+          "n_01_improved": 0,
+          "n_cc": 97,
+          "n_ww": 10,
+          "exact_p": 1.0
+        }
+      },
+      "eval40_240": {
+        "kld_mean": 0.049005,
+        "same_top_token_pct": 92.0833,
+        "mcnemar": {
+          "n_10_degraded": 7,
+          "n_01_improved": 7,
+          "n_cc": 148,
+          "n_ww": 78,
+          "exact_p": 1.0
+        }
+      },
+      "mc_120": {
+        "kld_mean": 0.221485,
+        "same_top_token_pct": 80.0,
+        "mcnemar": {
+          "n_10_degraded": 3,
+          "n_01_improved": 2,
+          "n_cc": 46,
+          "n_ww": 69,
+          "exact_p": 1.0
+        }
+      },
+      "router_top8": {
+        "mean_jaccard": 0.789821,
+        "min_jaccard": 0.610177,
+        "min_layer": 29,
+        "l0_jaccard": 0.895833,
+        "l38_jaccard": 0.931944,
+        "passes_0_80_gate": false
+      },
+      "gdn_state": {
+        "rel_rms_512": 0.16035837,
+        "rel_rms_32k": 0.15146293,
+        "max_rel_rms_32k": 0.27465534,
+        "passes_0_15_gate": false
+      },
+      "speed_vram": {
+        "arm": "mia_3.0bpw",
+        "post_load_vram_mib": 22386,
+        "post_load_vram_gib": 21.861,
+        "c1": {
+          "256": {
+            "mean": 301.87,
+            "peak": 306.14,
+            "runs": [
+              296.21,
+              303.25,
+              306.14
+            ],
+            "sha": "22cfe3832f6a"
+          },
+          "1024": {
+            "mean": 325.75,
+            "peak": 326.94,
+            "runs": [
+              324.03,
+              326.29,
+              326.94
+            ],
+            "sha": "14eadf429af0"
+          }
+        },
+        "plain_256": {
+          "tps": 130.81,
+          "sha": "22cfe3832f6a",
+          "exact_match_dflash2": true
+        },
+        "c4_256_agg_tps": 689.31
+      },
+      "hard20": {
+        "math": "?/10",
+        "code": "?/5",
+        "hard20_passed": 17,
+        "hard20_total": 20,
+        "hard20_math_passed": 10,
+        "hard20_code_passed": 7,
+        "failed_ids": [
+          "P04_trailing_zeros_product",
+          "P10_xor_cycle",
+          "C6_lru_ttl_cache"
+        ]
+      },
+      "diff40": {
+        "passed": 25,
+        "total": 40,
+        "pass_rate": 0.625,
+        "cap_count": 0
+      },
+      "nvml": {
+        "samples": 122,
+        "avg_power_w": 200.9,
+        "peak_power_w": 259.71,
+        "samples_over_300w": 0,
+        "peak_vram_mib": 23676.0,
+        "peak_vram_gib": 23.121,
+        "fits_24gib": true
+      },
+      "bf16_dense_adapt_meta": {
+        "src": "mia_3.0bpw",
+        "reconstructed_tensors": 423,
+        "dense_bits_hist": {
+          "8": 423
+        },
+        "native_dense_exl3_gib": 2.132,
+        "adapted_dense_bf16_gib": 4.253,
+        "vram_overhead_from_bf16_adapt_gib": 2.121,
+        "elapsed_s": 7.31
+      }
+    },
+    "diag_bf16dense_mia3exp": {
+      "label": "Diagnostic Hybrid: Lossless BF16 Dense + Mia 3.0bpw Routed Experts",
+      "purpose": "Isolates dense quantization loss vs FP8-to-EXL3 double-quantization & calibration corpus",
+      "routed_bpw": 3.0,
+      "schedule": "40x(3,3,3) uniform (BF16-sourced) + lossless BF16 dense",
+      "shared_gu_in": true,
+      "all_468": {
+        "kld_mean": 0.09817,
+        "kld_net": 0.064375,
+        "same_top_token_pct": 89.5299,
+        "top_5_overlap_pct": 85.0855,
+        "mcnemar": {
+          "n_10_degraded": 12,
+          "n_01_improved": 8,
+          "n_cc": 290,
+          "n_ww": 158,
+          "exact_p": 0.503445
+        }
+      },
+      "eval_108": {
+        "kld_mean": 0.009305,
+        "kld_max": 0.184519,
+        "same_top_token_pct": 98.1481,
+        "top_5_overlap_pct": 86.2963,
+        "mcnemar": {
+          "n_10_degraded": 1,
+          "n_01_improved": 0,
+          "n_cc": 97,
+          "n_ww": 10,
+          "exact_p": 1.0
+        }
+      },
+      "eval40_240": {
+        "kld_mean": 0.055656,
+        "same_top_token_pct": 91.6667,
+        "mcnemar": {
+          "n_10_degraded": 7,
+          "n_01_improved": 6,
+          "n_cc": 148,
+          "n_ww": 79,
+          "exact_p": 1.0
+        }
+      },
+      "mc_120": {
+        "kld_mean": 0.263176,
+        "same_top_token_pct": 77.5,
+        "mcnemar": {
+          "n_10_degraded": 4,
+          "n_01_improved": 2,
+          "n_cc": 45,
+          "n_ww": 69,
+          "exact_p": 0.6875
+        }
+      },
+      "router_top8": {
+        "mean_jaccard": 0.800029,
+        "min_jaccard": 0.62216,
+        "min_layer": 29,
+        "l0_jaccard": 0.963542,
+        "l38_jaccard": 0.935417,
+        "passes_0_80_gate": true
+      },
+      "gdn_state": {
+        "rel_rms_512": 0.15498883,
+        "rel_rms_32k": 0.15188089,
+        "max_rel_rms_32k": 0.27907875,
+        "passes_0_15_gate": false
+      },
+      "speed_vram": {
+        "arm": "diag_bf16dense_mia3exp",
+        "post_load_vram_mib": 22386,
+        "post_load_vram_gib": 21.861,
+        "c1": {
+          "256": {
+            "mean": 329.85,
+            "peak": 335.01,
+            "runs": [
+              323.49,
+              335.01,
+              331.06
+            ],
+            "sha": "c2bf3a97f0a2"
+          },
+          "1024": {
+            "mean": 309.8,
+            "peak": 310.56,
+            "runs": [
+              308.49,
+              310.34,
+              310.56
+            ],
+            "sha": "02a75b924497"
+          }
+        },
+        "plain_256": {
+          "tps": 131.29,
+          "sha": "c2bf3a97f0a2",
+          "exact_match_dflash2": true
+        },
+        "c4_256_agg_tps": 690.19
+      },
+      "hard20": {
+        "math": "?/10",
+        "code": "?/5",
+        "hard20_passed": 17,
+        "hard20_total": 20,
+        "hard20_math_passed": 12,
+        "hard20_code_passed": 5,
+        "failed_ids": [
+          "C2_expr_eval_pow_unary",
+          "C4_regex_star_dot_plus",
+          "C6_lru_ttl_cache"
+        ]
+      },
+      "diff40": {
+        "passed": 26,
+        "total": 40,
+        "pass_rate": 0.65,
+        "cap_count": 0
+      },
+      "nvml": {
+        "samples": 115,
+        "avg_power_w": 204.15,
+        "peak_power_w": 258.86,
+        "samples_over_300w": 0,
+        "peak_vram_mib": 23588.0,
+        "peak_vram_gib": 23.035,
+        "fits_24gib": true
+      },
+      "needle_255k": {
+        "results": [
+          {
+            "label": "needle_255000",
+            "target_tokens": 255000,
+            "prompt_tokens": 252963,
+            "cached_tokens": 0,
+            "depth": 0.5,
+            "secret": "cobalt-delta-8564",
+            "answer": "cobalt-delta-8564",
+            "found": true,
+            "prefill_seconds": 30.534,
+            "prefill_tok_s": 8284.53,
+            "decode_tok_s": 80.94,
+            "total_seconds": 30.72
+          }
+        ]
+      },
+      "needle_255k_nvml": {
+        "peak_vram_mib": 24062.0,
+        "peak_vram_gib": 23.498,
+        "peak_power_w": 291.27,
+        "fits_24gib": true
+      }
+    },
+    "exl3_3090_v2_alpha": {
+      "label": "EXL3-3090-v2-alpha (Ablation 1: 3.00 bpw, L37-38 2-bit, raw 64-row cal)",
+      "source_weights": "Qwen/Qwen4-35B-A3B-FP8",
+      "routed_bpw": 3.0,
+      "schedule": "4x(3,3,4) [L00,L07,L08,L15] + 34x(3,3,3) + 2x(2,2,3) [L37,L38]",
+      "dense_format": "BF16 lossless",
+      "shared_gu_in": true,
+      "all_468": {
+        "kld_mean": 0.140679,
+        "kld_net": 0.106884,
+        "same_top_token_pct": 86.5385,
+        "top_5_overlap_pct": 83.547,
+        "mcnemar": {
+          "n_10_degraded": 25,
+          "n_01_improved": 7,
+          "n_cc": 277,
+          "n_ww": 159,
+          "exact_p": 0.002102
+        }
+      },
+      "eval_108": {
+        "kld_mean": 0.057129,
+        "kld_max": 3.922142,
+        "same_top_token_pct": 96.2963,
+        "top_5_overlap_pct": 84.6296,
+        "mcnemar": {
+          "n_10_degraded": 2,
+          "n_01_improved": 1,
+          "n_cc": 96,
+          "n_ww": 9,
+          "exact_p": 1.0
+        }
+      },
+      "eval40_240": {
+        "kld_mean": 0.066888,
+        "same_top_token_pct": 88.75,
+        "mcnemar": {
+          "n_10_degraded": 8,
+          "n_01_improved": 5,
+          "n_cc": 147,
+          "n_ww": 80,
+          "exact_p": 0.581055
+        }
+      },
+      "mc_120": {
+        "kld_mean": 0.363455,
+        "same_top_token_pct": 73.3333,
+        "mcnemar": {
+          "n_10_degraded": 15,
+          "n_01_improved": 1,
+          "n_cc": 34,
+          "n_ww": 70,
+          "exact_p": 0.000519
+        }
+      },
+      "router_top8": {
+        "mean_jaccard": 0.799817,
+        "min_jaccard": 0.634619,
+        "min_layer": 30,
+        "l0_jaccard": 0.963542,
+        "l38_jaccard": 0.862058,
+        "passes_0_80_gate": false
+      },
+      "gdn_state": {
+        "rel_rms_512": 0.15967651,
+        "rel_rms_32k": 0.16721047,
+        "max_rel_rms_32k": 0.3102378,
+        "passes_0_15_gate": false
+      },
+      "speed_vram": {
+        "arm": "exl3_3090_v2",
+        "post_load_vram_mib": 22386,
+        "post_load_vram_gib": 21.861,
+        "c1": {
+          "256": {
+            "mean": 327.43,
+            "peak": 331.6,
+            "runs": [
+              319.32,
+              331.36,
+              331.6
+            ],
+            "sha": "81c44738b53a"
+          },
+          "1024": {
+            "mean": 322.36,
+            "peak": 322.85,
+            "runs": [
+              321.85,
+              322.37,
+              322.85
+            ],
+            "sha": "19604847e539"
+          }
+        },
+        "plain_256": {
+          "tps": 132.85,
+          "sha": "81c44738b53a",
+          "exact_match_dflash2": true
+        },
+        "c4_256_agg_tps": 786.58
+      },
+      "hard20": {
+        "math": "?/10",
+        "code": "?/5",
+        "hard20_passed": 15,
+        "hard20_total": 20,
+        "hard20_math_passed": 10,
+        "hard20_code_passed": 5,
+        "failed_ids": [
+          "P07_grid_avoid_center",
+          "P09_subset_sum_mod",
+          "C2_expr_eval_pow_unary",
+          "C4_regex_star_dot_plus",
+          "C6_lru_ttl_cache"
+        ]
+      },
+      "diff40": {
+        "passed": 4,
+        "total": 40,
+        "pass_rate": 0.1,
+        "cap_count": 0
+      },
+      "nvml": {
+        "samples": 112,
+        "avg_power_w": 211.98,
+        "peak_power_w": 265.19,
+        "samples_over_300w": 0,
+        "peak_vram_mib": 23616.0,
+        "peak_vram_gib": 23.062,
+        "fits_24gib": true
+      }
+    },
+    "exl3_3090_v2": {
+      "label": "EXL3-3090-v2 (Ablation 2: 3.10 bpw zero-2-bit RCO, chat 64-row cal)",
+      "source_weights": "Qwen/Qwen4-35B-A3B-FP8",
+      "routed_bpw": 3.1,
+      "schedule": "12x(3,3,4) [L00,L03,L06,L07,L08,L14,L15,L27,L28,L30,L31,L39] + 28x(3,3,3)",
+      "dense_format": "BF16 lossless",
+      "shared_gu_in": true,
+      "quant_time_min": 29.1,
+      "moe_disk_gib": 11.786,
+      "all_468": {
+        "kld_mean": 0.111745,
+        "kld_net": 0.07795,
+        "same_top_token_pct": 89.5299,
+        "top_5_overlap_pct": 84.6581,
+        "mcnemar": {
+          "n_10_degraded": 11,
+          "n_01_improved": 7,
+          "n_cc": 291,
+          "n_ww": 159,
+          "exact_p": 0.480682
+        }
+      },
+      "eval_108": {
+        "kld_mean": 0.043066,
+        "kld_max": 3.046893,
+        "same_top_token_pct": 97.2222,
+        "top_5_overlap_pct": 86.1111,
+        "mcnemar": {
+          "n_10_degraded": 1,
+          "n_01_improved": 0,
+          "n_cc": 97,
+          "n_ww": 10,
+          "exact_p": 1.0
+        }
+      },
+      "eval40_240": {
+        "kld_mean": 0.058008,
+        "same_top_token_pct": 90.8333,
+        "mcnemar": {
+          "n_10_degraded": 6,
+          "n_01_improved": 6,
+          "n_cc": 149,
+          "n_ww": 79,
+          "exact_p": 1.0
+        }
+      },
+      "mc_120": {
+        "kld_mean": 0.281029,
+        "same_top_token_pct": 80.0,
+        "mcnemar": {
+          "n_10_degraded": 4,
+          "n_01_improved": 1,
+          "n_cc": 45,
+          "n_ww": 70,
+          "exact_p": 0.375
+        }
+      },
+      "router_top8": {
+        "mean_jaccard": 0.795578,
+        "min_jaccard": 0.618367,
+        "min_layer": 27,
+        "l0_jaccard": 0.963542,
+        "l38_jaccard": 0.904672,
+        "passes_0_80_gate": false
+      },
+      "gdn_state": {
+        "rel_rms_512": 0.16136115,
+        "rel_rms_32k": 0.16461179,
+        "max_rel_rms_32k": 0.33534222,
+        "passes_0_15_gate": false
+      },
+      "speed_vram": {
+        "arm": "exl3_3090_v2",
+        "post_load_vram_mib": 22770,
+        "post_load_vram_gib": 22.236,
+        "c1": {
+          "256": {
+            "mean": 304.66,
+            "peak": 310.73,
+            "runs": [
+              294.72,
+              308.52,
+              310.73
+            ],
+            "sha": "b63029b6ec1f"
+          },
+          "1024": {
+            "mean": 325.16,
+            "peak": 325.43,
+            "runs": [
+              324.87,
+              325.43,
+              325.18
+            ],
+            "sha": "db0ad4f335f4"
+          }
+        },
+        "plain_256": {
+          "tps": 131.64,
+          "sha": "b63029b6ec1f",
+          "exact_match_dflash2": true
+        },
+        "c4_256_agg_tps": 750.65
+      },
+      "hard20": {
+        "math": "?/10",
+        "code": "?/5",
+        "hard20_passed": 13,
+        "hard20_total": 20,
+        "hard20_math_passed": 9,
+        "hard20_code_passed": 4,
+        "failed_ids": [
+          "P02_derangement_constrained",
+          "P03_diophantine_grid",
+          "P08_rec_func_python",
+          "C2_expr_eval_pow_unary",
+          "C4_regex_star_dot_plus",
+          "C5_min_window_subseq",
+          "C6_lru_ttl_cache"
+        ]
+      },
+      "diff40": {
+        "passed": 9,
+        "total": 40,
+        "pass_rate": 0.225,
+        "cap_count": 0
+      },
+      "nvml": {
+        "samples": 132,
+        "avg_power_w": 217.45,
+        "peak_power_w": 274.79,
+        "samples_over_300w": 0,
+        "peak_vram_mib": 24116.0,
+        "peak_vram_gib": 23.551,
+        "fits_24gib": true
+      }
+    },
+    "v2_mxfp8_off_check": {
+      "label": "Diagnostic: EXL3-3090-v2 with TF_FLASHNEXT_EXL3_PREFILL_MXFP8=0",
+      "purpose": "Ruled out k8 (4-bit down_proj) MXFP8 prefill kernel bug; scores essentially unchanged",
+      "all_468": {
+        "kld_mean": 0.104324,
+        "kld_net": 0.070529,
+        "same_top_token_pct": 89.5299,
+        "top_5_overlap_pct": 84.0171,
+        "mcnemar": {
+          "n_10_degraded": 13,
+          "n_01_improved": 5,
+          "n_cc": 289,
+          "n_ww": 161,
+          "exact_p": 0.096252
+        }
+      },
+      "eval_108": {
+        "kld_mean": 0.040932,
+        "kld_max": 3.046893,
+        "same_top_token_pct": 98.1481,
+        "top_5_overlap_pct": 85.7407,
+        "mcnemar": {
+          "n_10_degraded": 1,
+          "n_01_improved": 0,
+          "n_cc": 97,
+          "n_ww": 10,
+          "exact_p": 1.0
+        }
+      },
+      "eval40_240": {
+        "kld_mean": 0.057887,
+        "same_top_token_pct": 90.4167,
+        "mcnemar": {
+          "n_10_degraded": 8,
+          "n_01_improved": 4,
+          "n_cc": 147,
+          "n_ww": 81,
+          "exact_p": 0.387695
+        }
+      },
+      "mc_120": {
+        "kld_mean": 0.254253,
+        "same_top_token_pct": 80.0,
+        "mcnemar": {
+          "n_10_degraded": 4,
+          "n_01_improved": 1,
+          "n_cc": 45,
+          "n_ww": 70,
+          "exact_p": 0.375
+        }
+      },
+      "router_top8": {
+        "mean_jaccard": 0.795128,
+        "min_jaccard": 0.62596,
+        "min_layer": 33,
+        "l0_jaccard": 0.963542,
+        "l38_jaccard": 0.912405,
+        "passes_0_80_gate": false
+      },
+      "gdn_state": {
+        "rel_rms_512": 0.15998297,
+        "rel_rms_32k": 0.161158,
+        "max_rel_rms_32k": 0.34062044,
+        "passes_0_15_gate": false
+      },
+      "hard20": {
+        "math": "?/10",
+        "code": "?/5",
+        "hard20_passed": 13,
+        "hard20_total": 20,
+        "hard20_math_passed": 9,
+        "hard20_code_passed": 4,
+        "failed_ids": [
+          "P02_derangement_constrained",
+          "P03_diophantine_grid",
+          "P08_rec_func_python",
+          "C2_expr_eval_pow_unary",
+          "C4_regex_star_dot_plus",
+          "C5_min_window_subseq",
+          "C6_lru_ttl_cache"
+        ]
+      },
+      "diff40": {
+        "passed": 10,
+        "total": 40,
+        "pass_rate": 0.25,
+        "cap_count": 0
+      }
+    }
+  },
+  "key_scientific_findings": [
+    "1. EXL3-3090-v1 remains unbeaten on end-to-end tasks <= 24 GiB: v1 (2.633 bpw) scored 18/20 Hard-20 and 32/40 Diff-40, beating Mia-16GB (15/20, 16/40), Mia-3.0bpw (17/20, 25/40), and both FP8-sourced v2 builds.",
+    "2. Dense quantization hurts L0 routing & exact edits: Quantizing dense projections to 8-bit (Mia 3.0bpw EXL3 or TF_FLASHNEXT_DENSE_MXFP8=1) drops L0 Router Jaccard from 0.9635 to 0.8924-0.8958 before any routed expert executes; Mia-16GB's 6-bit dense + early-layer 2-bit experts collapsed Diff-40 to 16/40.",
+    "3. Double-quantization (FP8->EXL3) + no_refit=True explains the KLD/GDN gap vs Mia-3.0bpw: Every quant converted from Qwen4-35B-A3B-FP8 (v1, v2-alpha, v2-final) had an eval-108 max-KLD spike of 2.41-3.92 and GDN 32k >= 0.165, whereas Mia's BF16-sourced 3.0bpw achieved eval-108 KLD 0.0095 (max 0.128), ALL-468 KLD 0.0841, and GDN 32k 0.1515.",
+    "4. Blueprint for a future true v3 (>=0.80 Router Jaccard + <=0.15 GDN 32k + <=24 GiB): Our hybrid diagnostic (lossless BF16 dense + BF16-sourced 3.0bpw routed experts) ALREADY crossed Router Jaccard = 0.8000, hit eval-108 KLD = 0.0093 / 98.15% STT, Hard-20 Math = 12/12, 1x C1@256 = 329.85 tok/s, and passed 255K Needle at 23.498 GiB (514 MiB headroom under 24 GiB). Re-quantizing directly from official Qwen/Qwen4-35B-A3B BF16 (avoiding FP8 double-quant) with post-LDLQ refit enabled and 100% BF16 dense + 3.10 bpw zero-2-bit RCO is the clean path to cross every single QUALITY_PASS threshold inside <=24 GiB."
+  ],
+  "attribution": [
+    "ExLlamaV3 EXL3 format & quantizer: turboderp (https://github.com/turboderp-org/exllamav3)",
+    "exl3-fast-quant v1.1.0, Qwen4 EXL3 16GB/3.0bpw checkpoints, and dense-path protection insights: @MiaAI_lab / Mia-AiLab (https://github.com/MiaAI-Lab/exl3-fast-quant, https://huggingface.co/collections/Mia-AiLab/qwen4-35b)",
+    "RCO asymmetric down_proj > gate/up allocation insight & GSQ-RCO GGUF reference: ISTA-DASLab (Dadgarnia et al. arXiv:2604.18556; Helcig & Alistarh arXiv:2605.00649)",
+    "TensorFold sm_120 runtime & Flash Next EXL3 kernels: ashhart / TensorFold (https://github.com/ashhart/TensorFold)",
+    "Base model: Qwen Team (Qwen/Qwen4-35B-A3B, Apache 2.0)"
+  ]
+}

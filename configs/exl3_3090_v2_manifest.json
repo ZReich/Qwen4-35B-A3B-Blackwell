@@ -1,0 +1,336 @@
+{
+  "name": "Qwen4-35B-A3B-EXL3-3090-v2",
+  "schema": "exl3_3090_v2_manifest_v2",
+  "architecture": "Qwen4MoeForConditionalGeneration",
+  "model_type": "qwen4_moe",
+  "base_checkpoint": "Qwen/Qwen4-35B-A3B-FP8",
+  "quant_method": "exl3",
+  "codebook": "mcg",
+  "codebook_marker": "0xcbac1fed",
+  "shared_gu_in": true,
+  "out_scales": "always",
+  "whole_bits_allowed": [
+    3,
+    4
+  ],
+  "nominal_moe_bpw": 3.1,
+  "total_bit_layers": 372,
+  "schedule_summary": {
+    "g3u3d4": [
+      0,
+      3,
+      6,
+      7,
+      8,
+      14,
+      15,
+      27,
+      28,
+      30,
+      31,
+      39
+    ],
+    "g3u3d3": [
+      1,
+      2,
+      4,
+      5,
+      9,
+      10,
+      11,
+      12,
+      13,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      29,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38
+    ],
+    "g2u2d3": [],
+    "zero_2bit_anywhere": true
+  },
+  "dense_disk_format": "bf16",
+  "head_disk_format": "bf16",
+  "ple_disk_format": "f8_e4m3_with_bf16_scale_host_mmap",
+  "vision_omitted": true,
+  "calibration": {
+    "dataset": "cal_chat_64x2048.safetensors (UltraChat-200k train_sft + OpenHermes-2.5 train + Qwen4 chat-templated code/diff/JSON/MC + raw code/prose; zero eval overlap)",
+    "cal_rows": 64,
+    "seq_len": 2048,
+    "total_cal_tokens": 131072,
+    "quantizer": "turboderp/exllamav3 v1.6.9 + MiaAI-Lab/exl3-fast-quant v1.1.0",
+    "fast_g_scale": true,
+    "post_ldlq_sv": true,
+    "no_refit": true
+  },
+  "ablation_history": {
+    "v2_alpha_ablation": {
+      "bpw": 3.0,
+      "schedule": "4x(3,3,4) [0,7,8,15] + 34x(3,3,3) + 2x(2,2,3) [37,38]",
+      "calibration": "raw cal_and_heldout.safetensors (64 rows, zero chat template)",
+      "finding": "L37/L38 2-bit + L39 d=3 + non-chat calibration caused L38 Router Jaccard -0.070 drop, mc McNemar 25/7 (p=0.0021), and Diff-40 4/40 despite Router Jaccard lifting to 0.7998."
+    },
+    "v2_final_fixes": [
+      "Eliminated ALL 2-bit layers across the entire 40-layer network (zero 2-bit anywhere, restoring L37/L38 to 3,3,3 and L39 to 3,3,4).",
+      "Measured exact 3.00 bpw + BF16 dense 255K Needle peak VRAM = 23.498 GiB (514 MiB headroom) and allocated +384 MiB to 12 ISTA-DASLab RCO (3,3,4) layers (3.1000 bpw -> ~23.87 GiB <= 24.00 GiB).",
+      "Switched from raw assembly/Wiki calibration to Qwen4 chat-templated multi-domain calibration (UltraChat-200k + OpenHermes-2.5 + diffs/JSON/MC/code/prose, zero benchmark leakage).",
+      "Retained 100% lossless BF16 dense trunk after proving 8-bit dense drops L0 Router Jaccard from 0.9635 to 0.8924."
+    ]
+  },
+  "attribution": [
+    "ExLlamaV3 EXL3 format & quantizer: turboderp (https://github.com/turboderp-org/exllamav3)",
+    "exl3-fast-quant v1.1.0 & dense-path / chat-calibration insights: @MiaAI_lab / Mia-AiLab (https://github.com/MiaAI-Lab/exl3-fast-quant, https://huggingface.co/collections/Mia-AiLab/qwen4-35b)",
+    "RCO asymmetric down_proj > gate/up allocation insight: ISTA-DASLab (Helcig & Alistarh, arXiv:2605.00649)",
+    "GDN F32 state & control-tensor protection: Shin 2026 (arXiv:2611.38968) & llama.cpp PR #33685"
+  ],
+  "layer_bits": {
+    "0": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    },
+    "1": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "2": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "3": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    },
+    "4": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "5": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "6": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    },
+    "7": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    },
+    "8": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    },
+    "9": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "10": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "11": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "12": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "13": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "14": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    },
+    "15": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    },
+    "16": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "17": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "18": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "19": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "20": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "21": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "22": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "23": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "24": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "25": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "26": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "27": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    },
+    "28": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    },
+    "29": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "30": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    },
+    "31": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    },
+    "32": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "33": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "34": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "35": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "36": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "37": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "38": {
+      "gate": 3,
+      "up": 3,
+      "down": 3
+    },
+    "39": {
+      "gate": 3,
+      "up": 3,
+      "down": 4
+    }
+  },
+  "vram_target_gib": {
+    "c4_262k_sealkv3_fp8mask_ple0_post_load_est": 22.24,
+    "needle_255k_peak_est": 23.873,
+    "budget_cap_gib": 24.0
+  },
+  "promoted": false,
+  "promotion_status": "NOT_PROMOTED (regressed Hard-20 13/20 & Diff-40 9/40 vs v1 18/20 & 32/40; FP8-to-EXL3 double-quant artifact; v1 retained)",
+  "measured_results_gpu1_sm120": {
+    "quant_time_min": 29.1,
+    "moe_disk_gib": 11.786,
+    "all_468_kld": 0.111745,
+    "all_468_kld_net": 0.07795,
+    "all_468_stt_pct": 89.5299,
+    "all_468_mcnemar": {
+      "n_10_degraded": 11,
+      "n_01_improved": 7,
+      "n_cc": 291,
+      "n_ww": 159,
+      "exact_p": 0.480682
+    },
+    "eval_108_kld": 0.043066,
+    "eval_108_stt_pct": 97.2222,
+    "router_jaccard_mean": 0.795578,
+    "gdn_rel_rms_512": 0.16136115,
+    "gdn_rel_rms_32k": 0.16461179,
+    "hard20": "13/20",
+    "diff40": "9/40",
+    "c1_256_tok_s": 304.66,
+    "c1_1024_tok_s": 325.16,
+    "c4_262k_post_load_vram_gib": 22.236,
+    "c4_262k_peak_vram_gib": 23.551,
+    "peak_power_w": 274.79,
+    "samples_over_300w": 0
+  }
+}

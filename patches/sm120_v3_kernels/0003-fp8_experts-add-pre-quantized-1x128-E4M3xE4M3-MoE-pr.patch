@@ -1,0 +1,402 @@
+From d89a38211bd3bbe268abddb675985266993def04 Mon Sep 17 00:00:00 2001
+From: Zach Reichert <zach@miaai-lab.local>
+Date: Tue, 8 Dec 2026 21:18:43 +0000
+Subject: [PATCH 3/3] fp8_experts: add pre-quantized 1x128 E4M3xE4M3 MoE
+ prefill (sm_89+/sm_120+)
+
+Add tf_fp8_quant_x_1x128_e4m3 (22 regs, 0/0/0 B spills) and native
+mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 prompt kernels
+(tf_fp8_prompt_gu_e4m3 199 regs, tf_fp8_prompt_dn_e4m3 206 regs, 18432 B
+SMEM, 0/0/0 B spills across sm_80..sm_121). Reuses existing W packing with
+zero repacking and reuses dead s.proj scratch (+0 B extra VRAM).
+Activates on prompt n>=128 only (decode remains exact W8A16, 0 flips).
+Gated by TF_FLASHNEXT_FP8_GU_E4M3 and TF_FLASHNEXT_FP8_DN_E4M3 (default 1 on sm_120+).
+
+Inspired-by: W15-NEON-12 pre-quantized 1x128 E4M3 MoE prefill design
+Based-on: TensorFold fp8_experts.cu W8A16 grouped MoE prompt kernels
+Credit: MiaAI-Lab SM120 Frontier Kernel Speed Climb v3
+---
+ zig/kernels/cuda/fp8_experts.cu               | 196 ++++++++++++++++++
+ zig/src/cuda/experts.zig                      |  69 +++++-
+ .../families/flashnext/cuda_moe_native.zig    |  30 ++-
+ .../platform/environment_flashnext_rules.zig  |   4 +-
+ 4 files changed, 292 insertions(+), 7 deletions(-)
+
+diff --git a/zig/kernels/cuda/fp8_experts.cu b/zig/kernels/cuda/fp8_experts.cu
+index 5e8dbbe0b1..c3c6c38dba 100644
+--- a/zig/kernels/cuda/fp8_experts.cu
++++ b/zig/kernels/cuda/fp8_experts.cu
+@@ -292,4 +292,200 @@ template __global__ void fp8_expert_kernel<1, 3, 4>(const __nv_bfloat16* __restr
+ template __global__ void fp8_expert_prompt_kernel<2, 2, 2, 2>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
+ template __global__ void fp8_expert_prompt_kernel<1, 0, 4, 4>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
+ template __global__ void fp8_expert_prompt_kernel<1, 3, 4, 4>(const __nv_bfloat16* __restrict__, int, int, const uint4* __restrict__, const float* __restrict__, int, int, const int* __restrict__, const int* __restrict__, const int* __restrict__, void* __restrict__, int, float, int);
++
++// W15-NEON-12: Pre-quantized 1x128 E4M3 x E4M3 MoE Prefill (sm_89+ / sm_120+)
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
++__device__ __forceinline__ void mma_e4m3_k32(float (&d)[4], uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
++                                             uint32_t b0, uint32_t b1) {
++    asm volatile(
++        "mma.sync.aligned.m16n8k32.row.col.f32.e4m3.e4m3.f32 "
++        "{%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, {%0, %1, %2, %3};\n"
++        : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
++        : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
++}
++#endif
++
++template <int M, int EPI, int RT, int CW>
++__device__ __forceinline__ void fp8_expert_prompt_e4m3_body(
++    const uint8_t* __restrict__ Xq, const float* __restrict__ Xsc, int x_stride, int slots,
++    const uint4* __restrict__ W, const float* __restrict__ scale, int KG, int NB,
++    const int* __restrict__ items, const int* __restrict__ counts, const int* __restrict__ members,
++    void* __restrict__ out, int N, float limit, int skip) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
++    constexpr int RW = PromptCfg<M, RT, CW>::RW;
++    constexpr int E_STAGES = 3;
++    __shared__ __align__(16) uint8_t sx[E_STAGES][64][32];
++    __shared__ __align__(16) uint4 sw[E_STAGES][CW][M * BLOCK4];
++    const int warp = threadIdx.x >> 5, lane = threadIdx.x & 31, gq = lane >> 2, t = lane & 3;
++    const int cw = warp % CW, rw = warp / CW;
++    const int groups = NB / CW;
++    const int units = __ldg(counts) * groups;
++    const int SG = KG / PER_SCALE, NR = (NB * COLS) / 128;
++    const int xsc_stride = x_stride / 128;
++    for (int unit = blockIdx.x; unit < units; unit += gridDim.x) {
++        const int it = unit / groups, cg = unit - it * groups;
++        const int e = __ldg(items + 3 * it), first = __ldg(items + 3 * it + 1), cnt = __ldg(items + 3 * it + 2);
++        if (e == skip || cnt <= 0) continue;
++        const int cb = cg * CW + cw;
++        const float* sc = scale + ((size_t)e * M * NR + (cb * COLS) / 128) * SG;
++        int pr0[RT], pr1[RT];
++#pragma unroll
++        for (int r = 0; r < RT; ++r) {
++            const int r0 = (rw * RT + r) * 16;
++            pr0[r] = (r0 + gq < cnt) ? __ldg(members + first + r0 + gq) : -1;
++            pr1[r] = (r0 + gq + 8 < cnt) ? __ldg(members + first + r0 + gq + 8) : -1;
++        }
++        const int p_row = min(threadIdx.x >> 1, cnt - 1);
++        const int p_pr = __ldg(members + first + p_row);
++        const uint8_t* xrow = Xq + (size_t)(slots ? p_pr / slots : p_pr) * x_stride + (threadIdx.x & 1) * 16;
++        const uint4* base = W + ((size_t)e * NB + cg * CW) * (size_t)KG * (M * BLOCK4);
++        auto stage = [&](int g) {
++            const int s = g % E_STAGES;
++            cp16(&sx[s][threadIdx.x >> 1][(threadIdx.x & 1) * 16], xrow + g * 32);
++            for (int i = threadIdx.x; i < CW * M * BLOCK4; i += PWARPS * 32) {
++                const int c = i / (M * BLOCK4), j = i % (M * BLOCK4);
++                cp16(&sw[s][c][j], base + ((size_t)c * KG + g) * (M * BLOCK4) + j);
++            }
++        };
++        __syncthreads();
++#pragma unroll
++        for (int g = 0; g < E_STAGES - 1; ++g) {
++            if (g < KG) stage(g);
++            cp_commit();
++        }
++        float acc[M][RT][NTW][4];
++        float part[M][RT][NTW][4];
++#pragma unroll
++        for (int m = 0; m < M; ++m)
++#pragma unroll
++            for (int r = 0; r < RT; ++r)
++#pragma unroll
++                for (int j = 0; j < NTW; ++j)
++                    acc[m][r][j][0] = acc[m][r][j][1] = acc[m][r][j][2] = acc[m][r][j][3] = 0.f;
++        const bool live = rw * RT * 16 < cnt;
++        for (int g = 0; g < KG; ++g) {
++            cp_wait<E_STAGES - 2>();
++            __syncthreads();
++            if (g + E_STAGES - 1 < KG) stage(g + E_STAGES - 1);
++            cp_commit();
++            if (!live) continue;
++            if (g % PER_SCALE == 0) {
++#pragma unroll
++                for (int m = 0; m < M; ++m)
++#pragma unroll
++                    for (int r = 0; r < RT; ++r)
++#pragma unroll
++                        for (int j = 0; j < NTW; ++j)
++                            part[m][r][j][0] = part[m][r][j][1] = part[m][r][j][2] = part[m][r][j][3] = 0.f;
++            }
++            const int s = g % E_STAGES;
++            uint32_t a0[RT], a1[RT], a2[RT], a3[RT];
++#pragma unroll
++            for (int r = 0; r < RT; ++r) {
++                const int r0 = (rw * RT + r) * 16 + gq;
++                a0[r] = *reinterpret_cast<const uint32_t*>(&sx[s][r0][t * 4]);
++                a1[r] = *reinterpret_cast<const uint32_t*>(&sx[s][r0 + 8][t * 4]);
++                a2[r] = *reinterpret_cast<const uint32_t*>(&sx[s][r0][16 + t * 4]);
++                a3[r] = *reinterpret_cast<const uint32_t*>(&sx[s][r0 + 8][16 + t * 4]);
++            }
++#pragma unroll
++            for (int m = 0; m < M; ++m) {
++                const uint4 w0 = sw[s][cw][m * BLOCK4 + lane * LANE4 + 0];
++                const uint4 w1 = sw[s][cw][m * BLOCK4 + lane * LANE4 + 1];
++#pragma unroll
++                for (int j = 0; j < NTW; ++j) {
++                    const uint32_t b0 = comp(w0, j), b1 = comp(w1, j);
++#pragma unroll
++                    for (int r = 0; r < RT; ++r) mma_e4m3_k32(part[m][r][j], a0[r], a1[r], a2[r], a3[r], b0, b1);
++                }
++            }
++            if (g % PER_SCALE == PER_SCALE - 1) {
++                const int sg = g / PER_SCALE;
++                float xs0[RT], xs1[RT];
++#pragma unroll
++                for (int r = 0; r < RT; ++r) {
++                    const int x0 = pr0[r] >= 0 ? (slots ? pr0[r] / slots : pr0[r]) : 0;
++                    const int x1 = pr1[r] >= 0 ? (slots ? pr1[r] / slots : pr1[r]) : 0;
++                    xs0[r] = __ldg(Xsc + (size_t)x0 * xsc_stride + sg);
++                    xs1[r] = __ldg(Xsc + (size_t)x1 * xsc_stride + sg);
++                }
++#pragma unroll
++                for (int m = 0; m < M; ++m) {
++                    const float ws = __ldg(sc + m * NR * SG + sg);
++#pragma unroll
++                    for (int r = 0; r < RT; ++r) {
++                        const float s0 = ws * xs0[r], s1 = ws * xs1[r];
++#pragma unroll
++                        for (int j = 0; j < NTW; ++j) {
++                            acc[m][r][j][0] = fmaf(part[m][r][j][0], s0, acc[m][r][j][0]);
++                            acc[m][r][j][1] = fmaf(part[m][r][j][1], s0, acc[m][r][j][1]);
++                            acc[m][r][j][2] = fmaf(part[m][r][j][2], s1, acc[m][r][j][2]);
++                            acc[m][r][j][3] = fmaf(part[m][r][j][3], s1, acc[m][r][j][3]);
++                        }
++                    }
++                }
++            }
++        }
++        cp_wait<0>();
++        if (live) {
++#pragma unroll
++            for (int r = 0; r < RT; ++r)
++                epilogue<EPI, M, RT>(acc, r, out, N, cb * COLS + 2 * t, pr0[r] >= 0 ? pr0[r] : 0, pr1[r] >= 0 ? pr1[r] : 0, pr0[r] >= 0, pr1[r] >= 0, limit);
++        }
++    }
++#else
++    (void)Xq; (void)Xsc; (void)x_stride; (void)slots; (void)W; (void)scale; (void)KG; (void)NB;
++    (void)items; (void)counts; (void)members; (void)out; (void)N; (void)limit; (void)skip;
++    __trap();
++#endif
++}
++
++}  // namespace tf_fp8_experts
++
++extern "C" __global__ void __launch_bounds__(128)
++    tf_fp8_quant_x_1x128_e4m3(const __nv_bfloat16* __restrict__ X, uint8_t* __restrict__ Xq,
++                              float* __restrict__ Xsc, int rows, int K) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
++    const int warp_id = (blockIdx.x * blockDim.x + threadIdx.x) >> 5;
++    const int lane = threadIdx.x & 31;
++    const int blocks_per_row = K >> 7;
++    const int total_blocks = rows * blocks_per_row;
++    if (warp_id >= total_blocks) return;
++    const int row = warp_id / blocks_per_row;
++    const int blk = warp_id - row * blocks_per_row;
++    const uint2 raw = *reinterpret_cast<const uint2*>(X + (size_t)row * K + blk * 128 + lane * 4);
++    const __nv_bfloat162 b0 = *reinterpret_cast<const __nv_bfloat162*>(&raw.x);
++    const __nv_bfloat162 b1 = *reinterpret_cast<const __nv_bfloat162*>(&raw.y);
++    const float2 f0 = __bfloat1622float2(b0);
++    const float2 f1 = __bfloat1622float2(b1);
++    float amax = fmaxf(fmaxf(fabsf(f0.x), fabsf(f0.y)), fmaxf(fabsf(f1.x), fabsf(f1.y)));
++#pragma unroll
++    for (int off = 16; off > 0; off >>= 1) amax = fmaxf(amax, __shfl_xor_sync(0xffffffffu, amax, off));
++    const float sc = fmaxf(amax * (1.0f / 448.0f), 1e-30f);
++    const float inv = (amax > 0.0f) ? (448.0f / amax) : 0.0f;
++    if (lane == 0) Xsc[(size_t)row * blocks_per_row + blk] = sc;
++    const __nv_fp8x2_storage_t q0 = __nv_cvt_float2_to_fp8x2(make_float2(f0.x * inv, f0.y * inv), __NV_SATFINITE, __NV_E4M3);
++    const __nv_fp8x2_storage_t q1 = __nv_cvt_float2_to_fp8x2(make_float2(f1.x * inv, f1.y * inv), __NV_SATFINITE, __NV_E4M3);
++    const uint32_t packed = static_cast<uint32_t>(q0) | (static_cast<uint32_t>(q1) << 16);
++    *reinterpret_cast<uint32_t*>(Xq + (size_t)row * K + blk * 128 + lane * 4) = packed;
++#else
++    (void)X; (void)Xq; (void)Xsc; (void)rows; (void)K;
++    __trap();
++#endif
++}
++
++extern "C" __global__ void __launch_bounds__(128, 1)
++    tf_fp8_prompt_gu_e4m3(const uint8_t* __restrict__ Xq, const float* __restrict__ Xsc, int x_stride, int slots,
++                          const uint4* __restrict__ W, const float* __restrict__ scale, int KG, int NB,
++                          const int* __restrict__ items, const int* __restrict__ counts,
++                          const int* __restrict__ members, void* __restrict__ out, int N, float limit, int skip) {
++    tf_fp8_experts::fp8_expert_prompt_e4m3_body<2, 2, 2, 2>(Xq, Xsc, x_stride, slots, W, scale, KG, NB, items, counts, members, out, N, limit, skip);
++}
++
++extern "C" __global__ void __launch_bounds__(128, 1)
++    tf_fp8_prompt_dn_e4m3(const uint8_t* __restrict__ Xq, const float* __restrict__ Xsc, int x_stride, int slots,
++                          const uint4* __restrict__ W, const float* __restrict__ scale, int KG, int NB,
++                          const int* __restrict__ items, const int* __restrict__ counts,
++                          const int* __restrict__ members, void* __restrict__ out, int N, float limit, int skip) {
++    tf_fp8_experts::fp8_expert_prompt_e4m3_body<1, 0, 4, 4>(Xq, Xsc, x_stride, slots, W, scale, KG, NB, items, counts, members, out, N, limit, skip);
+ }
+diff --git a/zig/src/cuda/experts.zig b/zig/src/cuda/experts.zig
+index da4aab8d63..9c7fbd71a0 100644
+--- a/zig/src/cuda/experts.zig
++++ b/zig/src/cuda/experts.zig
+@@ -260,6 +260,13 @@ pub const Fp8Experts = struct {
+     mod: Module,
+     fns: [2][3]Function, // decode, prompt; by Epi
+     resident: [2][3]usize, // blocks the grid may hold: per SM times SMs
++    quant_x: Function,
++    p_gu_e4m3: Function,
++    p_dn_e4m3: Function,
++    resident_gu_e4m3: usize,
++    resident_dn_e4m3: usize,
++    e4m3_capable: bool,
++    e4m3_default: bool,
+ 
+     pub const cols = 32; // output columns a warp
+     pub const block = 128; // the checkpoint's scale block, both ways
+@@ -271,18 +278,40 @@ pub const Fp8Experts = struct {
+         pub const p_gate_up = "_ZN14tf_fp8_experts24fp8_expert_prompt_kernelILi2ELi2ELi2ELi2EEEvPK13__nv_bfloat16iiPK5uint4PKfiiPKiSA_SA_Pvifi";
+         pub const p_down_f32 = "_ZN14tf_fp8_experts24fp8_expert_prompt_kernelILi1ELi0ELi4ELi4EEEvPK13__nv_bfloat16iiPK5uint4PKfiiPKiSA_SA_Pvifi";
+         pub const p_down_bf16 = "_ZN14tf_fp8_experts24fp8_expert_prompt_kernelILi1ELi3ELi4ELi4EEEvPK13__nv_bfloat16iiPK5uint4PKfiiPKiSA_SA_Pvifi";
++        pub const quant_x = "tf_fp8_quant_x_1x128_e4m3";
++        pub const p_gu_e4m3 = "tf_fp8_prompt_gu_e4m3";
++        pub const p_dn_e4m3 = "tf_fp8_prompt_dn_e4m3";
+     };
+ 
+     pub fn load(d: *const Driver, sms: usize) !Fp8Experts {
+         if (!kernels.available) return error.BuiltWithoutKernels;
+         var mod = try Module.load(d, kernels.fp8_experts);
+         errdefer mod.unload();
+-        var e: Fp8Experts = .{ .mod = mod, .fns = undefined, .resident = undefined };
++        var dev: c_int = 0;
++        var major: c_int = 0;
++        var minor: c_int = 0;
++        try d.check(d.api.cuCtxGetDevice(&dev), "cuCtxGetDevice");
++        try d.check(d.api.cuDeviceGetAttribute(&major, .compute_capability_major, dev), "cuDeviceGetAttribute");
++        try d.check(d.api.cuDeviceGetAttribute(&minor, .compute_capability_minor, dev), "cuDeviceGetAttribute");
++        var e: Fp8Experts = .{
++            .mod = mod,
++            .fns = undefined,
++            .resident = undefined,
++            .quant_x = try mod.function(symbols.quant_x),
++            .p_gu_e4m3 = try mod.function(symbols.p_gu_e4m3),
++            .p_dn_e4m3 = try mod.function(symbols.p_dn_e4m3),
++            .resident_gu_e4m3 = 0,
++            .resident_dn_e4m3 = 0,
++            .e4m3_capable = major > 8 or (major == 8 and minor >= 9),
++            .e4m3_default = major >= 12,
++        };
+         const names = [2][3][:0]const u8{ .{ symbols.gate_up, symbols.down_f32, symbols.down_bf16 }, .{ symbols.p_gate_up, symbols.p_down_f32, symbols.p_down_bf16 } };
+         for (names, 0..) |set, i| for (set, 0..) |name, j| {
+             e.fns[i][j] = try mod.function(name);
+             e.resident[i][j] = @max(1, try e.fns[i][j].occupancy(128, 0)) * sms;
+         };
++        e.resident_gu_e4m3 = @max(1, try e.p_gu_e4m3.occupancy(128, 0)) * sms;
++        e.resident_dn_e4m3 = @max(1, try e.p_dn_e4m3.occupancy(128, 0)) * sms;
+         return e;
+     }
+ 
+@@ -315,6 +344,44 @@ pub const Fp8Experts = struct {
+         try launch_.launch(e.fns[pi][ei], .{ .grid = .{ .x = @intCast(grid), .y = 1, .z = 1 }, .block = .{ .x = 128, .y = 1, .z = 1 } }, s, &a);
+     }
+ 
++    /// Pre-quantized 1x128 E4M3 x E4M3 prompt launch (sm_89+): quantizes BF16 rows into `scratch`, runs native E4M3 MMA.
++    pub fn runE4m3(e: *const Fp8Experts, s: Stream, epi: Epi, in: Rows, rows: usize, l: Layer, p: Plan, out: u64, items: usize, skip: i32, scratch: u64) !void {
++        const gate = epi == .up;
++        const k = if (gate) l.dims else l.width;
++        const n = if (gate) l.width else l.dims;
++        const kg = k / 32;
++        const nb = n / cols;
++        const cw: usize = if (gate) 2 else 4;
++        const resident = if (gate) e.resident_gu_e4m3 else e.resident_dn_e4m3;
++        const grid: usize = @min(items * (nb / cw), resident);
++        if (grid < 1 or rows < 1) return;
++        const xq = scratch;
++        const xsc = scratch + ((rows * k + 255) & ~@as(usize, 255));
++        const q_blocks = (rows * (k / 128) + 3) / 4;
++        var qa: launch_.Args = .{};
++        qa.add(in.x);
++        qa.add(xq);
++        qa.add(xsc);
++        qa.add(@as(i32, @intCast(rows)));
++        qa.add(@as(i32, @intCast(k)));
++        try launch_.launch(e.quant_x, .{ .grid = .{ .x = @intCast(q_blocks), .y = 1, .z = 1 }, .block = .{ .x = 128, .y = 1, .z = 1 } }, s, &qa);
++        var a: launch_.Args = .{};
++        a.add(xq);
++        a.add(xsc);
++        a.add(@as(i32, @intCast(in.stride)));
++        a.add(@as(i32, @intCast(if (gate) in.slots else 0)));
++        a.add(if (gate) l.up else l.down);
++        a.add(if (gate) l.up_scale else l.down_scale);
++        a.add(@as(i32, @intCast(kg)));
++        a.add(@as(i32, @intCast(nb)));
++        for ([_]u64{ p.items, p.counts, p.members, out }) |v| a.add(v);
++        a.add(@as(i32, @intCast(n)));
++        a.add(if (gate) l.limit else @as(f32, 0.0));
++        a.add(skip);
++        const fn_k = if (gate) e.p_gu_e4m3 else e.p_dn_e4m3;
++        try launch_.launch(fn_k, .{ .grid = .{ .x = @intCast(grid), .y = 1, .z = 1 }, .block = .{ .x = 128, .y = 1, .z = 1 } }, s, &a);
++    }
++
+     /// e4m3 [n, k] of one expert as int32 [n/32][k/32][32][2][4]: lane (gq, t)'s half h, tile j (fp8/experts.py pack).
+     pub fn packOne(out: []u32, w: []const u8, n: usize, k: usize) void {
+         std.debug.assert(n % block == 0 and k % block == 0 and out.len == n * k / 4 and w.len == n * k);
+diff --git a/zig/src/families/flashnext/cuda_moe_native.zig b/zig/src/families/flashnext/cuda_moe_native.zig
+index 8eb15db3b6..a990d9256e 100644
+--- a/zig/src/families/flashnext/cuda_moe_native.zig
++++ b/zig/src/families/flashnext/cuda_moe_native.zig
+@@ -65,7 +65,7 @@ pub fn run(self: anytype, native: *const mixed.Owned, n: usize, pairs: usize, pl
+             try nvfp4_tile.run(self.k, pt, self.stream, .up, .{ .x = s.mixed, .stride = dims, .slots = s.slots }, owned.view(), plan, s.moe_act, items, skip);
+             try nvfp4_tile.run(self.k, pt, self.stream, .down_f32, .{ .x = s.moe_act, .stride = owned.width }, owned.view(), plan, s.y, items, skip);
+         },
+-        .fp8g => try fp8(self.k, self.stream, s.picks, s.mixed, owned.view(), plan, pairs, n, s.y, s.moe_act, s.slots),
++        .fp8g => try fp8(self.k, self.stream, s.picks, s.mixed, owned.view(), plan, pairs, n, s.y, s.moe_act, s.slots, s.proj),
+         else => return error.UnsupportedQuantization,
+     }
+     if (side != null) try shared.join(self, side, native, n) else try @import("cuda_shared_split.zig").run(self, native, n);
+@@ -86,14 +86,34 @@ fn ownPicks(self: anytype, picks: u64, out: u64, pairs: usize, first: usize, cou
+     return out;
+ }
+ 
+-/// Block-FP8 pairs (W8A16) at NVFP4's decode/prompt tile: `act` bf16, `out` fp32; the shared slot is skipped.
+-pub fn fp8(k: *const Kernels, stream: cuda.Stream, picks: u64, x: u64, layer: cuda.experts.Layer, plan: cuda.grouped.Plan, pairs: usize, n: usize, out: u64, act: u64, slot_n: usize) !void {
++fn fp8GuE4m3On(k: *const Kernels) bool {
++    if (!k.fp8.e4m3_capable) return false;
++    const env = @import("sys").environment.read(?bool, "TF_FLASHNEXT_FP8_GU_E4M3", null) catch null;
++    return env orelse k.fp8.e4m3_default;
++}
++
++fn fp8DnE4m3On(k: *const Kernels) bool {
++    if (!k.fp8.e4m3_capable) return false;
++    const env = @import("sys").environment.read(?bool, "TF_FLASHNEXT_FP8_DN_E4M3", null) catch null;
++    return env orelse k.fp8.e4m3_default;
++}
++
++/// Block-FP8 pairs at NVFP4's decode/prompt tile: decode W8A16 exact; prompt >=128 rows uses pre-quantized 1x128 E4M3 gate/up.
++pub fn fp8(k: *const Kernels, stream: cuda.Stream, picks: u64, x: u64, layer: cuda.experts.Layer, plan: cuda.grouped.Plan, pairs: usize, n: usize, out: u64, act: u64, slot_n: usize, scratch: u64) !void {
+     if (layer.format != .fp8g) return error.UnsupportedQuantization;
+     const e = experts_n + 1;
+     const prompt = nvfp4_tile.size(k, n) != 16;
+     const tile: usize = if (prompt) cuda.experts.promptTile(.fp8g) else 16;
+     try k.router.route(stream, picks, pairs, e, tile, plan);
+     const items = cuda.grouped.maxItems(pairs, e, tile);
+-    try k.fp8.run(stream, .up, .{ .x = x, .stride = layer.dims, .slots = slot_n }, layer, plan, prompt, act, items, experts_n);
+-    try k.fp8.run(stream, .down_f32, .{ .x = act, .stride = layer.width }, layer, plan, prompt, out, items, experts_n);
++    if (prompt and n >= 128 and scratch != 0 and layer.dims % 128 == 0 and (layer.width / 32) % 2 == 0 and fp8GuE4m3On(k)) {
++        try k.fp8.runE4m3(stream, .up, .{ .x = x, .stride = layer.dims, .slots = slot_n }, n, layer, plan, act, items, experts_n, scratch);
++    } else {
++        try k.fp8.run(stream, .up, .{ .x = x, .stride = layer.dims, .slots = slot_n }, layer, plan, prompt, act, items, experts_n);
++    }
++    if (prompt and n >= 128 and scratch != 0 and layer.width % 128 == 0 and (layer.dims / 32) % 4 == 0 and fp8DnE4m3On(k)) {
++        try k.fp8.runE4m3(stream, .down_f32, .{ .x = act, .stride = layer.width }, pairs, layer, plan, out, items, experts_n, scratch);
++    } else {
++        try k.fp8.run(stream, .down_f32, .{ .x = act, .stride = layer.width }, layer, plan, prompt, out, items, experts_n);
++    }
+ }
+diff --git a/zig/src/platform/environment_flashnext_rules.zig b/zig/src/platform/environment_flashnext_rules.zig
+index 3bc16ccb72..2a2a0d66ad 100644
+--- a/zig/src/platform/environment_flashnext_rules.zig
++++ b/zig/src/platform/environment_flashnext_rules.zig
+@@ -1,8 +1,10 @@
+ //! Unified M4C Flash Next runtime rules kept separate so environment.zig remains <= 600 lines.
+-pub fn rules(comptime Rule: type) [33]Rule {
++pub fn rules(comptime Rule: type) [35]Rule {
+     return .{
+         .{ .name = "TF_FLASHNEXT_L35_ASYNC", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1)" },
+         .{ .name = "TF_FLASHNEXT_HCN_DOWN_ONE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; 1-CTA 11-warp zero-spill HC down projection for N<=264)" },
++        .{ .name = "TF_FLASHNEXT_FP8_GU_E4M3", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default auto: 1 on sm_120+; pre-quantized 1x128 E4M3 MoE gate/up prefill)" },
++        .{ .name = "TF_FLASHNEXT_FP8_DN_E4M3", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default auto: 1 on sm_120+; pre-quantized 1x128 E4M3 MoE down prefill)" },
+         .{ .name = "TF_FLASHNEXT_GITTINS", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 1; Gittins optimal block-depth cutoff for DFlash2)" },
+         .{ .name = "TF_FLASHNEXT_GITTINS_ALPHA", .scope = .flashnext, .kind = .positive_real, .max = 1, .forms = "finite step-cost slope in (0, 1] for Gittins block depth (default 0.035 on >=96 SMs)" },
+         .{ .name = "TF_FLASHNEXT_GDN_FUSED_LATE", .scope = .flashnext, .kind = .flag, .forms = "0 or 1 (default 0; fuse late GDN front_log+rows_late+norm for verify rows<=8)" },

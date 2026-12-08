@@ -1,0 +1,237 @@
+{
+  "schema_version": "sm120-v3-frontier-cert-2026-12-08",
+  "track": "Track B (server1 GPU 0 exclusive, RTX PRO 6000 Blackwell sm_120, -pl 285 / strict <= 300.00 W)",
+  "hardware": {
+    "host": "server1",
+    "gpu": "GPU 0: NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition (sm_120, 188 SMs, 96 GiB GDDR7)",
+    "power_limit_w": 285.0,
+    "strict_power_cap_w": 300.0,
+    "prompt_cache_gib": 0
+  },
+  "images": {
+    "baseline_A": {
+      "tag": "tensorfold-qwen4:sm120-v2-overnight",
+      "id": "4069cdac1d2d",
+      "base_commit": "6ced92bbf6"
+    },
+    "candidate_B": {
+      "tag": "tensorfold-qwen4:sm120-v3-frontier",
+      "id": "65d0bce9e1d5",
+      "head_commit": "d89a38211b",
+      "commits": [
+        {
+          "sha": "5e6487109d",
+          "patch": "patches/sm120_v3_kernels/0001-flashnext_attn-exact-half2-SIMD-comp_widen16-for-sea.patch",
+          "title": "flashnext_attn: exact half2 SIMD comp_widen16 for sealkv3/a2/i4",
+          "exactness": "0 ULP bit-identical across all codes (0/16,777,216 BF16 diffs; exact FP16 integer 4-stage FWHT-16)",
+          "microbench_speedup": "2.901x (1.93 ms -> 0.66 ms)"
+        },
+        {
+          "sha": "2bde0be7cc",
+          "patch": "patches/sm120_v3_kernels/0002-flashnext_hcn-add-1-CTA-11-warp-zero-spill-fn_hcn_do.patch",
+          "title": "flashnext_hcn: add 1-CTA 11-warp zero-spill fn_hcn_down_one for N<=264",
+          "exactness": "0 ULP bit-identical to fn_hcn_down3 (0 bit mismatches)",
+          "env_toggle": "TF_FLASHNEXT_HCN_DOWN_ONE=1 (default)",
+          "kprof_speedup": "1.21x (352 us -> 291.8 us/call)"
+        },
+        {
+          "sha": "d89a38211b",
+          "patch": "patches/sm120_v3_kernels/0003-fp8_experts-add-pre-quantized-1x128-E4M3xE4M3-MoE-pr.patch",
+          "title": "fp8_experts: add pre-quantized 1x128 E4M3xE4M3 MoE prefill (sm_89+/sm_120+)",
+          "exactness": "Decode untouched exact W8A16 (0 decode flips); prefill n>=128 rel_rms=7.20e-4 vs W8A16; Hard-20 19/20 identical; 980K Needle PASS",
+          "vram_overhead_bytes": 0,
+          "scratch_reused": "s.proj (dead during MoE phase; >= 5.2x headroom)",
+          "env_toggles": "TF_FLASHNEXT_FP8_GU_E4M3=1 (default on sm_120+), TF_FLASHNEXT_FP8_DN_E4M3=1 (default on sm_120+)",
+          "kprof_speedup": "gate/up 1.28x (1610 -> 1259 us/call), down 1.14x (943 -> 826 us/call), quant_x 36.8 us/call"
+        }
+      ]
+    }
+  },
+  "verification_gates": {
+    "host_unit_tests": {
+      "command": "zig build test-flashnext-tier5-host -Doptimize=fast",
+      "passed": 60,
+      "total": 60,
+      "status": "PASS"
+    },
+    "ptxas_7sm_zero_spill_audit": {
+      "architectures": ["sm_80", "sm_86", "sm_89", "sm_90", "sm_100", "sm_120/sm_120a", "sm_121/sm_121a"],
+      "units": ["flashnext_attn.cu", "flashnext_hcn.cu", "fp8_experts.cu"],
+      "spills_all_7sm": "0/0/0 B (0 stack frame, 0 spill stores, 0 spill loads on every function)",
+      "sm120_registers": {
+        "fn_attn_fused_s3": { "regs": 168, "smem_b": 768, "spills": "0/0/0 B" },
+        "fn_attn_chunks_s3": { "regs": 128, "smem_b": 768, "spills": "0/0/0 B" },
+        "fn_hcn_down_one": { "regs": 154, "smem_b": 19968, "spills": "0/0/0 B" },
+        "tf_fp8_quant_x_1x128_e4m3": { "regs": 22, "smem_b": 0, "spills": "0/0/0 B" },
+        "tf_fp8_prompt_gu_e4m3": { "regs": 199, "smem_b": 18432, "spills": "0/0/0 B" },
+        "tf_fp8_prompt_dn_e4m3": { "regs": 206, "smem_b": 18432, "spills": "0/0/0 B" }
+      },
+      "status": "PASS"
+    },
+    "compute_sanitizer_memcheck": {
+      "fp8": { "prompt_tokens": 2015, "completion_tokens": 18, "exit_code": 0, "errors": 0, "kernels_covered": ["fn_hcn_down_one", "tf_fp8_quant_x_1x128_e4m3", "tf_fp8_prompt_gu_e4m3", "tf_fp8_prompt_dn_e4m3", "DFlash2"] },
+      "exl3_sealkv3": { "prompt_tokens": 2015, "completion_tokens": 18, "exit_code": 0, "errors": 0, "kernels_covered": ["fn_attn_fused_s3", "fn_attn_chunks_s3", "fn_hcn_down_one", "DFlash2"] },
+      "status": "PASS"
+    },
+    "nvml_power_and_vram": {
+      "fp8": { "max_power_w": 292.68, "samples_over_300w": 0, "samples": 366, "max_vram_gib": 61.57 },
+      "exl3_3090_v1": { "max_power_w": 289.55, "samples_over_300w": 0, "samples": 287, "max_vram_gib": 21.49, "under_24gib": true },
+      "status": "PASS"
+    }
+  },
+  "official_fp8_abba": {
+    "model": "Qwen4-35B-A3B-FP8 + Qwen4-35B-A3B-Dflash2 (--context 131072 --parallel 4 --kv-cache fp8 --prompt-cache-gib 0)",
+    "c1_256_1x": {
+      "A1": { "mean": 307.17, "peak": 309.15, "runs": [305.0, 307.35, 309.15], "sha": "efed6c0bdc46" },
+      "B1": { "mean": 305.89, "peak": 307.51, "runs": [303.22, 306.94, 307.51], "sha": "efed6c0bdc46" },
+      "B2": { "mean": 309.65, "peak": 310.95, "runs": [307.57, 310.42, 310.95], "sha": "efed6c0bdc46" },
+      "A2": { "mean": 301.98, "peak": 304.70, "runs": [299.11, 302.14, 304.70], "sha": "efed6c0bdc46" },
+      "A_mean": 304.58,
+      "B_mean": 307.77,
+      "delta_tps": 3.19,
+      "delta_pct": 1.05,
+      "flips": 0,
+      "plain_vs_dflash2_exact": { "plain_tps": 122.29, "plain_sha": "efed6c0bdc46", "exact_match": true }
+    },
+    "c1_1024_1x": {
+      "A1": { "mean": 334.84, "peak": 336.82, "runs": [336.82, 334.24, 333.47], "sha": "a3db978785ba" },
+      "B1": { "mean": 336.20, "peak": 336.65, "runs": [336.65, 335.94, 336.00], "sha": "a3db978785ba" },
+      "B2": { "mean": 338.67, "peak": 339.20, "runs": [338.94, 339.20, 337.86], "sha": "a3db978785ba" },
+      "A2": { "mean": 334.29, "peak": 334.43, "runs": [334.43, 334.24, 334.19], "sha": "a3db978785ba" },
+      "A_mean": 334.57,
+      "B_mean": 337.44,
+      "delta_tps": 2.87,
+      "delta_pct": 0.86,
+      "flips": 0
+    },
+    "agentic_copy_bench_1x_reps3": {
+      "A1": { "geo_all": 648.4, "geo_raw": 526.3, "geo_json": 798.8, "agg_tps": 658.0, "cats": { "code_refactor": 834.9, "edit_file_json": 817.7, "write_file_json": 780.2, "diff_patch": 331.7 } },
+      "B1": { "geo_all": 662.5, "geo_raw": 538.3, "geo_json": 815.3, "agg_tps": 675.1, "cats": { "code_refactor": 883.4, "edit_file_json": 853.0, "write_file_json": 779.3, "diff_patch": 328.1 } },
+      "delta_geo_all": 14.1,
+      "delta_geo_all_pct": 2.17,
+      "delta_geo_json": 16.5,
+      "delta_geo_json_pct": 2.07
+    },
+    "cold_prefill_tps": {
+      "8K": { "pt": 11067, "A": 15320.0, "B": 16045.6, "delta_tps": 725.6, "delta_pct": 4.74 },
+      "16K_abba": { "pt": 22076, "A1": 14961.2, "A2": 14903.0, "A_mean": 14932.1, "B1": 15774.8, "B2": 15749.9, "B_mean": 15762.4, "delta_tps": 830.3, "delta_pct": 5.56 },
+      "32K": { "pt": 44092, "A": 14602.0, "B": 15374.4, "delta_tps": 772.4, "delta_pct": 5.29 },
+      "64K": { "pt": 88124, "A": 13952.7, "B": 14750.1, "delta_tps": 797.4, "delta_pct": 5.72 },
+      "128K": { "pt": 126911, "A": 13699.1, "B": 14122.9, "delta_tps": 423.8, "delta_pct": 3.09 }
+    },
+    "quality_gates": {
+      "hard20": { "score": "19/20 (95.0%)", "math": "10/10", "code": "5/5", "failed": ["C6_lru_ttl_cache"] },
+      "needle_980k": { "prompt_tokens": 972307, "depth": 0.5, "prefill_tps": 7360.39, "decode_tps": 88.96, "answer": "cobalt-delta-8564", "found": true }
+    }
+  },
+  "exl3_3090_v1_abba": {
+    "model": "Qwen4-35B-A3B-EXL3-3090-v1 + Qwen4-35B-A3B-Dflash2 (TF_FLASHNEXT_KV_CACHE=sealkv3, KV_FP8_MASK=1, PLE_GPU=0, --context 262144 --parallel 4 --prompt-cache-gib 0)",
+    "c1_256_1x": {
+      "A1": { "mean": 286.30, "peak": 291.35, "runs": [277.53, 290.03, 291.35], "sha": "a89a6b31d0ba" },
+      "B1": { "mean": 295.57, "peak": 298.79, "runs": [289.25, 298.67, 298.79], "sha": "a89a6b31d0ba" },
+      "B2": { "mean": 302.66, "peak": 305.75, "runs": [297.32, 304.90, 305.75], "sha": "a89a6b31d0ba" },
+      "A2": { "mean": 297.25, "peak": 300.73, "runs": [292.56, 298.46, 300.73], "sha": "a89a6b31d0ba" },
+      "A_mean": 291.78,
+      "B_mean": 299.12,
+      "delta_tps": 7.34,
+      "delta_pct": 2.52,
+      "flips": 0,
+      "plain_vs_dflash2_exact": { "plain_tps": 135.51, "plain_sha": "a89a6b31d0ba", "exact_match": true }
+    },
+    "c1_1024_1x": {
+      "A1": { "mean": 291.52, "peak": 293.53, "runs": [288.01, 293.03, 293.53], "sha": "d752db695dc2" },
+      "B1": { "mean": 309.66, "peak": 310.86, "runs": [307.41, 310.86, 310.72], "sha": "d752db695dc2" },
+      "B2": { "mean": 313.85, "peak": 314.59, "runs": [312.57, 314.59, 314.39], "sha": "d752db695dc2" },
+      "A2": { "mean": 299.85, "peak": 300.66, "runs": [298.38, 300.52, 300.66], "sha": "d752db695dc2" },
+      "A_mean": 295.69,
+      "B_mean": 311.76,
+      "delta_tps": 16.07,
+      "delta_pct": 5.43,
+      "flips": 0
+    },
+    "agentic_copy_bench_1x_reps3": {
+      "A1": { "geo_all": 640.9, "geo_raw": 506.0, "geo_json": 811.6, "agg_tps": 635.2, "cats": { "code_refactor": 790.8, "edit_file_json": 846.8, "write_file_json": 778.0, "diff_patch": 323.8 } },
+      "B1": { "geo_all": 659.0, "geo_raw": 523.7, "geo_json": 829.3, "agg_tps": 653.4, "cats": { "code_refactor": 816.1, "edit_file_json": 870.7, "write_file_json": 789.8, "diff_patch": 336.0 } },
+      "delta_geo_all": 18.1,
+      "delta_geo_all_pct": 2.82,
+      "delta_geo_json": 17.7,
+      "delta_geo_json_pct": 2.18
+    },
+    "cold_prefill_tps": {
+      "8K": { "pt": 11068, "A": 10242.0, "B": 11657.3, "delta_tps": 1415.3, "delta_pct": 13.82 },
+      "16K_abba": { "pt": 22077, "A1": 10079.4, "A2": 9997.1, "A_mean": 10038.3, "B1": 11576.0, "B2": 11495.5, "B_mean": 11535.8, "delta_tps": 1497.5, "delta_pct": 14.92 },
+      "32K": { "pt": 44093, "A": 9829.8, "B": 11367.0, "delta_tps": 1537.2, "delta_pct": 15.64 },
+      "64K": { "pt": 88125, "A": 9450.3, "B": 10933.3, "delta_tps": 1483.0, "delta_pct": 15.69 },
+      "128K": { "pt": 126912, "A": 9165.5, "B": 10582.2, "delta_tps": 1416.7, "delta_pct": 15.46 }
+    },
+    "quality_gates": {
+      "hard20": { "score": "18/20 (90.0%)", "math": "10/10", "code": "5/5", "failed": ["P02_derangement_constrained", "C6_lru_ttl_cache"] },
+      "needle_255k": { "prompt_tokens": 252963, "depth": 0.5, "prefill_tps": 9113.21, "decode_tps": 117.46, "answer": "cobalt-delta-8564", "found": true }
+    }
+  },
+  "killed_experiments": [
+    {
+      "id": "W15-NEON-10",
+      "name": "SETMAXNREG-WARPSPEC-QMMF (Blackwell ptx::setmaxnreg warp-specialized EXL3 decode)",
+      "verdict": "KILLED",
+      "evidence": "Standalone sm_120a microbenchmark (0/0/0 B spills, 0 bit mismatches) was 0.692x-0.718x SLOWER than stock TensorFold EXL3 decode (GU_k2=4: 32.88 -> 45.81 us; GU_k2=6: 34.11 -> 47.85 us; DN_k2=6: 19.16 -> 27.69 us).",
+      "root_cause": "TensorFold's CB_MCG dequant has no LUT (inline hash s0 * 0xCBAC1FEDu) and already compiles at 80 regs (6 CTAs/SM = 24 warps/SM). Producer-consumer setmaxnreg.dec 48 / inc 104 required 29.4 KiB SMEM, halving occupancy to 3 CTAs/SM and adding mbarrier + SMEM staging overhead."
+    },
+    {
+      "id": "EXL3-DOWN-NK1",
+      "name": "TF_FLASHNEXT_EXL3_DOWN_NK=1 on sm_120",
+      "verdict": "KILLED",
+      "evidence": "Lifted 1x C1@256 (289.95 -> 295.01) & S1 (284.62 -> 294.37), but flipped C1_SHA (a89a6b31d0ba -> f9611664b4b0) and regressed C3 (634.94 -> 520.26, DEC_GEO 387.72 -> 369.98).",
+      "root_cause": "Alters K-reduction summation order (non-zero decode flips) and creates severe CTA contention on multi-stream/long-draft verify."
+    },
+    {
+      "id": "W15-NEON-13",
+      "name": "CAZAC-ZADOFFCHU-SEALKV3 (+0 B unitary 8-pt complex DIF/DIT Zadoff-Chu rotation in sealkv3)",
+      "verdict": "KILLED",
+      "evidence": "0/0/0 B spills (162/140/30 regs), but regressed EXL3 Hard-20 from 18/20 -> 16/20 (fixed P02, broke P09, C2, C3). Diagnostic check with exact FP8 KV also scored 18/20 (12/12 Math, failed C2 & C6).",
+      "root_cause": "Qwen4 uses rotate-half RoPE (not interleaved (2m, 2m+1) pairs), and complex ZC-8 raises worst-case single-real-channel amplitude by +30.8% (cos(pi/8)/sqrt(8) = 0.327 vs FWHT-16 0.250)."
+    },
+    {
+      "id": "W15-OPUS-Z02",
+      "name": "UNION-EVICT (zero-extra-expert-bytes FREE_RIDE held draft tree rescue)",
+      "verdict": "KILLED",
+      "evidence": "Architecturally gated out by FlashNext GDN chain-only constraint (cuda_lanes.zig:478 & cuda_lanes_dflash.zig:145 return error.TreesNotBuilt / error.HeldDraftsNotBuilt whenever w.parents != null) and 40-layer subset survival probability with E=256, top-8, |U|~42 is << 0.001% (below 3% kill bar).",
+      "root_cause": "Requires full tree-GDN rewrite while theoretical 40-layer hit rate is vanishingly small."
+    },
+    {
+      "id": "W15-OPUS-Z01",
+      "name": "BOCPD-GITTINS (Adams-MacKay Beta-Geometric regime-aware Gittins draft depth)",
+      "verdict": "KILLED (not default-ON)",
+      "evidence": "Implemented and swept across 3 calibrations on FP8 & EXL3 (0 flips). Static alpha=0.100 peaked C1_1024 (342.72 vs 335.18) and C3 (638.2 vs 601.3) but regressed Agentic JSON; best BOCPD knee (alpha in [0.035..0.100], knee at rate=0.84) still traded away FP8 Agentic (659.8 -> 643.3, GEO_JSON 815.6 -> 782.5) and C2 (489.4 -> 453.6) in pinned A-B-B-A for only +0.24..+1.13 tok/s on C1.",
+      "root_cause": "Cold-started Bayesian run-length posterior takes 8-15 verify rounds to distinguish short 250-token high-acceptance JSON edits from normal prose/code, causing premature draft trimming on Agentic JSON & C2 relative to W6-U04's alpha=0.035."
+    },
+    {
+      "id": "QMMF-PROMPT-K32-FUSED",
+      "name": "Fused split-K reduction inside qmmf_prompt_k32_kernel",
+      "verdict": "KILLED",
+      "evidence": "Microbenchmark regressed 0.684x-0.968x across BF16 dense prefill shapes.",
+      "root_cause": "Existing qmmf_kernel already saturates 228-247 TFLOPS BF16 under the 285 W power cap; staging float2 partials at SK boundaries added global traffic."
+    },
+    {
+      "id": "FP8-EXP-SMALL-TILES",
+      "name": "Smaller prompt tiles (<2,2,1,1>, <1,0,2,2>, <1,0,1,1>) for W8A16 fp8_expert_prompt_kernel",
+      "verdict": "KILLED",
+      "evidence": "All smaller tile shapes were slower than stock <2,2,2,2> (1218 vs 1278 us) and <1,0,4,4> (697 vs 808 us).",
+      "root_cause": "Superseded by W15-NEON-12 native E4M3xE4M3 MMA kernels (tf_fp8_prompt_gu_e4m3 & tf_fp8_prompt_dn_e4m3)."
+    },
+    {
+      "id": "HCN-DOWN-ONE-DB",
+      "name": "Double-buffered B + SMEM tot_s variant of fn_hcn_down_one",
+      "verdict": "KILLED",
+      "evidence": "Spilled 32 B at 168-reg cap and ran slower (321 us vs 299 us / 291.8 us live).",
+      "root_cause": "Superseded by zero-spill kt-pipelined fn_hcn_down_one (154 regs, 0/0/0 B spills across all 7 SMs)."
+    },
+    {
+      "id": "FP8-E4M3-LB3",
+      "name": "__launch_bounds__(128, 3) (168-reg cap) on tf_fp8_prompt_gu/dn_e4m3",
+      "verdict": "KILLED",
+      "evidence": "Spilled 24-120 B on sm_89/sm_90/sm_100 and 8 B on sm_120a for gate/up.",
+      "root_cause": "__launch_bounds__(128, 1) / (128, 2) achieves 0/0/0 B spills on all 7 SMs (199/206 regs, 18,432 B SMEM)."
+    }
+  ]
+}
